@@ -246,3 +246,119 @@ func TestIncompleteLock(t *testing.T) {
 		}
 	}
 }
+
+// Stop at both publication boundaries. Killing a writer immediately
+// afterwards must leave an identifiable lock and, if present, a draft
+// whose identity is already in that lock.
+func TestClaimPublication(t *testing.T) {
+	dir := Real(t.TempDir())
+	book := filepath.Join(dir, "book.xlsx")
+	name := beside(book, ".sheets-lock")
+	temp := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(key, temp)
+	}
+	var lockSeen, draftSeen bool
+	placeExclusive = func(from, to string) error {
+		if filepath.Dir(from) != temp || filepath.Dir(to) != dir {
+			t.Fatalf("placement from %q to %q", from, to)
+		}
+		if to == name {
+			b, err := os.ReadFile(from)
+			if err != nil || string(b) != lockHeader {
+				t.Fatalf("incomplete lock: %v", err)
+			}
+			lockSeen = true
+		} else if to != book {
+			st, err := os.Stat(from)
+			if err != nil || st.Size() != 0 {
+				t.Fatalf("draft already holds data: %v", err)
+			}
+			b, err := os.ReadFile(name)
+			m := lockText.FindStringSubmatch(string(b))
+			if err != nil || m == nil || m[2] != filepath.Base(to) || m[3] != fileID(st) {
+				t.Fatalf("unrecorded draft: %v", err)
+			}
+			draftSeen = true
+		}
+		return place(from, to)
+	}
+	t.Cleanup(func() { placeExclusive = place })
+	c, err := Take(book, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Release()
+	if _, err = write(book, func(f *os.File) error {
+		if !c.tmp.isOurs() {
+			t.Fatal("not in place before write")
+		}
+		_, err := f.WriteString("saved")
+		return err
+	}, 0600, c); err != nil {
+		t.Fatal(err)
+	}
+	if !lockSeen || !draftSeen {
+		t.Fatal("missing publication")
+	}
+}
+
+// Simulate a kill after the exchange, before the writer removes the
+// previous workbook. Neither file's identity alone proves its contents.
+func TestInterruptedExchange(t *testing.T) {
+	for _, other := range []string{"neither", "book", "draft"} {
+		t.Run(other, func(t *testing.T) {
+			book := filepath.Join(t.TempDir(), "list.csv")
+			if err := os.WriteFile(book, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			was := now(book)
+			c, err := Take(book, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Release()
+			p, err := write(book, func(f *os.File) error { _, err := f.WriteString("new"); return err }, 0600, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.beforeSwap(p, was, []byte("old"), []byte("new")); err != nil {
+				t.Fatal(err)
+			}
+			if err := swap(p.name, book); err != nil {
+				t.Skip(err)
+			}
+			c.lock.Close()
+			c.lock = nil
+			c.Release()
+			if other != "neither" {
+				name := book
+				if other == "draft" {
+					name = p.name
+				}
+				st := now(name)
+				if err := os.WriteFile(name, []byte("xyz"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(name, st.ModTime(), st.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			next, err := Take(book, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.Release()
+			if _, err := os.Lstat(p.name); other == "neither" && !errors.Is(err, fs.ErrNotExist) || other != "neither" && err != nil {
+				t.Fatalf("old copy: %v", err)
+			}
+			want := "new"
+			if other == "book" {
+				want = "xyz"
+			}
+			if b, err := os.ReadFile(book); err != nil || string(b) != want {
+				t.Fatalf("book: %q %v", b, err)
+			}
+		})
+	}
+}

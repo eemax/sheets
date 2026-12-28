@@ -128,7 +128,7 @@ func (c *Claim) try() (bool, error) {
 		f.Close()
 		return false, nil
 	}
-	ours, err := recoverPassing(f, on)
+	ours, err := recoverPassing(f, on, c.path)
 	if err != nil {
 		f.Close()
 		return false, err
@@ -366,6 +366,9 @@ func save(path string, make func([]byte) ([]byte, error), then func([]byte, []by
 			return fmt.Errorf("cannot write %s: %w", path, err)
 		}
 	} else {
+		if err := c.beforeSwap(tmp, was, before, after); err != nil {
+			return err
+		}
 		between()
 		if ok, err := replace(&tmp, real, was); err != nil {
 			return err
@@ -373,7 +376,7 @@ func save(path string, make func([]byte) ([]byte, error), then func([]byte, []by
 			return changed(path)
 		}
 		// Do not leave the old workbook beside the new one while the undo
-		// journal is written: after a kill we can identify only our draft.
+		// journal is written.
 		tmp.remove()
 		tmp = passing{}
 		// The replacement is final even if recording undo history fails.

@@ -132,6 +132,45 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 	return err
 }
 
+// Record the draft's identity before giving it a name beside the
+// workbook. Only an empty file passes through the temporary directory.
+// Never write workbook data until the file is beside the destination.
+// A disk without exclusive rename still uses direct creation.
+func newDraft(dir string, c *Claim) (*os.File, passing, error) {
+	if c != nil && c.lock != nil && !c.borrowed {
+		if f, err := os.CreateTemp("", ".sheets-*.new"); err == nil {
+			st, err := f.Stat()
+			tmp := passing{f.Name(), st}
+			if err == nil {
+				p := passing{filepath.Join(dir, filepath.Base(f.Name())), st}
+				if err = c.record(p); err == nil && tmp.isOurs() && placeExclusive(f.Name(), p.name) == nil {
+					return f, p, nil
+				}
+			}
+			f.Close()
+			tmp.remove()
+			if err != nil {
+				return nil, passing{}, err
+			}
+		}
+	}
+	f, err := os.CreateTemp(dir, ".sheets-*.new")
+	if err != nil {
+		return nil, passing{}, err
+	}
+	st, err := draftInfo(f)
+	p := passing{f.Name(), st}
+	if err == nil {
+		err = c.record(p)
+	}
+	if err != nil {
+		f.Close()
+		p.remove()
+		return nil, passing{}, err
+	}
+	return f, p, nil
+}
+
 // write leaves the new content beside the file. A lock records which passing
 // file a killed writer may have left, never a name to clear out on trust.
 func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p passing, err error) {
@@ -141,11 +180,10 @@ func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p
 			err = in.Err
 		}
 	}()
-	f, err := os.CreateTemp(filepath.Dir(path), ".sheets-*.new")
+	f, p, err := newDraft(filepath.Dir(path), c)
 	if err != nil {
 		return p, err
 	}
-	p.name = f.Name()
 	done := false
 	defer func() {
 		if !done {
@@ -153,12 +191,6 @@ func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p
 			p.remove()
 		}
 	}()
-	if p.own, err = draftInfo(f); err != nil {
-		return p, err
-	}
-	if err = c.record(p); err != nil {
-		return p, err
-	}
 	if err = put(f); err == nil {
 		err = f.Chmod(mode)
 	}
@@ -191,7 +223,7 @@ func (c *Claim) record(p passing) error {
 	mu.Lock()
 	defer mu.Unlock()
 	c.tmp = p
-	return c.remember(p)
+	return c.remember(p, "")
 }
 
 // occupied names a lock path we cannot take for our own.
