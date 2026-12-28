@@ -32,6 +32,7 @@ TIMED = {
     "./internal/engine": "TestLongTexts TestRunawaysStop TestRunawaysTogether TestCostsAreCounted",
     "./internal/fuzz": "TestFuzz TestEditsDeterministic TestHangIsAFinding TestSlowEditIsNoHang",
     "./internal/grid": "TestFoldedAwayOfManyGroups",
+    "./internal/query": "TestQueryEnds",
     "./internal/render": "TestRenderHostileCharts",
     "./internal/xlsx": """
         TestGroupManyLines TestSightLarge TestPaintStripes TestReadsAreListed

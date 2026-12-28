@@ -272,7 +272,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `TestFirstUnknown` (made-up ones) hold them to the same words.
 - **A query over several workbooks** makes a schema of each (`internal/query`), loads only the
   tables its text names, and holds a workbook's lock only while one of its tables is read: never
-  two at once. The SQL gets no way to the disk (`apart`).
+  two at once. The SQL gets no way to the disk (`apart`). `QueryContext` alone
+  stops only the first step inside SQLite. On driver upgrades check the native
+  handle and the atomic interrupt in `interruptRows`, and run `TestQueryEnds`
+  under `-race` (one result row can take forever after the first).
+- A command that writes cells must keep clear of pivot output. Add its case to
+  `TestEveryCommandRespectsPivots`, including a script form where applicable.
 - **A test that compares answers may not hang on the clock.** Saving, checking and
   colours stop working things out after some seconds, which a busy machine reaches: the
   root's tests stretch those limits (`xlsx.Patient`), an editor's test gives it an hour
@@ -360,6 +365,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   If `go run ./scripts/oracle try --in FILE` starts Excel, it may open a
   blank Book1 and then refuse to run with a workbook open. Verify that it
   is the untouched blank it just opened, close only that book and retry.
+  For a one-off sort probe, make the workbook in memory in Excel. Opening
+  a path outside its container can block AppleScript on a file access dialog.
   After a change to how the newer functions are stored, open what both editors write in
   desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
   (`internal/cli`) write the workbooks, each with its commands at its head.
