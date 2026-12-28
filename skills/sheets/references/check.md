@@ -313,8 +313,8 @@
   off; Excel shows `#NAME?`). It exits 1 on errors
   (`--fail-on warning|never` to change that). Run it before handing a
   workbook over, and on any workbook a script wrote.
-- `diff` aligns rows and columns first, so an inserted row is one added
-  row, not every row below it changing. It lists sheets added, removed or
+- `diff` aligns rows and columns and accounts for automatic formula
+  rewrites after column insertion or deletion. It lists sheets added, removed or
   renamed, then rows, columns and cells. A sort is rows moved, and what
   changed in them besides is cells changed; which column and which row is
   which it tells as `check --against` does, and says `not compared` where it

@@ -32,7 +32,8 @@
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
-- SQL is read-only and stops after one minute. Pivots give stored figures.
+- SQL is read-only and stops after one minute. Pivot tables give stored figures.
+  For a mixed column, use `CAST(Code AS TEXT)='007'` to match that exact text.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.

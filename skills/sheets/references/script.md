@@ -22,8 +22,9 @@
   `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
   Dates read as serials, `getTexts` as displayed. Writes parse typed input
   (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
-- A script saves once, nothing on a throw. A read after writes costs
-  a save in memory, so read first when possible.
+- A script saves once, nothing on a throw. A read after writes costs a
+  save in memory. `cells_written` counts distinct destinations, including
+  copied values. An unchanged file has `saved: false`.
 - What it has: `workbook.getWorksheet(s)`, `getActiveWorksheet`,
   `addWorksheet`, `getTable(s)`, `getNamedItem`; on a sheet `getRange`
   ("A1:C9", "B:B"), `getRangeByIndexes`, `getCell`, `getUsedRange`,

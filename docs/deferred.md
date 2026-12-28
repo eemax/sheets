@@ -98,7 +98,7 @@ from here when there is time; the reasons still apply unless noted.
   - Legacy .xls (and .ods): convert to .xlsx on the way in with the same
     call. Reading works on the copy; edits write a sibling .xlsx rather
     than the original format.
-- **Drawing conditional formats.** `render` draws banding and Excel table styles.
+- **Drawing conditional formats.** `render` draws banding and supported table styles.
   Check highlights, scales, bars and icons with `cond --list`. Formula rules
   would need the calculator. Pictures are named and omitted.
 - **OpenDocument (.ods).** The format seam (`internal/grid`, `internal/book`)
@@ -250,8 +250,8 @@ from here when there is time; the reasons still apply unless noted.
   in its extension alone); they are kept, and `--clear` counts them.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
-- A pivot table keeps a source by name: `table rename` rewrites it, and
-  `table remove` leaves it naming a table that is gone, and says so.
+- Use Excel to move or delete either end of a 3-D reference and to replace
+  part of a rich string. Copies leave VBA modules with their original sheets.
 - Scripts cannot hide a table's header row, show outline levels by number, or
   delete a table with its cells; each says what to use instead.
 - `fmt` leaves merged cells alone, and Excel tables keep their own table

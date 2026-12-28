@@ -30,7 +30,9 @@
   with other columns filtered too, those judge the rows again.
 - Edit pivot output in Excel. Refresh there after changing the source.
   `sheet copy` names omitted pivots and keeps their displayed cells.
-  Use Excel for sheet changes that could break 3-D references.
+  The VBA code name and module stay with the original.
+- In `Jan:Mar!A1`, both ends follow a rename. Move or delete an end
+  in Excel. Chart tabs can be hidden or shown but have no cells.
 - Don't split pivot or what-if tables or delete a slicer's column.
 - A conditional format's or validation's formula is written for the first
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps

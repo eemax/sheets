@@ -42,7 +42,7 @@ Without a range, the used range and its charts are drawn (up to 60 rows and
   sheets render book.xlsx 'Sales!A1:H30' -o check.png
 
 Fonts approximate Excel. The output names omitted pictures and styles.
-Banding and Excel table styles are drawn.`,
+Banding and supported Excel table styles are drawn.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := xlsxOnly(args[0], "render draws workbooks with their formatting, which a CSV file does not have; read it with sheets read, or convert it"); err != nil {

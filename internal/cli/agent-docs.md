@@ -108,7 +108,8 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
-- SQL is read-only and stops after one minute. Pivots give stored figures.
+- SQL is read-only and stops after one minute. Pivot tables give stored figures.
+  For a mixed column, use `CAST(Code AS TEXT)='007'` to match that exact text.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.
@@ -364,8 +365,9 @@ naming a table that does not exist is refused.
   `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
   Dates read as serials, `getTexts` as displayed. Writes parse typed input
   (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
-- A script saves once, nothing on a throw. A read after writes costs
-  a save in memory, so read first when possible.
+- A script saves once, nothing on a throw. A read after writes costs a
+  save in memory. `cells_written` counts distinct destinations, including
+  copied values. An unchanged file has `saved: false`.
 - What it has: `workbook.getWorksheet(s)`, `getActiveWorksheet`,
   `addWorksheet`, `getTable(s)`, `getNamedItem`; on a sheet `getRange`
   ("A1:C9", "B:B"), `getRangeByIndexes`, `getCell`, `getUsedRange`,
@@ -458,7 +460,9 @@ naming a table that does not exist is refused.
   with other columns filtered too, those judge the rows again.
 - Edit pivot output in Excel. Refresh there after changing the source.
   `sheet copy` names omitted pivots and keeps their displayed cells.
-  Use Excel for sheet changes that could break 3-D references.
+  The VBA code name and module stay with the original.
+- In `Jan:Mar!A1`, both ends follow a rename. Move or delete an end
+  in Excel. Chart tabs can be hidden or shown but have no cells.
 - Don't split pivot or what-if tables or delete a slicer's column.
 - A conditional format's or validation's formula is written for the first
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
@@ -600,8 +604,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets convert book.xlsx sales.csv --sheet Sales
     sheets convert book.xlsx sales.csv --like original.csv
 
-- A .csv or .tsv is one sheet named after the file. Check delimiter guesses
-  on single columns. Reading and value edits work directly. Edits retain
+- A .csv or .tsv is one sheet named after the file. An isolated unquoted
+  pipe, semicolon or tab under a single heading can be text. Check stderr
+  or `file_warning` in JSON. Quote literal separators. Edits retain
   delimiter, decimal commas, quotes, encoding, line breaks and untouched
   rows, and are read back before saving. UTF-16 needs a clear byte order.
 - A CSV file holds values only: formulas are saved as their results, and
@@ -941,8 +946,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   off; Excel shows `#NAME?`). It exits 1 on errors
   (`--fail-on warning|never` to change that). Run it before handing a
   workbook over, and on any workbook a script wrote.
-- `diff` aligns rows and columns first, so an inserted row is one added
-  row, not every row below it changing. It lists sheets added, removed or
+- `diff` aligns rows and columns and accounts for automatic formula
+  rewrites after column insertion or deletion. It lists sheets added, removed or
   renamed, then rows, columns and cells. A sort is rows moved, and what
   changed in them besides is cells changed; which column and which row is
   which it tells as `check --against` does, and says `not compared` where it
@@ -1024,6 +1029,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets undo book.xlsx --list                       # what can be undone
 
 - `--dry-run` previews edits. Unchanged files take no undo slot.
+  If the Excel owner file is present, check who else is editing.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes
   back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
   creation moves the file away for up to 30 days. An outside change
