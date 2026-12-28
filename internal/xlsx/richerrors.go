@@ -43,6 +43,13 @@ func partCase(name string) string { return strings.Replace(name, "xl/richdata/",
 // richErrors gives, by a cell's vm, the error its rich value is, from the
 // workbook's metadata, rich value and structure parts.
 func richErrors(meta, values, shapes []byte) map[int]string {
+	codes, _ := richValues(meta, values, shapes)
+	return codes
+}
+
+// A picture in a cell can have the same #VALUE! placeholder as a newer
+// error. Follow the same metadata to distinguish the two.
+func richValues(meta, values, shapes []byte) (codes map[int]string, pictures map[int]bool) {
 	var md struct {
 		Types []struct {
 			Name string `xml:"name,attr"`
@@ -77,13 +84,14 @@ func richErrors(meta, values, shapes []byte) map[int]string {
 		} `xml:"s"`
 	}
 	if xml.Unmarshal(meta, &md) != nil || xml.Unmarshal(values, &rv) != nil || xml.Unmarshal(shapes, &st) != nil {
-		return nil
+		return nil, nil
 	}
 	name := map[string]string{}
 	for code, n := range errorTypes {
 		name[strconv.Itoa(n)] = code
 	}
-	out := map[int]string{}
+	codes = map[int]string{}
+	pictures = map[int]bool{}
 	for i, bk := range md.Values {
 		for _, rc := range bk.Rc {
 			if rc.T < 1 || rc.T > len(md.Types) || md.Types[rc.T-1].Name != richValueMeta {
@@ -98,23 +106,30 @@ func richErrors(meta, values, shapes []byte) map[int]string {
 						continue
 					}
 					v := rv.RV[b.I]
-					if v.S < 0 || v.S >= len(st.S) || st.S[v.S].T != "_error" {
+					if v.S < 0 || v.S >= len(st.S) {
 						continue
 					}
-					for k, key := range st.S[v.S].K {
+					shape := st.S[v.S]
+					if shape.T == "_localImage" || shape.T == "_webimage" {
+						pictures[i+1] = true
+					}
+					if shape.T != "_error" {
+						continue
+					}
+					for k, key := range shape.K {
 						if key.N == "errorType" && k < len(v.V) && name[v.V[k]] != "" {
-							out[i+1] = name[v.V[k]]
+							codes[i+1] = name[v.V[k]]
 						}
 					}
 				}
 			}
 		}
 	}
-	return out
+	return codes, pictures
 }
 
-// richErrorsOf reads them from a workbook's parts, given its relationships.
-func (p *pkg) richErrorsOf(rels []xRel) map[int]string {
+// richValuesOf reads them from a workbook's parts, given its relationships.
+func (p *pkg) richValuesOf(rels []xRel) (codes map[int]string, pictures map[int]bool) {
 	var meta, values, shapes []byte
 	for _, r := range rels {
 		switch {
@@ -127,9 +142,9 @@ func (p *pkg) richErrorsOf(rels []xRel) map[int]string {
 		}
 	}
 	if meta == nil || values == nil || shapes == nil {
-		return nil
+		return nil, nil
 	}
-	return richErrors(meta, values, shapes)
+	return richValues(meta, values, shapes)
 }
 
 var (

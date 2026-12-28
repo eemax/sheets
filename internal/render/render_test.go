@@ -1,12 +1,14 @@
 package render
 
 import (
+	"archive/zip"
 	"bytes"
 	"image"
 	"image/png"
 	"io"
 	"maps"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -265,18 +267,99 @@ func TestPicturesNamed(t *testing.T) {
 	if _, err := f.NewSheet("Other"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.NewSheet("Backdrop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetSheetBackgroundFromBytes("Backdrop", ".png", pngData.Bytes()); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(t.TempDir(), "pictures.xlsx")
 	if err := f.SaveAs(file); err != nil {
 		t.Fatal(err)
 	}
 	for _, draw := range []func(string, io.Writer, Options) (*Result, error){PNG, HTML} {
-		for _, sheet := range []string{"Sheet1", "Other"} {
+		for _, sheet := range []string{"Sheet1", "Other", "Backdrop"} {
 			res, err := draw(file, io.Discard, Options{Sheet: sheet})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (strings.Contains(res.Missing, "picture") && strings.Contains(res.Missing, "B2")) != (sheet == "Sheet1") {
+			if strings.Contains(res.Missing, "picture") != (sheet != "Other") ||
+				strings.Contains(res.Missing, "B2") != (sheet == "Sheet1") ||
+				strings.Contains(res.Missing, "background picture") != (sheet == "Backdrop") {
 				t.Errorf("%s: %s", sheet, res.Missing)
+			}
+		}
+	}
+}
+
+// A picture placed in a cell is stored as #VALUE!, as are newer errors.
+// The cell's vm leads through the metadata to the rich value and its type.
+func TestPicturesInCells(t *testing.T) {
+	const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	const rd = "http://schemas.microsoft.com/office/2017/06/relationships"
+	var data bytes.Buffer
+	zw := zip.NewWriter(&data)
+	for name, body := range map[string]string{
+		"[Content_Types].xml": `<Types><Default Extension="xml" ContentType="application/xml"/></Types>`,
+		"_rels/.rels":         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="` + rel + `/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+		"xl/workbook.xml":     `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="` + rel + `"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+			<Relationship Id="rId1" Type="` + rel + `/worksheet" Target="worksheets/sheet1.xml"/>
+			<Relationship Id="rId2" Type="` + rel + `/sheetMetadata" Target="metadata.xml"/>
+			<Relationship Id="rId3" Type="` + rd + `/rdRichValue" Target="richData/rdrichvalue.xml"/>
+			<Relationship Id="rId4" Type="` + rd + `/rdRichValueStructure" Target="richData/rdrichvaluestructure.xml"/>
+		</Relationships>`,
+		"xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+			<row r="1"><c r="A1" t="e"><v>#VALUE!</v></c><c r="B1" t="e" vm="1"><v>#VALUE!</v></c></row>
+			<row r="2"><c r="A2" t="e" vm="2"><v>#VALUE!</v></c><c r="B2" t="e" vm="3"><v>#VALUE!</v></c></row>
+			<row r="20"><c r="A20" t="e" vm="2"><v>#VALUE!</v></c><c r="B20" t="e" vm="2"><v>#VALUE!</v></c><c r="C20" t="e" vm="2"><v>#VALUE!</v></c></row>
+		</sheetData></worksheet>`,
+		"xl/metadata.xml": `<metadata xmlns:xlrd="r"><metadataTypes><metadataType name="XLRICHVALUE"/></metadataTypes>
+			<futureMetadata name="XLRICHVALUE">
+				<bk><extLst><ext><xlrd:rvb i="1"/></ext></extLst></bk>
+				<bk><extLst><ext><xlrd:rvb i="2"/></ext></extLst></bk>
+				<bk><extLst><ext><xlrd:rvb i="0"/></ext></extLst></bk>
+			</futureMetadata>
+			<valueMetadata><bk><rc t="1" v="0"/></bk><bk><rc t="1" v="2"/></bk><bk><rc t="1" v="1"/></bk></valueMetadata>
+		</metadata>`,
+		"xl/richData/rdrichvalue.xml":          `<rvData><rv s="2"><v>0</v></rv><rv s="0"><v>8</v></rv><rv s="1"><v>0</v></rv></rvData>`,
+		"xl/richData/rdrichvaluestructure.xml": `<rvStructures><s t="_error"><k n="errorType"/></s><s t="_webimage"/><s t="_localImage"/></rvStructures>`,
+	} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "cells.xlsx")
+	if err := os.WriteFile(file, data.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, draw := range []func(string, io.Writer, Options) (*Result, error){PNG, HTML} {
+		for _, mode := range []opening{openAll, openPart} {
+			for ref, want := range map[string]string{
+				"A1:B1":  "",
+				"A1:A2":  "picture in A2",
+				"A1:B2":  "picture in A2, picture in B2",
+				"A20":    "picture in A20",
+				"A1:C20": "picture in A2, picture in B2, picture in A20, picture in B20, 1 more",
+			} {
+				rg, err := grid.ParseRange(ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := draw(file, io.Discard, Options{Range: &rg, open: mode})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Missing != want {
+					t.Errorf("%s: not drawn %q, want %q", ref, res.Missing, want)
+				}
 			}
 		}
 	}

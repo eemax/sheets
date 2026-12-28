@@ -374,7 +374,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 	}
 
-	rich := p.richErrorsOf(rels)
+	rich, _ := p.richValuesOf(rels)
 	pending := false
 	layouts = map[string]*layout{}
 	var people map[string]string // who wrote comment threads, read when needed

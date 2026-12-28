@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html"
+	"io"
 	"path"
 	"regexp"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // What a workbook carries besides its cells, for telling what a change
@@ -541,22 +543,94 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 	return out
 }
 
-// Pictures reads just the drawing of one worksheet. The renderer can say
-// what is missing without looking through all the other sheets' cells.
-func Pictures(data []byte, sheet string) []Feature {
-	p, parts, err := openPkg(data)
+// SheetPictures are the pictures the renderer leaves out.
+type SheetPictures struct {
+	OverCells  []Feature
+	InCells    []string
+	Background bool
+}
+
+// Pictures looks only at the sheet to be drawn. A picture over the cells
+// may reach into the range from outside it; one placed in a cell cannot.
+func Pictures(data []byte, sheet string, rg grid.Range) (out SheetPictures) {
+	p, err := packageOf(data)
+	if err != nil {
+		return out
+	}
+	wb, bookRels, parts, err := p.workbookParts()
 	if err != nil || parts[sheet] == "" {
-		return nil
+		return out
 	}
-	drawing := p.sheetParts(parts[sheet]).drawing
-	if drawing == "" {
-		return nil
-	}
-	var out []Feature
-	for _, f := range p.drawn(sheet, drawing) {
-		if f.Kind == FeaturePicture {
-			out = append(out, f)
+	part := parts[sheet]
+	rels, _ := p.rels(relsOf(part), path.Dir(part))
+	var mayHaveBackground bool
+	for _, r := range rels {
+		switch {
+		case strings.HasSuffix(r.Type, "/drawing"):
+			for _, f := range p.drawn(sheet, r.Target) {
+				if f.Kind == FeaturePicture {
+					out.OverCells = append(out.OverCells, f)
+				}
+			}
+		case strings.HasSuffix(r.Type, "/image"):
+			mayHaveBackground = true
 		}
 	}
+	rels, _ = p.rels(bookRels, path.Dir(wb))
+	_, pictures := p.richValuesOf(rels)
+	if !mayHaveBackground && len(pictures) == 0 {
+		return out
+	}
+	// A sheet can name an image for other purposes than a background.
+	// Look for the worksheet's picture element, not just the relationship.
+	_ = p.readPart(part, func(x *scanner) error {
+		out.InCells, out.Background = nil, false
+		row, col := 0, 0 // the file may leave out row numbers and cell addresses
+		for {
+			err := x.next()
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			x.match()
+			if x.kind != startToken {
+				continue
+			}
+			switch string(x.name) {
+			case "picture":
+				if x.depth == 2 {
+					out.Background = true
+				}
+			case "row":
+				if x.depth != 3 {
+					continue
+				}
+				if row&255 == 0 {
+					work.Poll()
+				}
+				row, col = row+1, 0
+				if n := atoi(string(x.attr("r"))); n > 0 {
+					row = n
+				}
+			case "c":
+				if len(pictures) == 0 || x.depth != 4 || row < rg.R1 || row > rg.R2 {
+					continue
+				}
+				col++
+				if _, c, ok := grid.ParseCell(string(x.attr("r"))); ok {
+					col = c
+				}
+				vm := x.attr("vm")
+				if vm == nil || !rg.Contains(row, col) {
+					continue
+				}
+				if n, err := strconv.Atoi(string(vm)); err == nil && pictures[n] {
+					out.InCells = append(out.InCells, grid.CellName(row, col))
+				}
+			}
+		}
+	})
 	return out
 }

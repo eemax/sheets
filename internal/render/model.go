@@ -332,25 +332,7 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
-	// A picture may extend into the requested range from an anchor
-	// outside it. Report the sheet's pictures and give their anchors.
-	if pics := xlsx.Pictures(data, gs.Name); len(pics) > 0 {
-		var names []string
-		for _, p := range pics[:min(len(pics), 4)] {
-			name := "picture"
-			if p.What != "" {
-				name += " " + strconv.Quote(grid.Truncate(p.What, 48))
-			}
-			if p.Where != "" {
-				name += " at " + p.Where
-			}
-			names = append(names, name)
-		}
-		if len(pics) > len(names) {
-			names = append(names, fmt.Sprintf("%d more", len(pics)-len(names)))
-		}
-		sh.missing = append(sh.missing, strings.Join(names, ", "))
-	}
+	sh.notePictures(xlsx.Pictures(part, gs.Name, sh.rg))
 	if bytes.Contains(data, []byte("charts/chartEx")) {
 		if files, err := xlsx.OpenChartFiles(data); err == nil {
 			if n := files.Newer(gs.Name); n > 0 {
@@ -359,6 +341,39 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 	}
 	return sh, nil
+}
+
+// Name a few of each kind, so that a sheet of thumbnails does not hide
+// the one picture laid over them (or the other way round).
+func (sh *sheet) notePictures(pictures xlsx.SheetPictures) {
+	if pictures.Background {
+		sh.missing = append(sh.missing, "sheet background picture")
+	}
+	list := func(n int, label func(int) string) {
+		if n == 0 {
+			return
+		}
+		var names []string
+		for i := range min(n, 4) {
+			names = append(names, label(i))
+		}
+		if n > len(names) {
+			names = append(names, fmt.Sprintf("%d more", n-len(names)))
+		}
+		sh.missing = append(sh.missing, strings.Join(names, ", "))
+	}
+	list(len(pictures.InCells), func(i int) string { return "picture in " + pictures.InCells[i] })
+	list(len(pictures.OverCells), func(i int) string {
+		p := pictures.OverCells[i]
+		name := "picture"
+		if p.What != "" {
+			name += " " + strconv.Quote(grid.Truncate(p.What, 48))
+		}
+		if p.Where != "" {
+			name += " at " + p.Where
+		}
+		return name
+	})
 }
 
 // resolve reads a range reference (Sheet!$B$2:$B$9) from the workbook.
