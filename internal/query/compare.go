@@ -57,6 +57,7 @@ type operand struct {
 	kind     stands
 	of       []*source
 	branches bool // chooses between numbers and text
+	named    bool // a name given to a text literal by a subquery
 	quoted   bool // a text literal that reads as a number
 }
 
@@ -131,6 +132,12 @@ func (l *looked) operand(s span) operand {
 		return operand{span: s, kind: isText, of: sources}
 	}
 	k, of := l.sortOf(v)
+	// A literal can also come from a table made in the SQL, such as
+	// WITH keys(code) AS (VALUES ('007')). Don't guess it is numeric.
+	name := v.from == v.to || v.to >= v.from+2 && l.ts[v.to-1].is(".")
+	if name && k == unsure && len(of) == 0 && l.literal[l.ts[v.to].low] {
+		return operand{span: s, kind: isText, named: true}
+	}
 	if k == unsure && len(of) > 0 && !slices.ContainsFunc(of, func(c *source) bool { return c.numbers > 0 }) {
 		k = isText // a name given to a text column
 	}
@@ -142,7 +149,7 @@ func (l *looked) operand(s span) operand {
 // column (e.g. MAX(n, 1)) counts as numeric, just as for < and >.
 func (a operand) numericWith(b operand) bool {
 	return a.kind == isMixed && (b.kind == isNumber || b.kind == unsure) ||
-		a.textNumbers() && b.kind == isNumber
+		(a.textNumbers() || a.named) && b.kind == isNumber
 }
 
 func (a operand) textNumbers() bool {
@@ -164,9 +171,9 @@ func (l *looked) compareKeys(a, b operand) {
 	switch {
 	case a.kind == isMixed && b.kind == isMixed:
 		l.keepKeys(slices.Concat(a.of, b.of))
-	case a.kind == isMixed && b.kind == isText:
+	case (a.kind == isMixed || a.named) && b.kind == isText:
 		l.keepKeys(b.of)
-	case b.kind == isMixed && a.kind == isText:
+	case (b.kind == isMixed || b.named) && a.kind == isText:
 		l.keepKeys(a.of)
 	}
 }

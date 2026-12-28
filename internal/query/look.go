@@ -64,6 +64,7 @@ type looked struct {
 	read    []*Table
 	sources map[*Table][]*source
 	list    []*source
+	literal map[string]bool      // aliases that can give a text literal
 	named   map[string][]*source // by the names of columns, and those the SQL gives them
 	columns map[string][]*source
 	byTable map[string]*Table // names or aliases that stand for just one table

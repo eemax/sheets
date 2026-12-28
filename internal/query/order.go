@@ -367,36 +367,49 @@ func (l *looked) arms(from, to int) (out [][]given, ok bool) {
 // through has the names that a UNION gives its columns, or a WITH that lists them (x(a, b) AS),
 // stand for all that comes out under them.
 func (l *looked) through(seen []bool) {
-	for range 3 { // one within another
+	l.literal = map[string]bool{}
+	for pass := range 3 { // one within another
 		for i, t := range l.ts {
 			to, paired := l.pair[i]
 			if !paired || to < i || !t.is("(") || i+1 >= to || !l.ts[i+1].is("select", "values") {
+				continue
+			}
+			as := i - 1
+			for as > 0 && l.ts[as].is("not", "materialized") {
+				as--
+			}
+			listed := as > 0 && l.ts[as].is("as") && l.ts[as-1].is(")")
+			var names []string
+			if listed {
+				for _, s := range l.split(l.pair[as-1]+1, as-1) {
+					names = append(names, l.ts[s.from].low)
+					seen[s.from] = true // a declaration, not a use
+				}
+			}
+			if l.ts[i+1].is("values") {
+				if listed && pass == 0 {
+					l.literalValues(names, i+2, to)
+				}
 				continue
 			}
 			arms, _ := l.arms(i+1, to)
 			if len(arms) == 0 {
 				continue
 			}
-			names := make([]string, len(arms[0]))
-			for k, g := range arms[0] {
-				names[k] = g.name
-			}
-			as := i - 1
-			for as > 0 && l.ts[as].is("not", "materialized") {
-				as--
-			}
-			if as > 0 && l.ts[as].is("as") && l.ts[as-1].is(")") {
-				names = names[:0]
-				for _, s := range l.split(l.pair[as-1]+1, as-1) {
-					names = append(names, l.ts[s.from].low)
-					seen[s.from] = true // a declaration, not a use
+			if !listed {
+				for _, g := range arms[0] {
+					names = append(names, g.name)
 				}
-			} else if len(arms) == 1 {
-				continue
 			}
 			for _, arm := range arms {
 				for k, g := range arm {
 					if k >= len(names) || names[k] == "" {
+						continue
+					}
+					if g.kind == isText && len(g.of) == 0 {
+						l.literal[names[k]] = true
+					}
+					if !listed && len(arms) == 1 {
 						continue
 					}
 					for _, c := range g.of {
@@ -405,6 +418,22 @@ func (l *looked) through(seen []bool) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+// literalValues follows the names given to the columns of a VALUES
+// table, as through does for a SELECT.
+func (l *looked) literalValues(names []string, from, to int) {
+	for _, row := range l.split(from, to) {
+		if row.to <= row.from+1 || l.pair[row.from] != row.to {
+			return
+		}
+		for k, col := range l.split(row.from+1, row.to) {
+			v := l.bare(col)
+			if k < len(names) && v.from == v.to && l.ts[v.from].kind == '\'' {
+				l.literal[names[k]] = true
 			}
 		}
 	}

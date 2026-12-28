@@ -112,6 +112,30 @@ func TestTextKeysInJoins(t *testing.T) {
 	}
 }
 
+func TestNamedTextKey(t *testing.T) {
+	for _, q := range []string{
+		"SELECT score FROM T JOIN (SELECT '007' AS code) AS k ON T.score = k.code",
+		"WITH k(code) AS (SELECT '007') SELECT score FROM T JOIN k ON k.code = T.score",
+		"WITH k(code) AS (VALUES ('007')) SELECT score FROM T JOIN k ON k.code = T.score",
+		"WITH k(code) AS (SELECT '007') SELECT score FROM T WHERE score IN (SELECT code FROM k)",
+		"WITH k(code) AS (VALUES (7), ('007')) SELECT score FROM T JOIN k ON k.code=T.score",
+	} {
+		r := ask(t, withCodes(), q)
+		if len(r.Rows) != 1 || r.Rows[0][0] != "007" {
+			t.Errorf("%s: %v; %v", q, r.Rows, r.Notes)
+		}
+	}
+}
+
+func TestNamedKeyKeepsTypes(t *testing.T) {
+	for key, want := range map[string]int64{"T.m": 6, "T.name": 1} {
+		q := "WITH k(code) AS (VALUES (7), ('007')) SELECT count(*) FROM T JOIN k ON k.code=" + key
+		if r := ask(t, withCodes(), q); r.Rows[0][0] != want {
+			t.Errorf("%s: %v; %v", q, r.Rows, r.Notes)
+		}
+	}
+}
+
 func TestTextLikeTheNumberSought(t *testing.T) {
 	wb := withCodes()
 	for where, want := range map[string]string{
