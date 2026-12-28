@@ -51,6 +51,7 @@ func sameCell(a, b Cell) bool {
 
 func TestEncodeRoundTrip(t *testing.T) {
 	wb := sampleWorkbook()
+	wb.ChartSheets = []string{"Sales Chart"}
 	data, err := wb.MarshalBinary()
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +60,7 @@ func TestEncodeRoundTrip(t *testing.T) {
 	if err := got.UnmarshalBinary(data); err != nil {
 		t.Fatal(err)
 	}
-	if got.Format != wb.Format || got.Date1904 != wb.Date1904 || !reflect.DeepEqual(got.Formats, wb.Formats) || !reflect.DeepEqual(got.Names, wb.Names) {
+	if !reflect.DeepEqual(got.ChartSheets, wb.ChartSheets) || got.Format != wb.Format || got.Date1904 != wb.Date1904 || !reflect.DeepEqual(got.Formats, wb.Formats) || !reflect.DeepEqual(got.Names, wb.Names) {
 		t.Errorf("workbook fields differ: %+v", got)
 	}
 	if len(got.Sheets) != len(wb.Sheets) {
