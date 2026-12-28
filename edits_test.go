@@ -475,3 +475,33 @@ func TestTogether(t *testing.T) {
 		wg.Wait()
 	}
 }
+
+// A typed edit gets the book's first stamp when the file is made.
+// An insertion below all the data leaves that stamp and the rest
+// unchanged, whether the file was requested in between or not.
+func TestFirstStamp(t *testing.T) {
+	t.Setenv("SHEETS_STREAM", "always")
+	for _, written := range []bool{false, true} {
+		w := opened(t, "internal/xlsx/testdata/against_rtd2.xlsx")
+		if w == nil {
+			t.Fatal("cannot open fixture")
+		}
+		typed, err := w.Run(Cmd("set", "Data!E1", "a word"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = typed.After
+		if written {
+			if _, err = w.Bytes(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c, err := w.Run(Cmd("rows", "insert", "Data!4:6"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.After != w || !strings.Contains(c.Said[0].Text, "nothing changed") {
+			t.Errorf("file requested %v: %s", written, c.Said[0].Text)
+		}
+	}
+}

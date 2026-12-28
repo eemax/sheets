@@ -70,12 +70,13 @@ func SameSave(path string, before, after []byte) bool {
 	default:
 		return false
 	}
-	return sameParts(before, after, false)
+	return sameParts(before, after, nil)
 }
 
 // Beside the rows, this is only a cheap way of ruling equality out:
 // a stamp covers the rows, which have not been written yet.
-func sameParts(before, after []byte, beside bool) bool {
+func sameParts(before, after []byte, base *State) bool {
+	beside := base != nil
 	unpack := func(data []byte) *pkg {
 		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil || unpacks(zr, len(data)) != nil {
@@ -91,7 +92,20 @@ func sameParts(before, after []byte, beside bool) bool {
 		return p
 	}
 	a, b := unpack(before), unpack(after)
-	if a == nil || b == nil || len(a.files) != len(b.files) {
+	if a == nil || b == nil {
+		return false
+	}
+	// After typing in memory, these parts can still be those of the
+	// original file. Its first stamp, references to that stamp and
+	// workbook calculation settings appear together on disk. Defer
+	// comparison of those parts to the actual files.
+	if beside && !base.FromFile() && a.files["docprops/custom.xml"] == nil && b.files["docprops/custom.xml"] != nil {
+		for _, name := range []string{"docprops/custom.xml", "[content_types].xml", "_rels/.rels", "xl/workbook.xml"} {
+			delete(a.files, name)
+			delete(b.files, name)
+		}
+	}
+	if len(a.files) != len(b.files) {
 		return false
 	}
 	var otherStamp bool
@@ -236,7 +250,7 @@ func (b *Batch) DiscardEmpty(written *Marks) {
 				return
 			}
 			data, err := f.thinData()
-			if err != nil || !sameParts(data, now.rowless, true) {
+			if err != nil || !sameParts(data, now.rowless, b.start) {
 				return
 			}
 			// Only the actual file can settle this (looks in the rows,

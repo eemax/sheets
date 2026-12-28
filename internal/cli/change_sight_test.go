@@ -26,7 +26,7 @@ var sightForms = map[string][]string{
 	"set":          {"set B Data!C2:C6 7", "set B Data!C3 '=B3*2'", "set B Data!C2 1 Data!E5 y", "set B Deals!B3 9", "set B Away!A1 5"},
 	"write":        {"write B Data!B2", "write B Data --append"},
 	"clear":        {"clear B Data!B2:C6", "clear B Data!A2:E6 --format", "clear B Data!A3:B5 --notes", "clear B Data!A3:B5 --links", "clear B Data!A2:E6 --all"},
-	"copy":         {"copy B Data!A2:C6 Data!H2", "copy B Data!A2:C6 Data!H2 --values", "copy B Data!A2:C6 Data!H2 --look", "copy B Data!A2:C6 Data!H2 --rules", "copy B Data!A2:C6 Data!H2 --format", "copy B Data!A2:C2 Data!A3:C6 --look", "copy B Data!A2:C6 Data!H2 --borders", "copy B Data!A2:C6 Away!H2"},
+	"copy":         {"copy B Data!A2:C6 Data!H2", "copy B Data!A2:C6 Data!H2 --values", "copy B Data!A2:C6 Data!H2 --look", "copy B Data!A2:C6 Data!H2 --rules", "copy B Data!A2:C6 Data!H2 --format", "copy B Data!A7:C7 Data!A3:C6 --look", "copy B Data!A2:C6 Data!H2 --borders", "copy B Data!A2:C6 Away!H2"},
 	"move":         {"move B Data!A2:C6 Data!H2", "move B Data!A2:C6 Data!A12", "move B Data!A2:C6 Data!B4"},
 	"fill":         {"fill B Data!E2:E9 1 2", "fill B Data!E2:E9 '=B2*2'", "fill B Data!F2:F9 Jan", "fill B Data!E3 1 --count 4 --right"},
 	"style":        {"style B Data!A2:C6 bold", "style B Data!A2:C6 fill=#12AB34", "style B 3:3 italic", "style B Data!B:B format=0.00", "style B Deals[Units] bold", "style B Data!A3:B3 border=all", "style B Away!A1:B2 bold"},
