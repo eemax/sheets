@@ -569,7 +569,7 @@ func (a *app) replaceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "replace <file> <find> <with> [target]",
 		Short: "Find and replace text in cell values (or formulas)",
-		Long: `Replace in all sheets or one sheet, range or table. Match displayed values
+		Long: `Replace across sheets (skips pivots) or in one target. Match displayed values
 (ISO dates, 12%) ignoring case unless --case. Use --exact for whole values
 or --regex for Go patterns with $1, $2 in the replacement.
 

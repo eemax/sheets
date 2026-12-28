@@ -35,7 +35,8 @@ type Override struct {
 
 // FormatResult describes what fmt did, so agents can check the inference.
 type FormatResult struct {
-	Sheets []FormattedSheet `json:"sheets"`
+	Warnings []string         `json:"warnings,omitempty"`
+	Sheets   []FormattedSheet `json:"sheets"`
 	// Before and After are the file before and as formatted, for the
 	// change report.
 	Before []byte `json:"-"`
@@ -76,6 +77,10 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer fm.f.Close()
+	if len(res.Sheets) == 0 && len(res.Warnings) > 0 {
+		res.Before, res.After = data, data
+		return res, nil
+	}
 	buf, err := serialize(fm.f, fm.patches)
 	if err != nil {
 		return nil, err
@@ -181,13 +186,33 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 			return nil, nil, wb.NoWorksheet(name)
 		}
 	}
-	formatted := func(sheet string) bool { return len(opts.Sheets) == 0 || nameIn(sheet, opts.Sheets) }
+	// Formatting changes entire columns, rules and the sheet view.
+	// A sweep can safely skip the sheet, but not just the pivot cells.
+	res := &FormatResult{}
+	skipped := map[string]bool{}
 	for _, s := range wb.Sheets {
-		if formatted(s.Name) {
-			if err := checkPivot(s, nil, grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}); err != nil {
-				return nil, nil, err
+		if len(s.Pivots) == 0 {
+			continue
+		}
+		explicit := nameIn(s.Name, opts.Sheets)
+		if len(opts.Sheets) > 0 && !explicit {
+			continue
+		}
+		for _, o := range opts.Overrides {
+			if strings.EqualFold(o.Sheet, s.Name) {
+				explicit = true
 			}
 		}
+		if explicit {
+			return nil, nil, fmt.Errorf("%s holds the pivot table %s. Format another sheet with --sheet, or format this sheet in Excel", s.Name, s.Pivots[0].Name)
+		}
+		skipped[s.Name] = true
+		for _, pv := range s.Pivots {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("skipped sheet %s because it holds the pivot table %s", s.Name, pv.Name))
+		}
+	}
+	formatted := func(sheet string) bool {
+		return !skipped[sheet] && (len(opts.Sheets) == 0 || nameIn(sheet, opts.Sheets))
 	}
 	// The record decides which conditional formats stay; the rest go
 	// before excelize opens the file (see stripConds).
@@ -228,9 +253,10 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		f.Close()
 		return nil, nil, err
 	}
-	res := &FormatResult{}
-	if err := f.SetDefaultFont(fm.p.Font); err != nil {
-		return fail(err)
+	if len(skipped) == 0 {
+		if err := f.SetDefaultFont(fm.p.Font); err != nil {
+			return fail(err)
+		}
 	}
 	for _, rec := range keep {
 		// A conditional format deleted since (in Excel, say) leaves its
@@ -245,7 +271,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		return fail(err)
 	}
 	for _, s := range wb.Sheets {
-		if len(opts.Sheets) > 0 && !nameIn(s.Name, opts.Sheets) {
+		if !formatted(s.Name) {
 			continue
 		}
 		fs, err := fm.sheet(s)

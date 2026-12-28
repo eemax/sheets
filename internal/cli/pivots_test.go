@@ -316,3 +316,37 @@ func TestPivotParts(t *testing.T) {
 		}
 	}
 }
+
+func TestSweepsBesidePivots(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	for _, suffix := range []string{"", " --json"} {
+		file := filepath.Join(t.TempDir(), "book.xlsx")
+		writeText(t, file, string(pivotBook(t)))
+		run := func(form string) string {
+			t.Helper()
+			out, code := pivotCommand(t, file, form+suffix)
+			if code != 0 || suffix != "" && !json.Valid([]byte(out)) {
+				t.Fatalf("%s: %d %s", form, code, out)
+			}
+			return out
+		}
+		run("set B Report!F5 East")
+		for _, cmd := range []string{"replace B East North", "fmt B"} {
+			out := run(cmd)
+			if !strings.Contains(out, "skipped") || !strings.Contains(out, "Breakdown") || !strings.Contains(out, "Report") {
+				t.Errorf("%s: %s", cmd, out)
+			}
+			if cmd == "fmt B" && !strings.Contains(out, "Data") {
+				t.Errorf("other sheet: %s", out)
+			}
+			wb, err := xlsx.ReadBytes(mustRead(t, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh := wb.Sheet("Report")
+			if sh.Get(5, 2).Text != "East" || sh.Get(5, 6).Text != "North" || len(sh.Pivots) != 1 {
+				t.Fatalf("%s: %s", cmd, out)
+			}
+		}
+	}
+}

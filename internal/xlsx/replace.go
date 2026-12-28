@@ -56,6 +56,19 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 		if area.Empty() {
 			continue
 		}
+		var protected []grid.Range
+		if sheet == "" {
+			for _, pv := range s.Pivots {
+				at, ok := pivotNow(s.Name, pv, e.patches.follow[s.Name])
+				if !ok || at.cells.R1 == 0 {
+					e.warnings = append(e.warnings, fmt.Sprintf("skipped sheet %s because the location of pivot table %s is unknown", s.Name, pv.Name))
+					protected = []grid.Range{area}
+					break
+				}
+				protected = append(protected, at.cells)
+				e.warnings = append(e.warnings, "skipped "+at.String())
+			}
+		}
 		ghost := ghosts(e.spillsOn(s.Name))
 		headers := map[[2]int]string{} // header cells of Excel tables
 		for _, t := range e.tablesOn(s.Name) {
@@ -75,6 +88,9 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 		var err error
 		s.Each(area, func(row, col int, c *grid.Cell) {
 			if err != nil {
+				return
+			}
+			if inRange(protected, row, col) {
 				return
 			}
 			if _, hidden, _ := hiddenIn(s.Merges, row, col); hidden {

@@ -34,10 +34,9 @@ row with filters, banded data rows, thin borders, a bold total row, frozen
 header, fitted column widths and consistent number formats (thousands
 separators, negatives in parentheses, ISO dates).
 
-Formatting depends only on the cell contents and the styling recorded by
-sheets style, cond and view, which fmt lays over the house style (--reset
-drops it). Running fmt twice changes nothing, and --check can verify a file
-in CI (exit status 1 when it would change).
+A workbook sweep skips sheets with pivot tables. Recorded style, cond
+and view edits go over the house style unless --reset. Running fmt twice
+changes nothing. --check exits 1 if fmt would change the file.
 
 Column types are inferred. Override them with --as, by header or letter:
 
@@ -90,8 +89,10 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 						return err
 					}
 				} else if formatted {
+					a.printWarnings(fr.Warnings)
 					a.printf("%s is formatted\n", file)
 				} else {
+					a.printWarnings(fr.Warnings)
 					a.printf("%s needs formatting\n", file)
 					a.hint("sheets fmt %s", shellQuote(file))
 				}
@@ -112,6 +113,11 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 				return a.printJSON(fmtResult{File: file, Preset: p.Name, Formatted: true, FormatResult: fr})
 			}
 			a.printDryRun()
+			a.printWarnings(fr.Warnings)
+			if len(fr.Sheets) == 0 && len(fr.Warnings) > 0 {
+				a.printf("no sheets to format\n")
+				return nil
+			}
 			a.say(false, "formatted %s · preset %s\n", file, p.Name)
 			for _, s := range fr.Sheets {
 				for _, n := range s.Notes {
