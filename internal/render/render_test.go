@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"io"
 	"maps"
 	"math"
 	"path/filepath"
@@ -248,5 +249,35 @@ func TestTableStyleIsDrawn(t *testing.T) {
 	}
 	if len(sh.missing) > 0 {
 		t.Errorf("not drawn: %v", sh.missing)
+	}
+}
+
+func TestPicturesNamed(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 60, 60))); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AddPictureFromBytes("Sheet1", "B2", &excelize.Picture{Extension: ".png", File: pngData.Bytes()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.NewSheet("Other"); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "pictures.xlsx")
+	if err := f.SaveAs(file); err != nil {
+		t.Fatal(err)
+	}
+	for _, draw := range []func(string, io.Writer, Options) (*Result, error){PNG, HTML} {
+		for _, sheet := range []string{"Sheet1", "Other"} {
+			res, err := draw(file, io.Discard, Options{Sheet: sheet})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (strings.Contains(res.Missing, "picture") && strings.Contains(res.Missing, "B2")) != (sheet == "Sheet1") {
+				t.Errorf("%s: %s", sheet, res.Missing)
+			}
+		}
 	}
 }

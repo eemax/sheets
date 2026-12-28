@@ -540,3 +540,23 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 	}
 	return out
 }
+
+// Pictures reads just the drawing of one worksheet. The renderer can say
+// what is missing without looking through all the other sheets' cells.
+func Pictures(data []byte, sheet string) []Feature {
+	p, parts, err := openPkg(data)
+	if err != nil || parts[sheet] == "" {
+		return nil
+	}
+	drawing := p.sheetParts(parts[sheet]).drawing
+	if drawing == "" {
+		return nil
+	}
+	var out []Feature
+	for _, f := range p.drawn(sheet, drawing) {
+		if f.Kind == FeaturePicture {
+			out = append(out, f)
+		}
+	}
+	return out
+}

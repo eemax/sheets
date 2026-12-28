@@ -332,6 +332,25 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
+	// A picture may extend into the requested range from an anchor
+	// outside it. Report the sheet's pictures and give their anchors.
+	if pics := xlsx.Pictures(data, gs.Name); len(pics) > 0 {
+		var names []string
+		for _, p := range pics[:min(len(pics), 4)] {
+			name := "picture"
+			if p.What != "" {
+				name += " " + strconv.Quote(grid.Truncate(p.What, 48))
+			}
+			if p.Where != "" {
+				name += " at " + p.Where
+			}
+			names = append(names, name)
+		}
+		if len(pics) > len(names) {
+			names = append(names, fmt.Sprintf("%d more", len(pics)-len(names)))
+		}
+		sh.missing = append(sh.missing, strings.Join(names, ", "))
+	}
 	if bytes.Contains(data, []byte("charts/chartEx")) {
 		if files, err := xlsx.OpenChartFiles(data); err == nil {
 			if n := files.Newer(gs.Name); n > 0 {
