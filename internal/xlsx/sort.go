@@ -322,8 +322,19 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		return res, err
 	}
 
-	if err := e.checkLinkSpans(sheet, r); err != nil {
+	spans, err := e.linkSpans(sheet, r, grid.Range{})
+	if err != nil {
 		return res, err
+	}
+	for i, span := range spans {
+		first := span.R1 - r.R1
+		dr := to[first] - first
+		for j := first + 1; j <= span.R2-r.R1; j++ {
+			if to[j]-j != dr {
+				return res, fmt.Errorf("sorting %s would separate the rows of the hyperlink over %s; edit it in Excel", res.Range, span)
+			}
+		}
+		spans[i] = shifted(span, dr, 0)
 	}
 	// Move the rows.
 	if err := e.unshareSheet(sheet); err != nil {
@@ -337,6 +348,9 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		if err := e.sortCells(sheet, r, perm, to); err != nil {
 			return res, err
 		}
+	}
+	if err := e.restoreLinkSpans(sheet, spans); err != nil {
+		return res, err
 	}
 	if outline != nil {
 		if err := outline.reorder(r.R1, perm); err != nil {

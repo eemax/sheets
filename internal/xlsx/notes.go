@@ -81,6 +81,9 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 	}
 	cell := grid.CellName(row, col)
 	at := grid.Range{R1: row, C1: col, R2: row, C2: col}
+	if _, err := e.linkSpans(sheet, at, grid.Range{}); err != nil {
+		return err
+	}
 	if l == nil {
 		had, _, err := e.f.beside().GetCellHyperLink(sheet, cell)
 		if err != nil {
@@ -312,10 +315,15 @@ func (e *Editor) putLink(sheet, cell string, l *grid.Link) error {
 				return err
 			}
 			links := ws.FieldByName("Hyperlinks").Elem().FieldByName("Hyperlink")
+			row, col, _ := grid.ParseCell(cell)
 			for i := range links.Len() {
 				h := links.Index(i)
-				if h.FieldByName("Ref").String() != cell {
-					continue
+				ref := h.FieldByName("Ref").String()
+				if ref != cell {
+					// Removing any cell in a range removes its entire link.
+					if r, err := grid.ParseRange(ref); err != nil || !r.Contains(row, col) {
+						continue
+					}
 				}
 				id := h.FieldByName("RID")
 				for j := range links.Len() {
@@ -350,16 +358,55 @@ func (e *Editor) putLink(sheet, cell string, l *grid.Link) error {
 	return nil
 }
 
-// A link with one ref over several cells is not a link on the first
-// cell alone. A cell-by-cell paste would reduce it to that, or remove
-// it even from cells outside the paste.
-func (e *Editor) checkLinkSpans(sheet string, r grid.Range) error {
+// linkSpans finds links that have to travel whole. A move can land
+// across a link leaving with the source, but not part of any other link.
+func (e *Editor) linkSpans(sheet string, r, leaving grid.Range) ([]grid.Range, error) {
+	var spans []grid.Range
 	if s := e.wb.Sheet(sheet); s != nil {
 		for _, l := range s.Links {
-			if !l.Span.Empty() && !r.Intersect(l.Span).Empty() {
-				return fmt.Errorf("%s reaches a single hyperlink over several cells (%s); edit it in Excel or use copy --values to leave links alone", grid.FormatRef(sheet, r), l.Span)
+			if l.Span.R1 == 0 {
+				continue
+			}
+			hit := r.Intersect(l.Span)
+			if hit.Empty() || leaving.Intersect(l.Span) == l.Span {
+				continue
+			}
+			if hit != l.Span {
+				return nil, fmt.Errorf("%s cuts through the hyperlink over %s; include the whole link or edit it in Excel", grid.FormatRef(sheet, r), l.Span)
+			}
+			spans = append(spans, l.Span)
+		}
+	}
+	return spans, nil
+}
+
+// putLink writes the first cell only. Restore the spans once every cell
+// is in place: excelize would otherwise remove the link again as soon
+// as a cell under it was cleared, even one that was about to be written.
+func (e *Editor) restoreLinkSpans(sheet string, spans []grid.Range) error {
+	if len(spans) == 0 {
+		return nil
+	}
+	ws, err := e.worksheet(sheet)
+	if err != nil {
+		return err
+	}
+	at := make(map[string]grid.Range, len(spans))
+	for _, span := range spans {
+		at[grid.CellName(span.R1, span.C1)] = span
+	}
+	if hs := ws.FieldByName("Hyperlinks"); !hs.IsNil() {
+		links := hs.Elem().FieldByName("Hyperlink")
+		for i := range links.Len() {
+			ref := links.Index(i).FieldByName("Ref")
+			if span, ok := at[ref.String()]; ok {
+				delete(at, ref.String())
+				ref.SetString(span.String())
 			}
 		}
+	}
+	if len(at) != 0 {
+		return fmt.Errorf("cannot keep all hyperlinks on %s; edit it in Excel", grid.QuoteSheet(sheet))
 	}
 	return nil
 }

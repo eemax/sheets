@@ -104,6 +104,10 @@ func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
 		}
 		if s != nil {
 			for _, l := range s.Links {
+				if l.Span.R1 != 0 {
+					ext = ext.Union(l.Span)
+					continue
+				}
 				ext = ext.Union(grid.Range{R1: l.Row, C1: l.Col, R2: l.Row, C2: l.Col})
 			}
 			for _, n := range s.Notes {
@@ -720,6 +724,11 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			return res, fmt.Errorf("%s!%s holds a comment thread (Excel 365); sheets cannot remove those: delete it in Excel, or leave out --notes", grid.QuoteSheet(sheet), cell)
 		}
 	}
+	if w.Links {
+		if _, err := e.linkSpans(sheet, r, grid.Range{}); err != nil {
+			return res, err
+		}
+	}
 	var changed CellSet
 	what := pasteWhat{contents: w.Contents, formats: w.Formats, notes: w.Notes, links: w.Links}
 	if w.Contents {
@@ -1135,8 +1144,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
+	var spans []grid.Range
 	if what.links {
-		if err := e.checkLinkSpans(from, src); err != nil {
+		if spans, err = e.linkSpans(from, src, grid.Range{}); err != nil {
 			return res, err
 		}
 	}
@@ -1205,7 +1215,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		res.Notes = append(res.Notes, fmt.Sprintf("INDIRECT in the copied formulas may resolve sheet-local names differently on %s", grid.QuoteSheet(to)))
 	}
 	if what.links && len(targets) > 0 {
-		if err := e.checkLinkSpans(to, targets[0].Union(targets[len(targets)-1])); err != nil {
+		if _, err := e.linkSpans(to, targets[0].Union(targets[len(targets)-1]), grid.Range{}); err != nil {
 			return res, err
 		}
 	}
@@ -1252,8 +1262,12 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	}
 	tables := e.tablesOn(from)
 	var noRow []string
+	var copiedSpans []grid.Range
 	for _, d := range targets {
 		dr, dc := d.R1-src.R1, d.C1-src.C1
+		for _, span := range spans {
+			copiedSpans = append(copiedSpans, shifted(span, dr, dc))
+		}
 		names := map[string]string{}
 		first := len(e.patches.tables)
 		for _, t := range whole {
@@ -1328,6 +1342,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 				return res, err
 			}
 		}
+	}
+	if err := e.restoreLinkSpans(to, copiedSpans); err != nil {
+		return res, err
 	}
 	if what.formats || what.rules {
 		dr, dc := targets[0].R1-src.R1, targets[0].C1-src.C1
@@ -1574,13 +1591,21 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if dst.R2 > grid.MaxRows || dst.C2 > grid.MaxCols {
 		return res, fmt.Errorf("moving %s to %s would run off the sheet", src, grid.CellName(dst.R1, dst.C1))
 	}
+	spans, err := e.linkSpans(from, src, grid.Range{})
+	if err != nil {
+		return res, err
+	}
+	var leaving grid.Range
+	if same {
+		leaving = src
+	}
+	if _, err := e.linkSpans(to, dst, leaving); err != nil {
+		return res, err
+	}
 	for _, x := range []struct {
 		sheet string
 		r     grid.Range
 	}{{from, src}, {to, dst}} {
-		if err := e.checkLinkSpans(x.sheet, x.r); err != nil {
-			return res, err
-		}
 		for _, t := range e.tablesOn(x.sheet) {
 			if !t.ref.Intersect(x.r).Empty() {
 				return res, fmt.Errorf("%s reaches into Excel table %s; sheets does not move cells into, out of or within Excel tables (sort them with sheets sort)", grid.FormatRef(x.sheet, x.r), t)
@@ -1823,6 +1848,12 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.wipe(from, r, nil, pasteAll); err != nil {
 			return res, err
 		}
+	}
+	for i, span := range spans {
+		spans[i] = shifted(span, m.DR, m.DC)
+	}
+	if err := e.restoreLinkSpans(to, spans); err != nil {
+		return res, err
 	}
 	for _, mg := range b.merges {
 		if err := e.f.MergeCell(to, grid.CellName(mg.R1+m.DR, mg.C1+m.DC), grid.CellName(mg.R2+m.DR, mg.C2+m.DC)); err != nil {

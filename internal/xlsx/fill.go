@@ -133,9 +133,6 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	if err := e.checkPivot(sheet, rest); err != nil {
 		return res, err
 	}
-	if err := e.checkLinkSpans(sheet, all); err != nil {
-		return res, err
-	}
 	if check && o.Right {
 		for _, t := range e.tablesOn(sheet) {
 			if t.headers > 0 && start.Contains(t.ref.R1, start.C1) && !start.Intersect(t.ref).Empty() && start.C2 <= t.ref.C2 {
