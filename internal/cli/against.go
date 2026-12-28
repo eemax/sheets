@@ -5184,7 +5184,14 @@ func againstFails(r *againstResult, threshold lint.Severity) []string {
 	for i, k := range rules {
 		s := "the check of the file: " + k.severity.String() + " " + k.name
 		if cells[i] > 0 {
-			s += " on " + countOf(cells[i], "cell")
+			unit := "cell"
+			switch k.name {
+			case "pivot-source", "pivot-definition":
+				unit = "pivot table"
+			case "what-if-data-table":
+				unit = "what-if data table"
+			}
+			s += " on " + countOf(cells[i], unit)
 		}
 		if first[i] != "" {
 			s += " (" + clip(first[i])

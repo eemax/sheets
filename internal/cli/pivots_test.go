@@ -154,6 +154,9 @@ func TestPivotReports(t *testing.T) {
 				t.Errorf("%s against %s: exit %d: %s", mode, c.cmd, code, said)
 			}
 			if c.cmd == "sheet delete B Data" {
+				if !strings.Contains(said, "pivot-source on 1 pivot table") {
+					t.Errorf("wrong unit for a pivot: %s", said)
+				}
 				if said, code := runCLI("", "check", file); code != 1 || !strings.Contains(said, "Breakdown") || !strings.Contains(said, "source sheet") {
 					t.Errorf("check: exit %d: %s", code, said)
 				}
