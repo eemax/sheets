@@ -87,9 +87,8 @@ func TestWordComparisons(t *testing.T) {
 		{"score = LOWER('N/A')", "0 1 0 0"}, {"score = CAST('n/a' AS TEXT)", "0 1 0 0"},
 		{"score = ('n/' || 'a')", "0 1 0 0"}, {"score = IFNULL(NULL,'n/a')", "0 1 0 0"},
 		{"score = CASE WHEN n = 2 THEN 'n/a' END", "<nil> 1 <nil> <nil>"},
-		{"score IN ('n/a', 5)", "0 1 0 1"}, {"score NOT IN ('other')", "1 1 1 1"},
+		{"score NOT IN ('other')", "1 1 1 1"},
 		{"score IN (SELECT 'n/a')", "0 1 0 0"}, {"score NOT IN (SELECT name FROM T)", "1 1 1 1"},
-		{"CASE score WHEN 5 THEN 1 WHEN 'n/a' THEN 2 ELSE 0 END", "0 2 0 1"},
 		{"CASE score WHEN 'other' THEN 1 ELSE 2 END", "2 2 2 2"},
 		{"score IS NOT NULL", "1 1 1 1"},
 	} {
@@ -99,6 +98,27 @@ func TestWordComparisons(t *testing.T) {
 		r := ask(t, book(), "SELECT SUM(m) FROM T WHERE "+expr)
 		if r.Rows[0][0] != int64(19) || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "counts it too") {
 			t.Errorf("%s: %v %v", expr, r.Rows, r.Notes)
+		}
+	}
+}
+
+func TestNumbersAndWordsInOneList(t *testing.T) {
+	wb := book()
+	wb.Sheets[0].Set(4, 4, grid.Cell{Kind: grid.Text, Text: "700x"})
+	for _, c := range []struct{ expr, want string }{
+		{"score IN ('n/a', 5)", "0 1 0 1"},
+		{"score NOT IN (10, 'n/a')", "0 0 1 1"},
+		{"score NOT IN (VALUES ('n/a'), (5+5))", "0 0 1 1"},
+		{"score NOT IN (SELECT 10 UNION ALL SELECT 'n/a')", "0 0 1 1"},
+		{"CASE score WHEN 5 THEN 1 WHEN 'n/a' THEN 2 ELSE 0 END", "0 2 0 1"},
+	} {
+		r := ask(t, wb, "SELECT "+c.expr+" FROM T")
+		var got []string
+		for _, row := range r.Rows {
+			got = append(got, fmt.Sprint(row[0]))
+		}
+		if strings.Join(got, " ") != c.want || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "compare text too") {
+			t.Errorf("%s: %v %v, want %s and a mixed choices note", c.expr, r.Rows, r.Notes, c.want)
 		}
 	}
 }

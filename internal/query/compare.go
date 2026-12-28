@@ -127,12 +127,23 @@ func (l *looked) choices(a operand, choices []span, simpleCase bool) (whenColumn
 		return
 	}
 	var bs []operand
+	numeric := 0
 	for _, s := range choices {
 		b := l.operand(s)
-		if a.kind == isMixed && !a.numericWith(b) {
-			return
+		if a.numericWith(b) {
+			numeric++
 		}
 		bs = append(bs, b)
+	}
+	if a.kind == isMixed && numeric != len(bs) {
+		if numeric > 0 {
+			for _, c := range a.of {
+				if c.mixed() {
+					l.note("%s holds text among its numbers: mixed choices compare text too, including words outside the list", c.said())
+				}
+			}
+		}
+		return
 	}
 	if simpleCase && a.kind == isMixed {
 		// A NULL selector still takes the ELSE arm. Give a word a
