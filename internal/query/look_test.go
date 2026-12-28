@@ -151,7 +151,7 @@ func TestTextIsNoNumber(t *testing.T) {
 // contribute to the total by reversing the test or writing it another way.
 func TestNumericComparisons(t *testing.T) {
 	for _, where := range []string{
-		"score <> 10", "10 != score", "score != '10'", "'10' <> score",
+		"score <> 10", "10 != score", "score != 1e1", "10.0 <> score",
 		"(T.score) <> (+10)", "NOT (score = 10)", "NOT (10 == score)",
 		"score < 10 OR score > 10", "score <> m + 6",
 		"score != (SELECT sum(n) FROM T)", "coalesce(score, 0) <> 10",

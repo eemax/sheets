@@ -32,7 +32,7 @@ func TestNumericText(t *testing.T) {
 		"sum(case when 1 then score end), max(case when 1 then score end)":                        "12 10",
 		"max(coalesce(score,99)), max(ifnull(score,9))":                                           "10 10",
 		"sum(score=7), sum(7=score), sum(score<>7), sum(score<>m)":                                "0 0 2 2",
-		"sum(score='7'), sum(score > 1), sum(7 < score), sum(score between 1 and 7)":              "0 2 1 1",
+		"sum(score='7'), sum(score > 1), sum(7 < score), sum(score between 1 and 7)":              "1 2 1 1",
 		"sum(m in (name)), sum(name in (m)), sum(m is name), sum(name is m)":                      "<nil> <nil> 0 0",
 		"sum(score in (7)), sum(7 in (score)), sum(score not in(7,10))":                           "0 0 1",
 		"sum(case score when 7 then 1 else 0 end), sum(case 7 when score then 1 else 0 end)":      "0 0",
@@ -48,6 +48,66 @@ func TestNumericText(t *testing.T) {
 		got, note := fmt.Sprint(r.Rows), strings.Join(r.Notes, "; ")
 		if got != "[["+want+"]]" || !strings.Contains(note, "text cells: 4, numeric-looking: 3") || !strings.Contains(note, "CAST(") {
 			t.Errorf("%s: %s, want %s; %s", expr, got, want, note)
+		}
+	}
+}
+
+// A number, the text that spells it, and other spellings of that
+// text are different keys. Test row numbers so "7" cannot pass for 7.
+func TestQuotedKeys(t *testing.T) {
+	wb := withCodes()
+	s := wb.Sheets[0]
+	s.Set(2, 4, grid.Cell{Kind: grid.Number, Num: 7})
+	s.Set(7, 4, grid.Cell{Kind: grid.Number, Num: 1200000})
+	for where, want := range map[string]string{
+		"score = (SELECT '007')":                               "4",
+		"score = CASE WHEN n=3 THEN '007' ELSE 'no' END":       "4",
+		"score = '007'":                                        "4",
+		"'7' == score":                                         "3",
+		"score <> '7'":                                         "2,4,5,6,7",
+		"score IS '007'":                                       "4",
+		"'12E5' IS NOT DISTINCT FROM score":                    "5",
+		"score IN ('007','12E5')":                              "4,5",
+		"score NOT IN ('007','12E5')":                          "2,3,6,7",
+		"'007' IN (score)":                                     "4",
+		"score IN (SELECT '007' UNION ALL SELECT '12E5')":      "4,5",
+		"score IN (VALUES ('007'),('12E5'))":                   "4,5",
+		"score IN (7,'007')":                                   "2,4",
+		"name IN (7,'007')":                                    "3",
+		"CASE score WHEN 7 THEN 0 WHEN '007' THEN 1 END":       "4",
+		"CASE '007' WHEN score THEN 1 END":                     "4",
+		"CASE WHEN score='007' THEN 1 END":                     "4",
+		"CASE name WHEN 7 THEN 0 WHEN '007' THEN 0 ELSE 1 END": "2,4,5,6,7",
+		"CASE name WHEN 7 THEN 0 ELSE 1 END":                   "2,3,4,5,6,7",
+		"CASE 7 WHEN name THEN 0 ELSE 1 END":                   "2,3,4,5,6,7",
+	} {
+		r := ask(t, wb, "SELECT group_concat(_row ORDER BY _row) FROM T WHERE "+where)
+		if r.Rows[0][0] != want || strings.Contains(where, "'") && strings.Contains(strings.Join(r.Notes, "; "), "leave text out") {
+			t.Errorf("%s: %v, want %s; %v", where, r.Rows, want, r.Notes)
+		}
+	}
+}
+
+func TestTextKeysInJoins(t *testing.T) {
+	wb := withCodes()
+	wb.Sheets[0].Set(2, 4, grid.Cell{Kind: grid.Number, Num: 7})
+	keys := grid.NewSheet("K")
+	wb.Sheets = append(wb.Sheets, keys)
+	for i, value := range []string{"score", "007", "7", "12E5"} {
+		keys.Set(i+1, 1, grid.Cell{Kind: grid.Text, Text: value})
+	}
+	for join, want := range map[string]string{
+		"USING(score)": "3,4,5",
+		"ON CASE WHEN T.n=3 THEN '007' ELSE 7 END = K.score": "4",
+		"ON T.score = K.score":                               "3,4,5",
+		"ON T.score IS K.score":                              "3,4,5",
+		"ON T.score IN (K.score)":                            "3,4,5",
+		"ON K.score = T.score AND T.score = '007'":           "4",
+		"ON CASE T.score WHEN K.score THEN 1 ELSE 0 END":     "3,4,5",
+	} {
+		r := ask(t, wb, "SELECT group_concat(T._row ORDER BY T._row) FROM T JOIN K "+join)
+		if r.Rows[0][0] != want {
+			t.Errorf("%s: %v, want %s; %v", join, r.Rows, want, r.Notes)
 		}
 	}
 }

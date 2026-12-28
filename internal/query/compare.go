@@ -1,9 +1,6 @@
 package query
 
-import (
-	"slices"
-	"strings"
-)
+import "slices"
 
 // An operand is wrapped as a whole, even when what tells us its kind stands
 // inside brackets or a SELECT.
@@ -96,7 +93,7 @@ func (l *looked) operand(s span) operand {
 // comparisons as written. An expression of uncertain kind beside a mixed
 // column (e.g. MAX(n, 1)) counts as numeric, just as for < and >.
 func (a operand) numericWith(b operand) bool {
-	return a.kind == isMixed && (b.kind == isNumber || b.quoted || b.kind == unsure) ||
+	return a.kind == isMixed && (b.kind == isNumber || b.kind == unsure) ||
 		a.textNumbers() && b.kind == isNumber
 }
 
@@ -108,8 +105,26 @@ func (a operand) textNumbers() bool {
 // equality, even across a JOIN USING, where there is no expression
 // to wrap. Keep both keys as stored: text can still match text.
 func (l *looked) matchKeys(of []*source) {
-	if len(of) < 2 || !slices.ContainsFunc(of, func(c *source) bool { return c.numbers > 0 }) ||
-		!slices.ContainsFunc(of, func(c *source) bool { return c.numericText > 0 }) {
+	if len(of) >= 2 && slices.ContainsFunc(of, func(c *source) bool { return c.numbers > 0 }) {
+		l.keepKeys(of)
+	}
+}
+
+// The numbers on one side can also come from an expression (CASE ...
+// ELSE 7 END). A text column on the other would turn those into text.
+func (l *looked) compareKeys(a, b operand) {
+	switch {
+	case a.kind == isMixed && b.kind == isMixed:
+		l.keepKeys(slices.Concat(a.of, b.of))
+	case a.kind == isMixed && b.kind == isText:
+		l.keepKeys(b.of)
+	case b.kind == isMixed && a.kind == isText:
+		l.keepKeys(a.of)
+	}
+}
+
+func (l *looked) keepKeys(of []*source) {
+	if !slices.ContainsFunc(of, func(c *source) bool { return c.numericText > 0 }) {
 		return
 	}
 	for _, c := range of {
@@ -121,15 +136,19 @@ func (l *looked) matchKeys(of []*source) {
 }
 
 func (l *looked) compared(a, b operand, equality bool) {
-	if a.numericWith(b) || b.numericWith(a) {
+	// A quoted code is a text key, even when it reads as a number.
+	// Only an ordered test (score > '9') takes it for a threshold.
+	if !equality && (a.kind == isMixed && b.quoted || b.kind == isMixed && a.quoted) ||
+		a.numericWith(b) || b.numericWith(a) {
 		l.number(a)
 		l.number(b)
 		return
 	}
-	if equality && (a.kind == isMixed || b.kind == isMixed) {
-		l.matchKeys(slices.Concat(a.of, b.of))
+	if equality {
+		l.compareKeys(a, b)
+		return
 	}
-	if equality || a.kind == isMixed && b.kind == isText || b.kind == isMixed && a.kind == isText {
+	if a.kind == isMixed && b.kind == isText || b.kind == isMixed && a.kind == isText {
 		return
 	}
 	one := func(a, b operand) {
@@ -161,17 +180,16 @@ func (l *looked) number(a operand) {
 
 // IN and simple CASE compare one value with several. Don't turn the
 // selector into a number when a word is itself one of the choices.
-func (l *looked) choices(a operand, choices []span, simpleCase bool) (whenColumns []string) {
+func (l *looked) choices(a operand, choices []span) {
 	if len(choices) == 0 {
 		return
 	}
 	var bs []operand
-	var numbers, words, compareNumbers bool
+	var numbers, words bool
 	for _, s := range choices {
 		b := l.operand(s)
-		compareNumbers = compareNumbers || a.numericWith(b)
-		numbers = numbers || b.kind == isNumber || b.quoted || b.kind == unsure || b.kind == isMixed || b.numericWith(a)
-		words = words || (b.kind == isText && !b.quoted || b.kind == isMixed) && !b.numericWith(a)
+		numbers = numbers || b.kind == isNumber || b.kind == unsure || b.kind == isMixed || b.numericWith(a)
+		words = words || (b.kind == isText || b.kind == isMixed) && !b.numericWith(a)
 		bs = append(bs, b)
 	}
 	if numbers && words {
@@ -195,23 +213,11 @@ func (l *looked) choices(a operand, choices []span, simpleCase bool) (whenColumn
 		}
 		return
 	}
-	if simpleCase && compareNumbers {
-		// A NULL selector still takes the ELSE arm. Give a word a
-		// branch of its own instead, without evaluating the selector twice.
-		l.passes(a.of)
-		l.wrap(a.span, asSelector)
-		l.edits = append(l.edits, edit{at: l.ts[a.to].to, text: wordBranch})
-	}
+	// A numeric comparison with a word gives NULL. In a simple CASE,
+	// that skips the WHEN, not the ELSE (as in CASE WHEN a=b).
 	for _, b := range bs {
 		l.compared(a, b, true)
-		if simpleCase && b.numericWith(a) {
-			v := l.bare(b.span)
-			if v.from == v.to || v.from+2 == v.to && l.ts[v.from+1].is(".") {
-				whenColumns = append(whenColumns, l.text(v))
-			}
-		}
 	}
-	return
 }
 
 func (l *looked) in(i int) {
@@ -234,7 +240,7 @@ func (l *looked) in(i int) {
 			}
 			rows[i] = span{row.from + 1, row.to - 1}
 		}
-		l.choices(a, rows, false)
+		l.choices(a, rows)
 		return
 	}
 	if l.ts[i+2].is("select", "with") {
@@ -246,10 +252,10 @@ func (l *looked) in(i int) {
 			}
 			values = append(values, row[0].value)
 		}
-		l.choices(a, values, false)
+		l.choices(a, values)
 		return
 	}
-	l.choices(a, l.split(i+2, to), false)
+	l.choices(a, l.split(i+2, to))
 }
 
 // caseParts separates a CASE selector, its WHEN values, and the results
@@ -277,24 +283,10 @@ func (l *looked) caseParts(i int) (selector span, choices, results []span) {
 }
 
 func (l *looked) simpleCase(i int) {
-	selector, choices, results := l.caseParts(i)
-	if selector.from > selector.to || len(choices) == 0 {
-		return
+	selector, choices, _ := l.caseParts(i)
+	if selector.from <= selector.to && len(choices) > 0 {
+		l.choices(l.operand(selector), choices)
 	}
-	names := l.choices(l.operand(selector), choices, true)
-	// In the reverse spelling (CASE 10 WHEN score ...), another WHEN
-	// may still match. Guard only ELSE, and only read plain column names
-	// again, never repeat a calculation or subquery.
-	if len(names) == 0 || len(results) == 0 {
-		return
-	}
-	last := results[len(results)-1]
-	if !l.ts[last.from-1].is("else") {
-		return
-	}
-	l.edits = append(l.edits,
-		edit{at: l.ts[last.from].at, text: asElse + "(" + strings.Join(names, ",") + ","},
-		edit{at: l.ts[last.to].to, text: ")"})
 }
 
 // IS NOT is SQLite's null-safe inequality. Turning words into NULL here
@@ -323,11 +315,7 @@ func (l *looked) isTest(i int) {
 	}
 	if a.numericWith(b) {
 		l.wrap(a.span, asKeyValue)
-		if b.quoted {
-			l.wrap(b.span, asLiteral)
-		} else {
-			l.wrap(b.span, asKeyValue)
-		}
+		l.wrap(b.span, asKeyValue)
 		if !not {
 			l.passes(a.of)
 			return
@@ -337,5 +325,7 @@ func (l *looked) isTest(i int) {
 				l.note("%s: %s counts it too; <> leaves it out%s", c.aboutText(), l.text(span{i, j - 1}), c.castHint())
 			}
 		}
+	} else {
+		l.compareKeys(a, b)
 	}
 }
