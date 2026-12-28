@@ -120,7 +120,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 func run(a *app, args []string) error {
 	stdout, stderr := a.stdout, a.stderr
 	root := a.root()
-	a.json = requestedJSON(args)
+	a.json = requestedJSON(root, args)
 	root.SetIn(a.stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)

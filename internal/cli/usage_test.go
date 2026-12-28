@@ -47,7 +47,22 @@ func TestUnknownCommands(t *testing.T) {
 	if _, err := RunHeld("b.xlsx", nil, []HeldStep{{Args: []string{"typo"}}}); err == nil || !strings.Contains(err.Error(), "sheet") {
 		t.Fatalf("held command choices: %v", err)
 	}
-	if requestedJSON([]string{"set", "a.xlsx", "A1", "--", "--json"}) {
+	if requestedJSON((&app{}).root(), []string{"set", "a.xlsx", "A1", "--", "--json"}) {
 		t.Error("a value after -- is no flag")
+	}
+}
+
+func TestUsageInContext(t *testing.T) {
+	if out, code := runCLI("", "do"); code != 1 || !strings.Contains(out, "Usage: sheets do") {
+		t.Errorf("do usage: %d %s", code, out)
+	}
+	if out, code := runCLI("", "rows", "help"); code != 0 || !strings.Contains(out, "insert") {
+		t.Errorf("rows help: %d %s", code, out)
+	}
+	if out, code := runCLI("", "do", "b.xlsx", "sheet rename Sheet1"); code != 1 || strings.Count(out, "Usage:") != 1 || !strings.Contains(out, "sheets sheet rename") {
+		t.Errorf("nested usage: %d %s", code, out)
+	}
+	if out, code := runCLI("", "note", "b.xlsx", "A1", "--author", "--json"); code != 1 || json.Valid([]byte(out)) {
+		t.Errorf("author: %d %s", code, out)
 	}
 }
