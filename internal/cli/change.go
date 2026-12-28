@@ -1258,7 +1258,12 @@ func (a *app) printChange(r *changeReport) {
 		if r.sorted {
 			beyond = " beyond those"
 		}
-		head += fmt.Sprintf(", %s moved"+beyond+", %s, %s, %s", plural(r.Moved, "value"), plural(r.Errors, "new error"), plural(r.Unknown, "new unknown"), lost)
+		if r.Cells == 0 {
+			head = "change: "
+		} else {
+			head += ", "
+		}
+		head += fmt.Sprintf("%s moved"+beyond+", %s, %s, %s", plural(r.Moved, "value"), plural(r.Errors, "new error"), plural(r.Unknown, "new unknown"), lost)
 	}
 	if r.RulesNotCompared > 0 {
 		head += " (rules not compared)"

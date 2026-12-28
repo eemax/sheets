@@ -87,7 +87,7 @@ x	x	x	x
 2.3	Gala	33	420
 -- harbour-row.out --
 inserted 1 row before Berths!10 (new: Berths!10)
-change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 to finish: Berths!10 lacks the borders of row 9: sheets copy harbour.xlsx 'Berths!A8:D9' 'Berths!A9:D10' --borders
 -- harbour-look.out --
 Berths!A8:A9    border=top:thin:#000000 border=bottom:thin:#000000 border=left:medium:#000000 border=right:thin:#000000

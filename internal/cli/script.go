@@ -140,13 +140,16 @@ for at most --timeout.
 			if err := s.finish(); err != nil {
 				return fmt.Errorf("%w; nothing was saved", err)
 			}
-			res.Cells, res.Done = s.cells, s.done
+			res.Done = s.done
 			if len(s.styled) > 0 {
 				res.Done = append(res.Done, "styling on "+plural(len(s.styled), "range"))
 			}
 			res.Formulas, res.Warnings = s.report, s.warningList()
 			res.Unknown = len(s.unknown)
 			a.ended(b)
+			if a.session != nil {
+				res.Cells = a.session.written.Len()
+			}
 			res.Notes = a.stylingPaintedOver(b)
 			if s.dependent && !leave {
 				return fmt.Errorf("nothing was saved: %s, and what it wrote after that may hang on it; give it a value, or --leave-out-unknown to save all the same", s.readUnknown())
@@ -180,9 +183,11 @@ func (a *app) printScript(res scriptResult) {
 	if len(res.Result) > 0 {
 		a.printf("result: %s\n", res.Result)
 	}
-	what := plural(res.Cells, "cell") + " written"
-	if len(res.Done) > 0 {
-		what += "; " + strings.Join(res.Done, "; ")
+	what := strings.Join(res.Done, "; ")
+	if res.Cells > 0 {
+		what = strings.TrimSuffix(plural(res.Cells, "cell")+" written; "+what, "; ")
+	} else if what == "" {
+		what = "no cell values written"
 	}
 	switch {
 	case a.dryRun:
@@ -243,7 +248,6 @@ type scriptSession struct {
 
 	kept      keptTexts // texts among numbers
 	console   []string
-	cells     int
 	done      []string
 	written   []cellRef // formulas written, for the report
 	report    *formulaReport

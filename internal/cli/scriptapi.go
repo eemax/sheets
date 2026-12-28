@@ -696,7 +696,6 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 	}
 	r.s.must(ed.Set(r.sheet.name, row, col, v))
 	r.s.kept.add(r.sheet.name, row, col, v)
-	r.s.cells++
 	if v.Formula != "" {
 		r.s.written = append(r.s.written, writtenAt(r.sheet.name, row, col, v.Formula))
 		r.s.recent[cellKey{strings.ToLower(r.sheet.name), row, col}] = true
@@ -1268,7 +1267,6 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 	into := t.listed() // read before the editor opens: reading saves
 	res, err := writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, noNames, into)
 	t.s.must(err)
-	t.s.cells += res.Rows * res.Cols
 	t.s.written = append(t.s.written, res.written...)
 	for _, c := range res.written {
 		t.s.recent[cellKey{strings.ToLower(c.sheet), c.row, c.col}] = true

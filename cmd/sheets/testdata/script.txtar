@@ -109,7 +109,7 @@ function main(workbook: ExcelScript.Workbook) {
 -- tables.out --
 Region, Units, Price, Revenue
 result: [25,10.5,8,1]
-saved book.xlsx: 6 cells written; Sales!A2:D4 sorted; 1 row deleted from Sales; 2 rows added to Sales, filling D =B{r}*C{r}
+saved book.xlsx: 16 cells written; Sales!A2:D4 sorted; 1 row deleted from Sales; 2 rows added to Sales, filling D =B{r}*C{r}
 formulas: Sales!D4 = 8, Sales!D5 = 1
 change: 16 cells written, 1 value moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 moved: Sales!G2 57 → 53.4

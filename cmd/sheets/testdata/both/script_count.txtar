@@ -1,0 +1,7 @@
+exec sheets set b.xlsx S!A1 a S!B1 b
+exec sheets --json script b.xlsx -e 'const w = workbook.getWorksheet("S"); w.getRange("D1").copyFrom("A1:B1")'
+stdout '"cells_written":2'
+stdout '"change":\{"cells":2'
+exec sheets script b.xlsx -e 'const w = workbook.getWorksheet("S"); w.getRange("A2").setValue(1); w.getRange("A2").setValue(2)'
+stdout 'saved b.xlsx: 1 cell written'
+stdout 'change: 1 cell written'

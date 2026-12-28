@@ -97,7 +97,7 @@ warning: 1 sparkline reads Rates, which did not come: it is left out (H5)
 warning: 1 chart reads Rates, which did not come: it has the values as they were, and no longer follows them (Rates)
 warning: 1 link leads to Rates, which did not come: it is taken off (A18)
 warning: names came along as the copy's own: Floor, Qties
-change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 -- formulas.out --
 Stock!A3:G14 · grouped rows 12 · grouped columns F (folded)
 	A	B	C	D	E	F	G

@@ -42,13 +42,13 @@ stdout '^change: 1 cell written, 0 values moved, 0 new errors, 0 new unknowns'
 # Features: rows inserted move a validation, which is not lost; deleting
 # its rows loses it.
 exec sheets validate book.xlsx Data!E2:E3 list a,b
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 exec sheets rows insert book.xlsx Data!2
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 exec sheets cols insert book.xlsx Data!A
 stdout ', 0 features lost, '
 exec sheets rows delete book.xlsx Data!3:4
-stdout '^change: 0 cells written, 2 values moved, 1 new error, 0 new unknowns, 1 feature lost, lint \+1 error$'
+stdout '^change: 2 values moved, 1 new error, 0 new unknowns, 1 feature lost, lint \+1 error$'
 stdout '^lost: validation Data!F3:F4 \(list validation: list [^)]*\)$'
 stdout '^lint: broken-reference 0 → 1: '
 shortform 15
@@ -59,11 +59,11 @@ stdout ', 0 features lost, '
 
 # A renamed sheet keeps its validation; a deleted one loses it.
 exec sheets sheet rename book.xlsx Data Facts
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 exec sheets sheet add book.xlsx Spare
 exec sheets validate book.xlsx Spare!A1:A3 whole '>= 0'
 exec sheets sheet delete book.xlsx Spare
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 1 feature lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 1 feature lost, lint as before$'
 stdout '^lost: validation Spare!A1:A3 \(whole validation: whole [^)]*\)$'
 
 # Range commands, a sort, a replace and a style each report.
@@ -78,9 +78,9 @@ stdout '^change: 1 cell written, 2 values moved'
 exec sheets replace book.xlsx a A Facts --exact
 stdout '^change: 1 cell written, 0 values moved'
 exec sheets style book.xlsx Facts!A1:E1 bold
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 exec sheets fmt book.xlsx
-stdout '^change: 0 cells written'
+stdout '^change: 0 values moved'
 
 # A script reports once, for all it did.
 exec sheets script book.xlsx -e 'function main(wb: ExcelScript.Workbook) { wb.getWorksheet("Facts").getRange("C2").setValue(0); wb.getWorksheet("Facts").getRange("C3").setValue(0) }'

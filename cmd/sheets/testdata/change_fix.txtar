@@ -20,11 +20,11 @@ fixture kinds_xlsxwriter.xlsx
 fixture kinds_unknown.xlsx
 fixture stale.xlsx
 exec sheets check --fix kinds_xlsxwriter.xlsx
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, '
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, '
 exec sheets check --fix kinds_unknown.xlsx
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, '
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, '
 exec sheets check --fix stale.xlsx --fail-on never
-stdout '^change: 0 cells written, 0 values moved, 1 new error, 0 new unknowns, '
+stdout '^change: 0 values moved, 1 new error, 0 new unknowns, '
 stdout '^new errors: Data!C6 #DIV/0! \(no result stored before\)$'
 
 # Cells a dynamic array spills into are not cells written; the values it
@@ -49,9 +49,9 @@ stdout '"change":\{"cells":1,"moved":9,'
 stdin chart.tsv
 exec sheets write d.xlsx Data!A1
 exec sheets chart add d.xlsx Data
-stdout '^change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 exec sheets chart delete d.xlsx Data!D1
-stdout '^change: 0 cells written, .*, 1 feature lost, '
+stdout '^change: .*, 1 feature lost, '
 stdout '^lost: chart Data!D1 '
 exec sheets undo d.xlsx
 stdout '^change: .*, 0 features lost, '

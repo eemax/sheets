@@ -295,3 +295,26 @@ func TestFollowAgainstReplaced(t *testing.T) {
 		}
 	}
 }
+
+func TestLostSparklineAtEditAndComparison(t *testing.T) {
+	b := followBook(t, func(f *excelize.File) error {
+		if _, err := f.NewSheet("Report"); err != nil {
+			return err
+		}
+		return f.AddSparkline("Report", &excelize.SparklineOptions{Location: []string{"B1"}, Range: []string{"Data!B2:B4"}})
+	})
+	p := filepath.Join(t.TempDir(), "copy.xlsx")
+	writeText(t, p, string(mustRead(t, b)))
+	edit, exit := runCLI("", "sheet", "delete", p, "Data")
+	check, code := runCLI("", "check", p, "--against", b)
+	if exit != 0 || code != 1 {
+		t.Fatalf("edit %d %s, check %d %s", exit, edit, code, check)
+	}
+	for _, out := range []string{edit, check} {
+		for _, want := range []string{"1 feature lost", "Report!B1", "draws nothing"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in %s", want, out)
+			}
+		}
+	}
+}

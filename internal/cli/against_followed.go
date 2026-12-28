@@ -81,6 +81,11 @@ func followed(f, g xlsx.Feature, home, at string, shift shiftFunc, tg func() *ta
 		}
 		return &changedFeature{Kind: f.Kind, Where: where, What: g.What, Before: before, After: after}
 	}
+	// A deleted source can leave an empty series. It matches where the
+	// edit took its reference (nowhere), but it no longer draws anything.
+	if draws(f) && !draws(g) {
+		return true, nil
+	}
 	if lostRefs(g) > lostRefs(f)-f.Broke {
 		if f.Kind != xlsx.FeatureChart || !draws(g) {
 			return true, nil
@@ -108,9 +113,6 @@ func followed(f, g xlsx.Feature, home, at string, shift shiftFunc, tg func() *ta
 		return false, as("on "+was, "on "+g.Where)
 	}
 	if !readsSame(f.Series, g.Series, home, shift, tg) || !readsSame(f.Labels, g.Labels, home, shift, tg) {
-		if draws(f) && !draws(g) {
-			return true, nil
-		}
 		return false, as(drawsText(f), drawsText(g))
 	}
 	switch f.Kind {

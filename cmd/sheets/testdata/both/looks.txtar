@@ -121,10 +121,10 @@ function main(workbook: ExcelScript.Workbook) {
 -- mid.out --
 inserted 1 row before Plain!4 (new: Plain!4)
 Plain!4 took the look of row 3, as Excel does
-change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 -- head.out --
 inserted 2 rows before Plain!2 (new: Plain!2:3)
-change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+change: 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 to finish: Plain!2:3 took the look of the header above it (Plain!1), as in Excel, not the data's: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --look
 -- do.out --
 > rows insert Plain!4
