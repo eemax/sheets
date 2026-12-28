@@ -251,8 +251,9 @@ type scriptSession struct {
 	file   string
 	vm     *goja.Runtime
 
-	ed     book.Editor    // open while there are writes to save
-	wb     *grid.Workbook // what reads see; nil when writes came since
+	same   *xlsx.EntryCheck // while only retyping existing constants
+	ed     book.Editor      // open while there are writes to save
+	wb     *grid.Workbook   // what reads see; nil when writes came since
 	sheets map[string]*sheetRef
 
 	kept      keptTexts // texts among numbers
@@ -307,10 +308,22 @@ func (s *scriptSession) must(err error) {
 
 // editor is the editor for writes, opened on the first.
 func (s *scriptSession) editor() book.Editor {
+	ed := s.forValues()
+	s.same = nil
+	return ed
+}
+
+// Only setValue and setValues can keep the proof across calls. Any
+// other edit, even one without a single cell written, goes through editor.
+func (s *scriptSession) forValues() book.Editor {
 	if s.ed == nil {
 		ed, err := book.Edit(s.file, true)
 		s.must(err)
 		s.ed = ed
+		s.same = nil
+		if !ed.Created() {
+			s.same = new(xlsx.EntryCheck)
+		}
 	}
 	// All mutations, including ones which write no cells, come here.
 	// A later read may flush this editor but cannot make the change safe.
@@ -343,6 +356,10 @@ func (s *scriptSession) flush() error {
 	ed := s.ed
 	s.ed = nil
 	defer ed.Close()
+	if s.same != nil {
+		s.warnings = append(s.warnings, ed.Warnings()...)
+		return nil
+	}
 	if err := ed.Save(false); err != nil {
 		return err
 	}
@@ -627,10 +644,12 @@ func (s *scriptSession) finish() error {
 	if last != nil {
 		s.ed = nil
 		defer last.Close()
-		if err := last.Save(false); err != nil {
-			return err
+		if s.same == nil {
+			if err := last.Save(false); err != nil {
+				return err
+			}
+			s.a.track(s.file, last)
 		}
-		s.a.track(s.file, last)
 		s.warnings = append(s.warnings, last.Warnings()...)
 		s.wb = nil
 	}

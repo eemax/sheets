@@ -600,10 +600,10 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 		}
 		return nil, err
 	}
-	if err := ed.Save(a.dryRun); err != nil {
+	if err := a.saveRange(file, ed, w.same); err != nil {
 		return nil, err
 	}
-	a.track(file, ed)
+
 	a.put(ed, w, sameRows(res))
 	w.saved(ed)
 	return w, nil

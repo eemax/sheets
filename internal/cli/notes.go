@@ -40,6 +40,21 @@ func listScope(wb *grid.Workbook, args []string) ([]*grid.Sheet, *grid.Range, er
 	return []*grid.Sheet{wb.Sheet(name)}, r, nil
 }
 
+// Removing a note or link gives the cell something only if there
+// was one, or if the cell lost the look of a hyperlink as well.
+func removedNothing(ed book.Editor) bool {
+	t, ok := ed.(book.Tracked)
+	if !ok {
+		return false
+	}
+	for _, change := range t.Effects() {
+		if len(change.Given) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *app) noteCmd() *cobra.Command {
 	var list bool
 	var author string
@@ -92,6 +107,10 @@ those).
 			done := "note on " + ref + ": " + grid.Escape(grid.Truncate(args[2], 60))
 			if args[2] == "" {
 				done = "removed the note on " + ref
+				if removedNothing(ed) {
+					a.unchanged = true
+					done = "no note on " + ref
+				}
 			}
 			return a.report(ed, args[0], done, book.RangeResult{To: ref, Cells: 1})
 		},
@@ -204,7 +223,12 @@ links of the workbook or a target.
 				if err := ed.SetLink(sheet, row, col, nil, ""); err != nil {
 					return err
 				}
-				return a.report(ed, args[0], "removed the link on "+ref, book.RangeResult{To: ref, Cells: 1})
+				done := "removed the link on " + ref
+				if removedNothing(ed) {
+					a.unchanged = true
+					done = "no link on " + ref
+				}
+				return a.report(ed, args[0], done, book.RangeResult{To: ref, Cells: 1})
 			}
 			l, err := linkTarget(ed.Workbook(), addr)
 			if err != nil {

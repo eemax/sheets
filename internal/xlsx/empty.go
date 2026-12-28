@@ -5,11 +5,53 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 )
+
+// EntryCheck is for one editor. Decode the cached layouts at most once.
+type EntryCheck struct{ layouts map[string]*layout }
+
+// Same proves that typing an ordinary constant would leave the
+// original cell alone. On a first edit even an empty save can change
+// the XML of another producer. Leave tables (which can grow), formats,
+// arrays and rich cells to the comparison after saving. Always run Set
+// itself too, for its checks including protected pivot output.
+func (p *EntryCheck) Same(ed interface{ Workbook() *grid.Workbook }, sheet string, row, col int, v input.Value) bool {
+	if v.Formula != "" || v.Fmt.Kind != grid.General || v.Kind == grid.Error {
+		return false
+	}
+	s := ed.Workbook().Sheet(sheet)
+	if s == nil || len(s.Tables)+len(s.Arrays)+len(s.Spills)+len(s.WhatIf) != 0 {
+		return false
+	}
+	c := s.Get(row, col)
+	if c != (grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool}) || math.Float64bits(c.Num) != math.Float64bits(v.Num) {
+		return false
+	}
+	if p.layouts == nil {
+		switch e := ed.(type) {
+		case *Editor:
+			p.layouts = e.layouts
+		case *Auto:
+			if e.e != nil {
+				p.layouts = e.e.layouts
+			} else {
+				p.layouts = e.s.laid()
+			}
+		default:
+			return false
+		}
+	}
+	l := p.layouts[sheet]
+	return l != nil && !l.extra && !l.valueMeta && l.extension == "" && !l.styled
+}
 
 // SameSave reports that writing after would leave the file as it stands.
 // A missing file is not an empty one. For a workbook compare *all* parts,

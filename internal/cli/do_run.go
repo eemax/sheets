@@ -17,6 +17,7 @@ import (
 type editRun struct {
 	book.Editor
 	left    int
+	pending bool // an earlier line needs the last one to save
 	inserts []xlsx.LineOp
 	records xlsx.StyleRun
 	charts  chartRun
@@ -257,6 +258,7 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 		if b.NeedsRows() {
 			return nil, errNeedsRows
 		}
+		r.pending = r.pending || !line.cmd.unchanged
 		r.left--
 		if line.err != nil || len(r.Editor.Warnings()) > 0 {
 			rewind()
@@ -275,7 +277,9 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 			}
 		}
 	}
-	a.track(file, r.Editor)
+	if r.pending {
+		a.track(file, r.Editor)
+	}
 	return lines, nil
 }
 

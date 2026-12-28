@@ -33,10 +33,9 @@ func (a *app) editTarget(file, ref string) (book.Editor, string, *grid.Range, er
 
 // save saves an edit (or not, on a dry run) and prints its warnings.
 func (a *app) save(file string, ed book.Editor) error {
-	if err := ed.Save(a.dryRun); err != nil {
+	if err := a.saveRange(file, ed, a.unchanged); err != nil {
 		return err
 	}
-	a.track(file, ed)
 	if !a.json {
 		a.printDryRun()
 	}
@@ -750,6 +749,7 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 				o.Active, changed = true, true
 			}
 			if changed {
+				a.unchanged = visibilityUnchanged(ed.Workbook().Sheet(sheet), o)
 				if err := ed.View(sheet, o); err != nil {
 					return err
 				}
@@ -778,6 +778,32 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 	f.StringVar(&filter, "filter", "", "put filter buttons on a range's first row, or off (sheets filter hides rows)")
 	f.BoolVar(&active, "active", false, "make this the sheet Excel opens on")
 	return cmd
+}
+
+// When visibility alone is requested, decide it before the editor
+// can write row or column settings on an otherwise untouched sheet.
+func visibilityUnchanged(s *grid.Sheet, o book.ViewOptions) bool {
+	if s == nil || o.Freeze != nil || o.Tab != nil || o.Gridlines != nil || o.Zoom != nil || o.Filter != nil || o.NoFilter || o.Active {
+		return false
+	}
+	for _, hidden := range []bool{true, false} {
+		ranges := o.Show
+		if hidden {
+			ranges = o.Hide
+		}
+		for _, r := range ranges {
+			from, to, check := r.R1, r.R2, s.RowHidden
+			if r.OpenDown() {
+				from, to, check = r.C1, r.C2, s.ColHidden
+			}
+			for i := from; i <= to; i++ {
+				if check(i) != hidden {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func onOff(flag, v string) (bool, error) {

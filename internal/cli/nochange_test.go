@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/xuri/excelize/v2"
 )
 
 func journalLine(t *testing.T, file, line, in string) string {
@@ -201,5 +202,53 @@ func TestHeldScriptCountsOwnWrites(t *testing.T) {
 	}
 	if !bytes.Contains(r.Said[1], []byte(`"cells_written":2`)) {
 		t.Errorf("script: %s", r.Said[1])
+	}
+}
+
+// No sheets stamp or prior save. The first rewrite by either editor
+// would change the workbook's parts even without changing its cells.
+func TestEmptyFirstSave(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	for _, mode := range []string{"never", "always"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("SHEETS_STREAM", mode)
+			f := excelize.NewFile()
+			defer f.Close()
+			file := filepath.Join(t.TempDir(), "book.xlsx")
+			for c, v := range map[string]any{"A1": "Key", "B1": "Units", "A2": "aa", "B2": 2, "B3": 3} {
+				if err := f.SetCellValue("Sheet1", c, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.SaveAs(file); err != nil {
+				t.Fatal(err)
+			}
+			before := journalFile(t, file)
+			for _, line := range []string{
+				"set B Sheet1!B2 2 Sheet1!A2 aa", "write B Sheet1!A2",
+				"do B 'set Sheet1!B2 2' 'set Sheet1!A2 aa'",
+				"copy B Sheet1!A1 Sheet1!A1", "note B Sheet1!D8 ''", "link B Sheet1!D8 ''",
+				"view B Sheet1 --show 2:2 --show D:F", "sort B Sheet1!A2:B3 B", "clear B Sheet1!Z1",
+				"replace B xyz abc",
+				`script B -e 'let r=workbook.getWorksheet("Sheet1").getRange("B2");r.copyFrom(r)'`,
+				`script B -e 'let r=workbook.getWorksheet("Sheet1").getRange("B2");r.setValue(2);r.getValue();r.setValues([[2]])'`,
+			} {
+				out := journalLine(t, file, line+" --json", "aa\t2\n")
+				if !json.Valid([]byte(out)) || !strings.Contains(out, `"unchanged":true`) && !strings.Contains(out, `"saved":false`) ||
+					!bytes.Equal(before, journalFile(t, file)) || journalEntries(t, file) != 0 {
+					t.Fatalf("%s: %s", line, out)
+				}
+			}
+			// An apparently identical last cell cannot hide another edit.
+			journalLine(t, file, "do B 'set Sheet1!B3 5' 'set Sheet1!B2 2'", "")
+			if journalEntries(t, file) != 1 || !strings.Contains(journalLine(t, file, "read B Sheet1!B3", ""), "5") {
+				t.Fatal("lost the earlier line")
+			}
+			journalLine(t, file, "undo B", "")
+			journalLine(t, file, `script B -e 'let s=workbook.getWorksheet("Sheet1");s.getRange("B3").setValue(5);s.getRange("B2").setValue(2)'`, "")
+			if journalEntries(t, file) != 1 || !strings.Contains(journalLine(t, file, "read B Sheet1!B3", ""), "5") {
+				t.Fatal("lost the earlier edit")
+			}
+		})
 	}
 }

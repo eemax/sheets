@@ -694,6 +694,9 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 		r.s.must(err)
 		v.Formula = f
 	}
+	if r.s.same != nil && !r.s.same.Same(ed, r.sheet.name, row, col, v) {
+		r.s.same = nil
+	}
 	r.s.must(ed.Set(r.sheet.name, row, col, v))
 	r.s.kept.add(r.sheet.name, row, col, v)
 	if v.Formula != "" {
@@ -705,7 +708,7 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 func (r *jsRange) SetValues(v goja.Value) {
 	rows := r.grid2(v, "setValues")
 	r.s.sheetName(r.sheet)
-	ed := r.s.editor()
+	ed := r.s.forValues()
 	for i, row := range rows {
 		for j, x := range row {
 			if in, ok := r.s.input(x); ok {
@@ -723,7 +726,7 @@ func (r *jsRange) SetValue(v goja.Value) {
 		return
 	}
 	r.s.sheetName(r.sheet)
-	ed := r.s.editor()
+	ed := r.s.forValues()
 	for row := rg.R1; row <= rg.R2; row++ {
 		for col := rg.C1; col <= rg.C2; col++ {
 			c := in
@@ -875,6 +878,10 @@ func (r *jsRange) CopyFrom(source goja.Value, copyType string, skipBlanks, trans
 	}
 	res, err := r.s.rangeEditor().CopyRange(from, area, to, r.r, o)
 	r.s.must(err)
+	if copiedInPlace(res, o.Values) {
+		r.s.emptyRange()
+		return
+	}
 	r.s.done = append(r.s.done, fmt.Sprintf("%s copied to %s", grid.FormatRef(from, area), res.To))
 	r.s.warnings = append(r.s.warnings, res.Notes...)
 }

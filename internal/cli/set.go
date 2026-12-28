@@ -11,6 +11,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -190,17 +191,29 @@ An empty value clears a cell. A missing file is created.
 					return fmt.Errorf("%s holds values only, and the sheets calculator cannot compute %s; nothing was saved", args[0], strings.Join(unknown[:min(5, len(unknown))], ", "))
 				}
 			}
+			var check xlsx.EntryCheck
 			kept := keptTexts{}
+			same := !ed.Created() && !valuesOnly
+			original := ed
+			if r := a.runEd; r != nil {
+				// The last line saves the whole run, even if only an earlier line wrote.
+				same = same && !r.pending
+				original = r.Editor
+			}
+			for _, c := range res.Cells {
+				same = same && c.New == ""
+			}
 			for _, w := range writes {
+				same = same && check.Same(original, w.sheet, w.row, w.col, w.v)
 				kept.add(w.sheet, w.row, w.col, w.v)
 				if err := ed.Set(w.sheet, w.row, w.col, w.v); err != nil {
 					return err
 				}
 			}
-			if err := ed.Save(a.dryRun); err != nil {
+			if err := a.saveRange(args[0], ed, same); err != nil {
 				return err
 			}
-			a.track(args[0], ed)
+
 			res.Warnings = append(ed.Warnings(), kept.say(ed.Workbook())...)
 			if len(computed) > 0 {
 				list := computed

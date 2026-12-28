@@ -36,6 +36,7 @@ type writeResult struct {
 	Warnings     []string          `json:"warnings,omitempty"`
 	kept         []string          // warnings on texts among numbers
 	written      []cellRef         // formulas written, reported once saved
+	same         bool              // every input was already there
 	appended     bool              // rows went below existing data
 	at           grid.Range        // Range, and the columns filled beside it
 	cols         []int             // the column each of the input's went to
@@ -147,10 +148,10 @@ width).`,
 			if err != nil {
 				return err
 			}
-			if err := ed.Save(a.dryRun); err != nil {
+			if err := a.saveRange(args[0], ed, res.same); err != nil {
 				return err
 			}
-			a.track(args[0], ed)
+
 			if res.appended {
 				a.put(ed, res, "")
 			}
@@ -429,6 +430,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 	}
 
+	res.same = !clear && !appendRows && !created && !ed.Created() && into == nil
 	var formulas []cellRef
 	types := map[int]map[string]int{}
 	typedFrom := 0
@@ -436,6 +438,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		typedFrom = 1 // a header row says nothing about types
 	}
 	minCol, maxCol := grid.MaxCols, 0
+	var check xlsx.EntryCheck
 	kept := keptTexts{}
 	given := map[[2]int]bool{} // cells the input gives a value
 	for i, r := range rows {
@@ -452,6 +455,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				}
 				v.Formula = f
 			}
+			res.same = res.same && check.Same(ed, sheet, row, col, v)
 			if err := ed.Set(sheet, row, col, v); err != nil {
 				return nil, err
 			}

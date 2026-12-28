@@ -151,6 +151,11 @@ func destination(ed book.Editor, file, fromSheet string, src grid.Range, ref str
 	return name, *p.Range, created, err
 }
 
+// Only a values paste can replace a formula by its result here.
+func copiedInPlace(res book.RangeResult, values bool) bool {
+	return !values && res.From != "" && res.From == res.To
+}
+
 func (a *app) copyCmd() *cobra.Command {
 	var values, format, borders, look, rules bool
 	cmd := &cobra.Command{
@@ -196,6 +201,7 @@ tiles a paste); without a sheet it is on <from>'s sheet.
 			if err != nil {
 				return err
 			}
+			a.unchanged = !created && copiedInPlace(res, values)
 			what := ""
 			switch {
 			case values:
