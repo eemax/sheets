@@ -87,6 +87,9 @@ type Editor struct {
 	merges map[string][]grid.Range
 
 	sheetsChanged bool
+	// Appending an intact sheet with compatible calculation settings
+	// leaves existing models in place, unlike other structural edits.
+	appendedSheet bool
 	// legacy are the legacy array formulas where they stand now, by
 	// anchor (see legacyArrays); nil until first needed.
 	legacy map[cellKey]grid.Range

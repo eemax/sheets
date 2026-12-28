@@ -162,16 +162,16 @@ func doubtExcel(wb *grid.Workbook, shared, legacy, stale bool) (bool, error) {
 // and model formulas border the output above and on the left. In a
 // two-input table the model is in the corner instead.
 type tableModel struct {
-	sheet                         string
-	output                        grid.Range
-	inputs                        []cellKey
-	two, horizontal, known, stale bool
+	sheet                                  string
+	output                                 grid.Range
+	inputs                                 []cellKey
+	two, horizontal, known, stale, brought bool
 }
 
 func (e *Editor) tableModels(rs *resolver) (models []tableModel) {
 	for _, sheet := range rs.sheets {
 		for _, rg := range rs.tablesOf[strings.ToLower(sheet)] {
-			m := tableModel{sheet: sheet, output: rg}
+			m := tableModel{sheet: sheet, output: rg, brought: e.appendedSheet && !e.structural}
 			cell := e.excelCell(sheet, rg.R1, rg.C1)
 			m.stale = e.wb.Sheet(sheet).Get(rg.R1, rg.C1).Pending
 			if cell.IsValid() && !cell.FieldByName("F").IsNil() {
@@ -198,12 +198,17 @@ func (e *Editor) tableModels(rs *resolver) (models []tableModel) {
 }
 
 func (m tableModel) affected(st calcState, must map[*formulaAt]bool, invalid excelModes) bool {
-	if m.stale || st.edited || !m.known {
+	if m.stale || !m.known || (st.edited && !m.brought) {
 		return true
 	}
 	changed := func(k cellKey, model bool) bool {
 		f := st.formulas.get(k)
-		if model && f == nil || st.changed.has(k) || must[f] {
+		// Even a cached table without a visible corner formula can
+		// travel intact. A write there leaves us no model to follow.
+		if model && f == nil && (!m.brought || st.changed.of(k.sheet) != nil) {
+			return true
+		}
+		if st.changed.has(k) || must[f] {
 			return true
 		}
 		for _, rg := range invalid.tablesOf[k.sheet] {

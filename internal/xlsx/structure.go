@@ -833,7 +833,7 @@ func (e *Editor) dropResult(sheet string, anchor [2]int, rg grid.Range, move fun
 // recomputing results in step: the formulas where they stand, and the
 // cells written.
 func (e *Editor) sheetEdit(from, to string, copy bool, rewrite func(string) string) {
-	e.sheetsChanged = true
+	e.sheetsChanged, e.appendedSheet = true, false
 	e.edits++
 	e.dropMerges()
 	if e.lines != nil {
@@ -1123,7 +1123,7 @@ func (e *Editor) place(name, before, after string) error {
 
 func (e *Editor) moveBefore(name, target string) error {
 	e.makeViews()
-	e.sheetsChanged = true // what Jan:Mar!B2 reads, by which sheets stand between
+	e.sheetsChanged, e.appendedSheet = true, false // what Jan:Mar!B2 reads, by which sheets stand between
 	e.edits++
 	return moveSheet(e.f.beside(), name, target)
 }

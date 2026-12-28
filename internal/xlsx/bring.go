@@ -141,6 +141,9 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	for _, at := range b.again {
 		e.mustRecompute(b.to, at[0], at[1])
 	}
+	if b.days == 0 && b.from.PrecisionAsDisplayed == e.wb.PrecisionAsDisplayed && b.from.Iterate == e.wb.Iterate {
+		e.appendedSheet = true
+	}
 	if b.days != 0 {
 		if err := b.checkDates(); err != nil {
 			return nil, fmt.Errorf("cannot bring %s from %s: %w", grid.QuoteSheet(s.Name), other.Name, err)
@@ -160,6 +163,23 @@ func (e *Editor) goOn(data []byte, b *bringing) error {
 		return fmt.Errorf("internal error: the sheet brought is not there")
 	}
 	// Results hold where they did: the file's mark on them was of the file before.
+	// Table outputs have no formula text. A provisional package can lose
+	// their values as well as their trust when its stamp no longer matches.
+	restoreTables := func(dst, src *grid.Sheet) {
+		for _, rg := range dst.WhatIf {
+			if !slices.Contains(src.WhatIf, rg) {
+				continue
+			}
+			dst.Each(rg, func(row, col int, c *grid.Cell) {
+				old := src.Get(row, col)
+				old.Fmt = c.Fmt
+				*c = old
+			})
+		}
+	}
+	if b.days == 0 {
+		restoreTables(s, b.sheet)
+	}
 	s.Each(s.Used(), func(row, col int, c *grid.Cell) {
 		if c.Formula != "" && b.known[[2]int{row, col}] && !c.Unprefixed {
 			c.Pending = false
@@ -167,6 +187,7 @@ func (e *Editor) goOn(data []byte, b *bringing) error {
 	})
 	for _, was := range e.wb.Sheets {
 		if s := now.wb.Sheet(was.Name); s != nil {
+			restoreTables(s, was)
 			was.Each(was.Used(), func(row, col int, c *grid.Cell) {
 				if n := s.At(row, col); n != nil && c.Formula != "" {
 					n.Pending = e.wb.AsRead(was, row, col, c).Pending

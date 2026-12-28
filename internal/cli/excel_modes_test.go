@@ -267,3 +267,44 @@ func TestSeparateDataTables(t *testing.T) {
 		}
 	}
 }
+
+func TestImportedWhatIf(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	const rows = `<row r="1"><c r="B1"><f>C1*D1</f><v>6</v></c><c r="C1"><v>2</v></c><c r="D1"><v>3</v></c></row>
+<row r="2"><c r="A2"><v>10</v></c><c r="B2"><f t="dataTable" ref="B2:B3" r1="C1"/><v>30</v></c></row>
+<row r="3"><c r="A3"><v>20</v></c><c r="B3"><v>60</v></c></row>
+<row r="4"><c r="B4"><f>SUM(B2:B3)</f><v>90</v></c></row>`
+	for _, flag := range []string{"0", "1"} {
+		dir := t.TempDir()
+		src, dst := filepath.Join(dir, "from.xlsx"), filepath.Join(dir, "to.xlsx")
+		writeText(t, src, string(modeBook(t, `fullCalcOnLoad="`+flag+`"`, rows, "")))
+		writeText(t, dst, string(modeBook(t, "", rows, "")))
+		run := func(args ...string) {
+			t.Helper()
+			if out, code := runCLI("", args...); code != 0 {
+				t.Fatal(out)
+			}
+		}
+		check := func(changed bool) {
+			t.Helper()
+			wb, err := xlsx.ReadBytes(mustRead(t, dst))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"Sheet1", "Arrived"} {
+				for r := 2; r <= 4; r++ {
+					v := wb.Sheet(name).Get(r, 2)
+					pending := name == "Arrived" && (changed || flag == "1")
+					if v.Pending != pending || !pending && v.Num != float64(30*(r-1)) {
+						t.Errorf("flag %s after input edit %t: %s!B%d = %+v", flag, changed, name, r, v)
+					}
+				}
+			}
+		}
+		run("set", dst, "Sheet1!G1", "hello")
+		run("sheet", "copy", dst, "Sheet1", "Arrived", "--from", src)
+		check(false)
+		run("set", dst, "Arrived!D1", "8")
+		check(true)
+	}
+}
