@@ -115,9 +115,11 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 			break
 		}
 	}
+	maybeEmpty := false
 	if st.Rowless() && !Whole && !addsSheet(st, steps) {
 		r, by, err := runOn(name, st, steps, led, runKind{thin: true, timing: timing})
 		why := by.Why()
+		maybeEmpty = why == xlsx.MaybeEmpty && len(steps) == 1 && thinOnDisk(steps[0].Args)
 		if why == "" {
 			if err == nil {
 				r.tell()
@@ -128,7 +130,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 			WentWhole(why)
 		}
 	}
-	if st != nil && !Whole && len(steps) > 0 && spliced(steps) {
+	if st != nil && !Whole && len(steps) > 0 && (spliced(steps) || maybeEmpty) {
 		// On the command line only the lines that need the rows have them.
 		if r, err := runSpliced(name, st, steps, led, false, timing); r != nil || err != nil {
 			if err == nil {

@@ -73,6 +73,16 @@ func sameParts(before, after []byte, beside bool) bool {
 			}
 			extraTexts = true
 		default:
+			if beside && strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml") {
+				// The used range on a sheet without its rows is provisional.
+				// Decide on the file if this is its only difference.
+				u, err := a.raw(name)
+				v, e := b.raw(name)
+				if err == nil && e == nil && bytes.Equal(wholeDimension.ReplaceAll(u, nil), wholeDimension.ReplaceAll(v, nil)) {
+					continue
+				}
+				return false
+			}
 			if !beside && strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml") && g.UncompressedSize64 > f.UncompressedSize64+8 && a.files["xl/sharedstrings.xml"] != nil {
 				stringsChanged[name] = true
 				continue
@@ -87,7 +97,7 @@ func sameParts(before, after []byte, beside bool) bool {
 		if stringsChanged[name] {
 			continue
 		}
-		if name == "docprops/custom.xml" && beside {
+		if beside && (name == "docprops/custom.xml" || strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml")) {
 			continue
 		}
 		g := b.files[name]
@@ -145,6 +155,10 @@ func sameParts(before, after []byte, beside bool) bool {
 	return true
 }
 
+// MaybeEmpty asks for the file as a disk command would write it.
+// A full rewrite can itself introduce changes in XML spelling.
+const MaybeEmpty = "the edit may leave the file unchanged"
+
 // DiscardEmpty is called at the end of a batch (including a script or a
 // program's run), not between its lines: later lines see every earlier
 // save, but the journal and the program get only the net change.
@@ -185,7 +199,7 @@ func (b *Batch) DiscardEmpty(written *Marks) {
 			}
 			// Only the actual file can settle this (looks in the rows,
 			// references to shared texts, etc.). Retry with the rows.
-			now.by.whole("the edit may leave the file unchanged")
+			now.by.whole(MaybeEmpty)
 			return
 		}
 	}
