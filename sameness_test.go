@@ -663,7 +663,7 @@ var (
 	cellXfs   = regexp.MustCompile(`(?s)<cellXfs.*?</cellXfs>`)
 	oneXf     = regexp.MustCompile(`(?s)<xf(?: [^>]*)?/>|<xf(?: [^>]*[^/])?>.*?</xf>`)
 	styleOf   = regexp.MustCompile(`(<(?:c|row|col) (?:[^>]* )?(?:s|style)=")(\d+)"`)
-	filePrint = regexp.MustCompile(`v2 [0-9a-f]{64}`)
+	filePrint = regexp.MustCompile(`v3 [0-9a-f]{64}`)
 )
 
 const strs = "xl/sharedStrings.xml"

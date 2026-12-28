@@ -45,7 +45,7 @@ func SameParts(a, b []byte) error {
 	return nil
 }
 
-var times = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ|v2 [0-9a-f]{64}`) // and the print of the results, which counts the strings
+var times = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ|v3 [0-9a-f]{64}`) // and the print of the results, which counts the strings
 
 // loose leaves out what differs from one run to the next, on disk too: the
 // order of the package's types, and of the shared strings (what the cells hold
