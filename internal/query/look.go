@@ -335,6 +335,14 @@ func (l *looked) follow() {
 	aliases := map[string][]*source{}
 	seen := make([]bool, len(l.ts)) // names that only pass their column on
 	give := func(alias string, from, to int) {
+		// A cast gives the alias a new kind. Its input still decides
+		// the result (and missing cells are traced), but its text no
+		// longer comes out under this name.
+		if to > 0 && l.ts[to-1].is(")") {
+			if open := l.pair[to-1]; open > 0 && l.ts[open-1].is("cast") {
+				return
+			}
+		}
 		var of []*source
 		for i := from; i < to; i++ {
 			of = append(of, l.name(i)...)

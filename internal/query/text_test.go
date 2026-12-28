@@ -132,3 +132,33 @@ func TestUnionOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberOnly(t *testing.T) {
+	for q, want := range map[string]string{
+		"SELECT sum(n),avg(n),max(n),min(n),count(n) FROM T":                              "[[10 2.5 4 1 4]]",
+		"SELECT sum(n='2'), sum(n in (1,2)), sum(case n when 1 then 1 else 0 end) FROM T": "[[1 2 1]]",
+		"SELECT n FROM T UNION ALL SELECT m FROM T ORDER BY n DESC LIMIT 2":               "[[7] [7]]",
+		"SELECT count(*) FROM T a JOIN T b ON a.n=b.n":                                    "[[4]]",
+		"SELECT sum(v) FROM (SELECT CAST(score AS REAL) AS v FROM T)":                     "[[1.200026e+06]]",
+		"WITH x(v) AS (SELECT CAST(score AS REAL) FROM T) SELECT sum(v) FROM x":           "[[1.200026e+06]]",
+	} {
+		r := ask(t, withCodes(), q)
+		if got := fmt.Sprint(r.Rows); got != want || len(r.Notes) != 0 {
+			t.Errorf("%s: %s, want %s; %v", q, got, want, r.Notes)
+		}
+	}
+}
+
+func TestMixedChoicesNameBothSides(t *testing.T) {
+	for _, expr := range []string{
+		"score IN (name, 7, 'n/a')", "name IN (score, 7, 'n/a')",
+		"CASE score WHEN name THEN 1 WHEN 7 THEN 2 WHEN 'n/a' THEN 3 END",
+		"CASE name WHEN score THEN 1 WHEN 7 THEN 2 WHEN 'n/a' THEN 3 END",
+	} {
+		r := ask(t, withCodes(), "SELECT "+expr+" FROM T")
+		notes := strings.Join(r.Notes, "; ")
+		if !strings.Contains(notes, "name holds text") || !strings.Contains(notes, "score holds text") || strings.Count(notes, "mixed choices") != 2 {
+			t.Errorf("%s: %s", expr, notes)
+		}
+	}
+}
