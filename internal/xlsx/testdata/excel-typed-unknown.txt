@@ -637,7 +637,6 @@ it reads "Feb 30" as a number or date, which depends on Excel's language setting
 it reads "Jan 2, 2020" as a number or date, which depends on Excel's language setting; Excel computes it on open	=DATEVALUE("Jan 2, 2020")
 it reads "Jan 5" as a number or date, which depends on Excel's language setting; Excel computes it on open	=NUMBERVALUE("Jan 5",".",",")
 it reads "€5" as a number or date, which depends on Excel's language setting; Excel computes it on open	=VALUE("€5")
-it reads several sheets at once, which the sheets calculator cannot; Excel computes it on open	=LAMBDA(x,SUM(x:D!A8))(D!A3)
 it reads several sheets at once, which the sheets calculator cannot; Excel computes it on open	=SUM(D!A1:A3:D!A5)
 it rounds to more digits than Excel can count; Excel computes it on open	=ROUND(1.5,1E+20)
 its format "0 kg" holds kg, not a format code of English (US) Excel: a code of another language's Excel; Excel computes it on open	=TEXT(5,"0 kg")

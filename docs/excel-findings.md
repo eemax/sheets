@@ -571,7 +571,7 @@ patterns Go or this matcher might read otherwise; ARRAYTOTEXT, SKEW, KURT, AREAS
 EXPAND, which sheets lacks, as a function by name; a filter with blanks, options given as
 arrays, and one function with a name beside it for several columns, in GROUPBY; the
 statistics of a LINEST with a constant column or an exact fit of numbers that are not
-whole; `=LAMBDA(x,SUM(x:D!A8))(D!A3)`; a REDUCE whose LAMBDA gives an array of one.
+whole, and a REDUCE whose LAMBDA gives an array of one.
 
 ### Formulas that are no array formulas
 
