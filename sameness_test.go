@@ -29,6 +29,7 @@ import (
 	"github.com/eemax/sheets"
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/fuzz"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
@@ -721,9 +722,10 @@ func partsOf(data []byte) (map[string]string, error) {
 	return out, nil
 }
 
-// onDisk makes the run once more with the command line, on a file, with the streaming
-// editor, which has to leave what the package does, and with the full one, which has to
-// leave the same workbook as the other (as internal/fuzz compares them).
+// onDisk repeats the run with both editors. Compare the package byte
+// for byte with the same editor on disk. The other must leave the same
+// workbook (as internal/fuzz compares them), but can store a string
+// inline where the first uses shared strings.
 func (p *samenessRun) onDisk(want []was) *samenessDiff {
 	dir, err := os.MkdirTemp("", "sameness-disk-")
 	if err != nil {
@@ -738,17 +740,21 @@ func (p *samenessRun) onDisk(want []was) *samenessDiff {
 			return &samenessDiff{kind: kind, step: i + 1, what: fmt.Sprintf(format, args...), cmds: s.cmds}
 		}
 		x, saidX, refusedX := commandLine(file, "always", stream[s.from], s.cmds)
-		y, _, refusedY := commandLine(file, "never", full[s.from], s.cmds)
+		y, saidY, refusedY := commandLine(file, "never", full[s.from], s.cmds)
 		stream, full = append(stream, x), append(full, y)
+		actual, said, refused := x, saidX, refusedX
+		if xlsx.StreamFrom() < 0 {
+			actual, said, refused = y, saidY, refusedY
+		}
 		by := want[i+1]
 		// Refused for the same reason: beside it the command line says where, and what to do.
-		if by.err != nil && !strings.Contains(refusedX, by.err.Error()) || by.err == nil && refusedX != "" {
-			return diff("disk", "the command line refuses with %q\nthe package with %v", refusedX, by.err)
+		if by.err != nil && !strings.Contains(refused, by.err.Error()) || by.err == nil && refused != "" {
+			return diff("disk", "the command line refuses with %q\nthe package with %v", refused, by.err)
 		}
-		if by.err == nil && len(s.cmds) == 1 && !s.cmds[0].JSON && !strings.HasPrefix(saidX, by.c.Said[0].Text) {
-			return diff("disk", "the command line says\n%s\nthe package\n%s", saidX, by.c.Said[0].Text)
+		if by.err == nil && len(s.cmds) == 1 && !s.cmds[0].JSON && !strings.HasPrefix(said, by.c.Said[0].Text) {
+			return diff("disk", "the command line says\n%s\nthe package\n%s", said, by.c.Said[0].Text)
 		}
-		if d := partsApart(by.data, x); d != "" {
+		if d := partsApart(by.data, actual); d != "" {
 			// A disk batch can save once where the package keeps each
 			// version. A second save respells relationship paths and
 			// attributes of hidden names. Compare every part in one
@@ -756,7 +762,7 @@ func (p *samenessRun) onDisk(want []was) *samenessDiff {
 			if len(s.cmds) == 1 && !respelled[s.from] {
 				return diff("disk", "the package and the command line (\"by the book\") leave other files: %s", d)
 			}
-			if err := xlsxtest.SameSpelledOut(by.data, x); err != nil {
+			if err := xlsxtest.SameSpelledOut(by.data, actual); err != nil {
 				return diff("disk", "the package and the command line leave other files: %v", err)
 			}
 			respelled[i+1] = true
