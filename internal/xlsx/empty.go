@@ -13,6 +13,7 @@ import (
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/style"
 )
 
 // EntryCheck is for one editor. Decode the cached layouts at most once.
@@ -20,20 +21,35 @@ type EntryCheck struct{ layouts map[string]*layout }
 
 // Same proves that typing an ordinary constant would leave the
 // original cell alone. On a first edit even an empty save can change
-// the XML of another producer. Leave tables (which can grow), formats,
-// arrays and rich cells to the comparison after saving. Always run Set
+// the XML of another producer. Leave tables (which can grow), arrays
+// and rich cells to the comparison after saving. Always run Set
 // itself too, for its checks including protected pivot output.
 func (p *EntryCheck) Same(ed interface{ Workbook() *grid.Workbook }, sheet string, row, col int, v input.Value) bool {
-	if v.Formula != "" || v.Fmt.Kind != grid.General || v.Kind == grid.Error {
+	if v.Formula != "" || v.Kind == grid.Error {
 		return false
 	}
-	s := ed.Workbook().Sheet(sheet)
+	wb := ed.Workbook()
+	s := wb.Sheet(sheet)
 	if s == nil || len(s.Tables)+len(s.Arrays)+len(s.Spills)+len(s.WhatIf) != 0 {
 		return false
 	}
 	c := s.Get(row, col)
-	if c != (grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool}) || math.Float64bits(c.Num) != math.Float64bits(v.Num) {
+	if wb.Date1904 {
+		v = in1904(v, true)
+	}
+	want := grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool, Fmt: c.Fmt}
+	if c != want || math.Float64bits(c.Num) != math.Float64bits(v.Num) {
 		return false
+	}
+	// No cell is being filled for the first time, so neither editor
+	// inherits a look. General keeps the existing style (xfs.keeps),
+	// even under a styled column. For a value bringing its own format
+	// require that exact number code, not just a matching display.
+	if v.Fmt.Kind != grid.General {
+		was := wb.FormatOf(&c)
+		if v.Kind != grid.Number || was.Code == "" || was.Kind == grid.TextFmt || was.Code != style.NumFmt(v.Fmt, false) {
+			return false
+		}
 	}
 	if p.layouts == nil {
 		switch e := ed.(type) {
@@ -50,7 +66,7 @@ func (p *EntryCheck) Same(ed interface{ Workbook() *grid.Workbook }, sheet strin
 		}
 	}
 	l := p.layouts[sheet]
-	return l != nil && !l.extra && !l.valueMeta && l.extension == "" && !l.styled
+	return l != nil && !l.extra && !l.valueMeta && l.extension == ""
 }
 
 // SameSave reports that writing after would leave the file as it stands.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -75,44 +76,7 @@ func TestEmptySaves(t *testing.T) {
 					lines = append(lines, `script B -e 'workbook.getWorksheet("S").getRange("Z9").clear()'`)
 				}
 				for i := range max(undo.Keep+1, 2*len(lines)) {
-					line := lines[i%len(lines)]
-					isJSON := i >= len(lines)
-					send := ""
-					if strings.HasPrefix(line, "write ") {
-						send = "4\n"
-					}
-					cmd := line
-					if isJSON {
-						cmd += " --json"
-					}
-					out := journalLine(t, file, cmd, send)
-					if strings.Contains(out, "undo with:") || strings.Contains(out, `"undo":`) {
-						t.Errorf("%s: %s", cmd, out)
-					}
-					if isJSON {
-						if !json.Valid([]byte(out)) || !strings.Contains(out, `"unchanged":true`) && !strings.Contains(out, `"saved":false`) {
-							t.Errorf("%s: %s", cmd, out)
-						}
-					} else if !strings.Contains(out, "nothing changed") && !strings.Contains(out, "no changes") {
-						t.Errorf("%s: %s", cmd, out)
-					}
-					if n := journalEntries(t, file); n != 2 || !bytes.Equal(before, journalFile(t, file)) {
-						t.Fatalf("%s: changed the file or its %d-entry history: %s", cmd, n, out)
-					}
-					args, _ := words.Texts(line)
-					step := HeldStep{JSON: isJSON, Args: append(args[:1], args[2:]...), Input: []byte(send)}
-					if send == "" {
-						step.Input = nil
-					}
-					start := xlsx.NewState(before)
-					r, err := RunHeld(name, start, []HeldStep{step})
-					if err != nil {
-						t.Fatalf("%s held: %v", line, err)
-					}
-					report, err := r.Report()
-					if r.After != start || err != nil || report != "" || !strings.Contains(strings.ReplaceAll(out, file, name), string(r.Said[0])) {
-						t.Errorf("%s held: changed=%v, report=%q err=%v; on disk: %s", line, r.After != start, report, err, out)
-					}
+					checkEmptySave(t, file, before, 2, lines[i%len(lines)], i >= len(lines))
 				}
 				journalLine(t, file, "undo B", "")
 				if !bytes.Equal(good, journalFile(t, file)) {
@@ -120,6 +84,47 @@ func TestEmptySaves(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func checkEmptySave(t *testing.T, file string, before []byte, entries int, line string, isJSON bool) {
+	t.Helper()
+	send := ""
+	if strings.HasPrefix(line, "write ") {
+		send = "4\n"
+	}
+	cmd := line
+	if isJSON {
+		cmd += " --json"
+	}
+	out := journalLine(t, file, cmd, send)
+	if strings.Contains(out, "undo with:") || strings.Contains(out, `"undo":`) {
+		t.Errorf("%s: %s", cmd, out)
+	}
+	if isJSON {
+		if !json.Valid([]byte(out)) || !strings.Contains(out, `"unchanged":true`) && !strings.Contains(out, `"saved":false`) {
+			t.Errorf("%s: %s", cmd, out)
+		}
+	} else if !strings.Contains(out, "nothing changed") && !strings.Contains(out, "no changes") {
+		t.Errorf("%s: %s", cmd, out)
+	}
+	if n := journalEntries(t, file); n != entries || !bytes.Equal(before, journalFile(t, file)) {
+		t.Fatalf("%s: changed the file or its %d-entry history: %s", cmd, n, out)
+	}
+	name := filepath.Base(file)
+	args, _ := words.Texts(line)
+	step := HeldStep{JSON: isJSON, Args: append(args[:1], args[2:]...), Input: []byte(send)}
+	if send == "" {
+		step.Input = nil
+	}
+	start := xlsx.NewState(before)
+	r, err := RunHeld(name, start, []HeldStep{step})
+	if err != nil {
+		t.Fatalf("%s held: %v", line, err)
+	}
+	report, err := r.Report()
+	if r.After != start || err != nil || report != "" || !strings.Contains(strings.ReplaceAll(out, file, name), string(r.Said[0])) {
+		t.Errorf("%s held: changed=%v, report=%q err=%v; on disk: %s", line, r.After != start, report, err, out)
 	}
 }
 
@@ -220,6 +225,13 @@ func TestEmptyFirstSave(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			id, err := f.NewStyle(&excelize.Style{NumFmt: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.SetColStyle("Sheet1", "B", id); err != nil {
+				t.Fatal(err)
+			}
 			if err := f.SaveAs(file); err != nil {
 				t.Fatal(err)
 			}
@@ -248,6 +260,55 @@ func TestEmptyFirstSave(t *testing.T) {
 			journalLine(t, file, `script B -e 'let s=workbook.getWorksheet("Sheet1");s.getRange("B3").setValue(5);s.getRange("B2").setValue(2)'`, "")
 			if journalEntries(t, file) != 1 || !strings.Contains(journalLine(t, file, "read B Sheet1!B3", ""), "5") {
 				t.Fatal("lost the earlier edit")
+			}
+		})
+	}
+}
+
+// The first write after formatting must leave the cell as it stands, not
+// just the way the editor would spell it on a second write.
+func TestStyledEntries(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	for _, mode := range []string{"never", "always"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("SHEETS_STREAM", mode)
+			dir := t.TempDir()
+			file, csv := filepath.Join(dir, "S.xlsx"), filepath.Join(dir, "S.csv")
+			if err := os.WriteFile(csv, []byte("Name,Qty\nabc,1\ndef,4\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			journalLine(t, file, "convert "+shellQuote(csv)+" B", "")
+			journalLine(t, file, "fmt B", "")
+			before, n := journalFile(t, file), journalEntries(t, file)
+			for _, line := range []string{
+				"set B S!B3 4", "write B S!B3", "query B 'SELECT Name, Qty FROM S' --into S!A1",
+				"do B 'set S!B2 1' 'set S!B3 4'",
+				`script B -e 'workbook.getWorksheet("S").getRange("A3:B3").setValues([["def",4]])'`,
+			} {
+				checkEmptySave(t, file, before, n, line, false)
+				checkEmptySave(t, file, before, n, line, true)
+			}
+			// All three give 4, but they change the style, type or formula.
+			for _, edit := range []struct {
+				input   string
+				kind    grid.Kind
+				formula string
+			}{
+				{"400%", grid.Number, ""},
+				{"4 --raw", grid.Text, ""},
+				{"=4", grid.Number, "4"},
+			} {
+				out := journalLine(t, file, "set B S!B3 "+edit.input, "")
+				wb, err := xlsx.ReadBytes(journalFile(t, file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := wb.Sheet("S").Get(3, 2)
+				if journalEntries(t, file) != n+1 || strings.Contains(out, "nothing changed") ||
+					c.Kind != edit.kind || c.Formula != edit.formula || edit.input == "400%" && wb.FormatOf(&c).Kind != grid.Percent {
+					t.Fatalf("lost %s: %+v, %s", edit.input, c, out)
+				}
+				journalLine(t, file, "undo B", "")
 			}
 		})
 	}

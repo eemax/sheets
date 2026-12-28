@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -61,5 +63,19 @@ func TestSameSave(t *testing.T) {
 	bad := patch(book, dataPart, shared, ` t="s"><v>1</v>`)
 	if SameSave("s.xlsx", bad, extra(bad)) || !SameSave("s.xlsx", book, extra(book)) {
 		t.Fatal("an appended text matters if any cell uses its index")
+	}
+}
+
+func TestStyledDateEntry(t *testing.T) {
+	s := grid.NewSheet("Days")
+	wb := &grid.Workbook{Sheets: []*grid.Sheet{s}, Date1904: true, Formats: []grid.Format{{}, grid.ClassifyFormat("yyyy-mm-dd")}}
+	ed := &Editor{wb: wb, layouts: map[string]*layout{s.Name: {styled: true}}}
+	var check EntryCheck
+	v := input.Parse("2025-01-01", false)
+	// The same day, then the same digits in a different date system.
+	s.Set(1, 1, grid.Cell{Kind: grid.Number, Fmt: 1, Num: v.Num - 1462})
+	s.Set(2, 1, grid.Cell{Kind: grid.Number, Fmt: 1, Num: v.Num})
+	if !check.Same(ed, s.Name, 1, 1, v) || check.Same(ed, s.Name, 2, 1, v) {
+		t.Fatal("a date must agree in the workbook's date system")
 	}
 }
