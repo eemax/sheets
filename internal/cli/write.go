@@ -363,14 +363,14 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 					if table.TotalRow > 0 {
 						res.Note = aboveTotals
 					}
-					if left > 0 {
-						res.Note += fmt.Sprintf(". The table ends at row %d. Data in %s (%d rows before insertion) was outside it. To write after that data instead, undo and use %s without --append", table.Range.R2, below, left, cliRef(sheet, grid.Range{R1: filled + 1, R2: filled + 1, C1: col0, C2: col0}))
-					}
 					if alone {
 						inserted = func(f string) string {
 							return formula.InsertCellsDown(f, sheet, sheet, table.Range.C1, table.Range.C2, at, n)
 						}
 						res.Note += fmt.Sprintf("; only columns %s:%s moved, not what stands beside them", grid.ColName(table.Range.C1), grid.ColName(table.Range.C2))
+					}
+					if left > 0 {
+						res.kept = append(res.kept, fmt.Sprintf("the table ended at row %d, before %s (%s with data). To write after that block on the original sheet use %s without --append", table.Range.R2, below, plural(left, "more row"), cliRef(sheet, grid.Range{R1: filled + 1, R2: filled + 1, C1: col0, C2: col0})))
 					}
 				}
 				if table.TotalRow > 0 {
@@ -530,7 +530,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 	}
 
-	res.kept = append(kept.say(wb), missed...)
+	res.kept = slices.Concat(res.kept, kept.say(wb), missed)
 	res.written = formulas
 	return res, nil
 }

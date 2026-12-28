@@ -112,11 +112,18 @@ no cells matched
 > clear Sales!Z1:Z9
 nothing to clear in Sales!Z1:Z9 (contents)
 > sort Sales v
+note: Sales!A2:C4 stops at row 4. Rows with data in A9:C9 are left out (1). To include the gap and those rows give 'Sales!A2:C9'
+> sort Sales v
 sorted Sales!A2:C4 by v (3 rows; already in order)
+note: Sales!A2:C4 stops at row 4. Rows with data in A9:C9 are left out (1). To include the gap and those rows give 'Sales!A2:C9'
 > cond Sales --clear
 removed 0 conditional formats from Sales
 > validate Sales --clear
 removed 0 validation rules from Sales
+> filter Sales "v > 0"
+note: Sales!A1:C4 stops at row 4. Rows with data in A9:C9 are left out (1). To include the gap and those rows give 'Sales!A1:C9'
+> filter Sales --clear
+note: Sales!A1:C4 stops at row 4. Rows with data in A9:C9 are left out (1). To include the gap and those rows give 'Sales!A1:C9'
 > filter Sales
 Sales!A1:C4: nothing filtered, all 3 rows show
 > view Sales

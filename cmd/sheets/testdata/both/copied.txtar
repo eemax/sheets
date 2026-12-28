@@ -23,7 +23,11 @@ exec sheets table add v.xlsx In!A1:C3 Sales
 exec sheets table add v.xlsx In!E1:F3 Rates
 exec sheets set v.xlsx 'Sales[Net]' '=[@Units]*VLOOKUP([@K],Rates,2,FALSE)'
 exec sheets copy v.xlsx In!A1:F3 Out!A1
-exec sheets table v.xlsx --json
+! exec sheets table v.xlsx --json
+stderr '"error":.*unknown table command'
+exec sheets query v.xlsx --schema --json
+stdout '"name":"Sales4"'
+stdout '"name":"Rates5"'
 stdin order.tsv
 exec sheets write v.xlsx Out!A1 --append
 exec sheets read v.xlsx Out!C2:C4 --formulas
