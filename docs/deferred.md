@@ -349,8 +349,7 @@ from here when there is time; the reasons still apply unless noted.
   but not Excel's "word sort", which ignores hyphens and apostrophes.
   Sorting by colour, by custom lists, or left to right is not offered.
 - A note that moves gets a fresh note box: a custom size, or a note set to
-  always show, is reset. A hyperlink over a range moves as a link on its
-  first cell.
+  always show, is reset. A hyperlink spanning several cells must move whole.
 - CSV values are edited as they are (`xlsx.Values`), by the full editor's own
   rules. What is not native to it (a formula, `copy`, `move`, `fill`) replays the
   session's edits on the full editor, at what that costs. A workbook cannot hold
