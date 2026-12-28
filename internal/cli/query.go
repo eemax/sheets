@@ -56,8 +56,9 @@ strftime() and comparisons work), TRUE is 1 and blanks are NULL. As in Excel, 1/
 0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text, even "007".
 CAST(Units AS REAL) includes numeric text (and numeric prefixes). COUNT includes
 text; COUNT(Units+0) skips it. Join keys and mixed CASE or IN lists can match
-text to text, not to numbers. Total rows are left out and named. _row is the
-sheet row of a record; * leaves it out.
+text to text, not to numbers. Sorts put text after numbers; after UNION, give
+each output column a distinct name. Total rows are left out and named. _row is
+the sheet row of a record; * leaves it out.
 
 A cell without a value (a result nobody knows, an error) is NULL to the SQL, so a sum
 leaves it out: the cells are named, and shown as ? or their error. --into refuses a

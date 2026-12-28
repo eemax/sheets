@@ -168,6 +168,8 @@ func TestNumericComparisons(t *testing.T) {
 func TestAskedComesBack(t *testing.T) {
 	read, _ := Tables(book(), nil)
 	for _, q := range []string{
+		"SELECT score FROM T UNION SELECT n FROM T ORDER BY score DESC LIMIT 1",
+		"SELECT n FROM T UNION ALL SELECT score FROM T ORDER BY score DESC",
 		"SELECT score != 10, (score) <> '10', score == n FROM T",
 		"SELECT ROUND(AVG(score)/3, 2), \"score\" / 2, MAX(T.score) FROM T WHERE score + m*2 > 5 AND due < '2030-01-01'",
 		"SELECT SUM(CASE WHEN score > 5 THEN score ELSE 0 END) / COUNT(*) FROM T GROUP BY n%2 HAVING AVG(score) >= .5 -- a/b",
@@ -316,11 +318,11 @@ func TestNotesOfWords(t *testing.T) {
 		{"SELECT name FROM T ORDER BY score DESC", left},
 		{"SELECT name FROM T ORDER BY score", ""},
 		{"SELECT name FROM T ORDER BY n DESC, name DESC", ""},
-		{"SELECT score FROM T UNION SELECT n FROM T ORDER BY 1 DESC", of + ", which ORDER BY 1 DESC puts first after a UNION: SELECT * FROM (...) ORDER BY score DESC puts it last"},
-		{"SELECT score FROM T UNION ALL SELECT n FROM T ORDER BY score DESC LIMIT 1", of + ", which ORDER BY score DESC puts first after a UNION: SELECT * FROM (...) ORDER BY score DESC puts it last"},
-		{"SELECT n FROM T UNION ALL SELECT T.score FROM T ORDER BY n DESC", of + ", which ORDER BY n DESC puts first after a UNION: SELECT * FROM (...) ORDER BY n DESC puts it last"},
-		{"SELECT * FROM T UNION ALL SELECT * FROM T ORDER BY score DESC", of + ", which ORDER BY score DESC puts first after a UNION: SELECT * FROM (...) ORDER BY score DESC puts it last"},
-		{"SELECT name, score FROM T UNION ALL SELECT x.* FROM (SELECT name, n FROM T) x ORDER BY 2 DESC", of + ", which ORDER BY 2 DESC puts first after a UNION: SELECT * FROM (...) ORDER BY score DESC puts it last"},
+		{"SELECT score FROM T UNION SELECT n FROM T ORDER BY 1 DESC", left},
+		{"SELECT score FROM T UNION ALL SELECT n FROM T ORDER BY score DESC LIMIT 1", left},
+		{"SELECT n FROM T UNION ALL SELECT T.score FROM T ORDER BY n DESC", left},
+		{"SELECT * FROM T UNION ALL SELECT * FROM T ORDER BY score DESC", left},
+		{"SELECT name, score FROM T UNION ALL SELECT x.* FROM (SELECT name, n FROM T) x ORDER BY 2 DESC", left},
 		{"SELECT n+0 FROM T UNION SELECT score FROM T ORDER BY 1 DESC", of + ", which ORDER BY 1 DESC puts first after a UNION: give the column a name in the first SELECT, and SELECT * FROM (...) ORDER BY that name DESC puts it last"},
 		{"SELECT score FROM T UNION SELECT n FROM T ORDER BY score", ""},
 		{"SELECT n FROM T UNION SELECT m FROM T ORDER BY n DESC", ""},

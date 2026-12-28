@@ -13,6 +13,8 @@ exec sheets query b.xlsx 'SELECT N FROM S WHERE V IN (7,''n/a'')' --json
 stdout '"rows":\[\["f"\]\],"notes":\["V holds text .*mixed choices'
 exec sheets query b.xlsx 'SELECT N FROM S WHERE 7 IN (V,''n/a'')' --json
 stdout '"rows":\[\],"notes":\["V holds text .*mixed choices'
+exec sheets query b.xlsx 'SELECT V AS Amount FROM S UNION ALL SELECT 3 ORDER BY Amount DESC LIMIT 2' --json
+stdout '"rows":\[\[10\],\[3\]\]'
 exec sheets query b.xlsx 'SELECT SUM(V) AS Amount FROM S' --into Summary
 exec sheets read b.xlsx Summary
 stdout '^2\t12$'

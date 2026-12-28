@@ -158,10 +158,15 @@ func numberIn(s string) driver.Value {
 	return nil
 }
 
+var setName = regexp.MustCompile(`(?s)\d+/\*sheets_name:(.*?)\*/`)
 var ourRound = regexp.MustCompile(`(?i)\b` + ours + `(round)\b`)
 
 // unwrapped has SQL, or what SQLite says of it, as the person wrote it.
 func unwrapped(text string) string {
+	if strings.Contains(text, setStart) {
+		text = strings.ReplaceAll(strings.ReplaceAll(text, setStart, ""), setEnd, "")
+		text = setName.ReplaceAllString(text, "$1")
+	}
 	text = strings.ReplaceAll(text, wordBranch, "")
 	text = ourRound.ReplaceAllString(strings.ReplaceAll(text, divided, "/"), "$1")
 	for _, fn := range []string{wordsLast, asSelector, asElse, asNumber, asLiteral, asKeyValue, asDay, asLeading} {

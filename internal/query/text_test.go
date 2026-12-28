@@ -107,3 +107,28 @@ func TestNumericTextJoins(t *testing.T) {
 		}
 	}
 }
+
+func TestUnionOrder(t *testing.T) {
+	wb := withCodes()
+	for q, want := range map[string]string{
+		"SELECT score FROM T UNION SELECT m FROM T ORDER BY score DESC LIMIT 1":                                       "[[10]]",
+		"SELECT score AS x FROM T UNION ALL SELECT m FROM T ORDER BY x DESC LIMIT 2 OFFSET 1":                         "[[7] [7]]",
+		"SELECT m FROM T UNION SELECT score FROM T ORDER BY m DESC LIMIT 1":                                           "[[10]]",
+		"SELECT m FROM T UNION SELECT score FROM T ORDER BY score DESC LIMIT 1":                                       "[[10]]",
+		"SELECT n AS v FROM T UNION ALL SELECT 'n/a' ORDER BY v DESC LIMIT 1":                                         "[[4]]",
+		"SELECT 7 AS v UNION ALL SELECT '007' ORDER BY v DESC LIMIT 1":                                                "[[7]]",
+		"SELECT score AS x FROM T UNION ALL SELECT NULL ORDER BY x DESC NULLS FIRST LIMIT 2":                          "[[<nil>] [10]]",
+		"SELECT score AS x FROM T UNION ALL SELECT NULL ORDER BY x DESC NULLS LAST LIMIT 2":                           "[[10] [2]]",
+		"SELECT score AS [My value] FROM T UNION ALL SELECT m FROM T ORDER BY [My value] COLLATE NOCASE DESC LIMIT 1": "[[10]]",
+		"SELECT score AS x FROM T UNION ALL SELECT m FROM T ORDER BY 1 DESC LIMIT 1":                                  "[[10]]",
+		"SELECT score, n FROM T UNION ALL SELECT m, n FROM T ORDER BY score DESC, n DESC LIMIT 2":                     "[[10 1] [7 4]]",
+		"SELECT n, score FROM T UNION ALL SELECT n, m FROM T ORDER BY n, score DESC LIMIT 2":                          "[[<nil> 7] [<nil> 7]]",
+		"WITH x AS (SELECT score AS y FROM T UNION SELECT m FROM T ORDER BY y DESC LIMIT 1) SELECT y FROM x":          "[[10]]",
+		"SELECT (SELECT score FROM T UNION SELECT m FROM T ORDER BY score DESC LIMIT 1)":                              "[[10]]",
+	} {
+		r := ask(t, wb, q)
+		if got := fmt.Sprint(r.Rows); got != want || strings.Contains(fmt.Sprint(r.Columns), "sheets_") {
+			t.Errorf("%s: %s, want %s; %v %v", q, got, want, r.Columns, r.Notes)
+		}
+	}
+}

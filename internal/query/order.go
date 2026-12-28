@@ -185,32 +185,15 @@ func (l *looked) ordered(order int) {
 		ranged = ranged || t.is("range") && items == nil
 		return !(t.is("limit", ";", "window") || items == nil && t.is("rows", "range", "groups", "exclude"))
 	})
-	for _, term := range l.split(order+2, end) {
-		start, down, nulls := term.from, false, ""
-		for more := true; more && term.from < term.to; {
-			switch last := l.ts[term.to]; {
-			case last.is("desc"):
-				down = true
-				term.to--
-			case last.is("asc"):
-				term.to--
-			case l.ts[term.to-1].is("nulls") && term.to-2 >= term.from:
-				nulls = last.low
-				term.to -= 2
-			case l.ts[term.to-1].is("collate") && term.to-2 >= term.from:
-				term.to -= 2
-			default:
-				more = false
-			}
-		}
+	terms := l.split(order+2, end)
+	if len(selects) > 1 {
+		l.afterUnion(terms, from, order)
+		return
+	}
+	for _, term := range terms {
+		term, down, nulls := l.orderTerm(term)
 		value, known := l.meant(order, l.bare(term), items)
-		if len(selects) > 1 {
-			if down {
-				l.afterUnion(term, from, order)
-			}
-			continue
-		}
-		key := sortKey{at: l.ts[start].at, of: value}
+		key := sortKey{at: l.ts[term.from].at, of: value}
 		var of []*source
 		kind := unsure
 		if known {
@@ -252,6 +235,28 @@ func (l *looked) ordered(order int) {
 	}
 }
 
+// orderTerm sets aside what follows a sort expression.
+func (l *looked) orderTerm(term span) (span, bool, string) {
+	down, nulls := false, ""
+	for more := true; more && term.from < term.to; {
+		switch last := l.ts[term.to]; {
+		case last.is("desc"):
+			down = true
+			term.to--
+		case last.is("asc"):
+			term.to--
+		case l.ts[term.to-1].is("nulls") && term.to-2 >= term.from:
+			nulls = last.low
+			term.to -= 2
+		case l.ts[term.to-1].is("collate") && term.to-2 >= term.from:
+			term.to -= 2
+		default:
+			more = false
+		}
+	}
+	return term, down, nulls
+}
+
 // sortKey is what a sort goes by first: whether a value is a word.
 type sortKey struct {
 	at    int    // where it stands in the SQL
@@ -285,6 +290,7 @@ func (l *looked) keyed() {
 // A later use of the name may depend on a missing value even in a column of numbers alone.
 type given struct {
 	name string
+	kind stands
 	of   []*source
 }
 
@@ -295,11 +301,15 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 		if !it.star {
 			v := l.bare(it.value)
 			g := given{name: it.alias}
-			_, g.of = l.sortOf(v)
+			g.kind, g.of = l.sortOf(v)
+			if l.ts[v.from].is("null") {
+				g.kind = unsure
+			}
 			if last := l.ts[v.to]; g.name == "" && last.isName() && (v.from == v.to || v.to-v.from == 2 && l.ts[v.from+1].is(".")) {
 				g.name = last.low
 			}
 			if l.chooses(v) {
+				g.kind = l.operand(v).kind
 				g.of = l.wordy(v)
 			}
 			out = append(out, g)
@@ -344,6 +354,9 @@ func (l *looked) chooses(s span) bool {
 func (l *looked) arms(from, to int) (out [][]given, ok bool) {
 	ok = true
 	for _, items := range l.selects(from, to) {
+		if len(items) == 0 {
+			return nil, false
+		}
 		end := l.upTo(items[len(items)-1].value.to+1, to, func(i int) bool { return !l.ts[i].is("union", "except", "intersect") })
 		g, all := l.gives(items, end)
 		out, ok = append(out, g), ok && all
@@ -423,49 +436,124 @@ func (l *looked) asKey(i, n int) {
 	}
 }
 
-// afterUnion says of a sort of what several SELECTs give, which SQL lets go by nothing but
-// their columns, that it takes words for the greatest.
-func (l *looked) afterUnion(term span, from, to int) {
-	arms, all := l.arms(from, to)
-	last, at := l.ts[term.to], -1
-	if last.kind == '0' {
-		fmt.Sscanf(last.low, "%d", &at)
-		at--
-	} else {
-		for _, arm := range arms {
-			if at = slices.IndexFunc(arm, func(g given) bool { return g.name != "" && g.name == last.low }); at >= 0 {
-				break
+// SQLite only lets a compound SELECT order by its output columns.
+// Sort that same result in an outer SELECT to put the usual key before
+// each mixed column, with the original LIMIT and OFFSET still last.
+const (
+	setStart = "SELECT * FROM (/*sheets_set*/"
+	setEnd   = ")/*sheets_set*/ "
+)
+
+func (l *looked) afterUnion(terms []span, from, order int) {
+	arms, all := l.arms(from, order)
+	if len(arms) == 0 {
+		return
+	}
+	type key struct {
+		sortKey
+		term span
+		of   []*source
+	}
+	var keys []key
+	var aliases []edit
+	// An outer SELECT gives duplicate names suffixes, and only the
+	// names from the first arm survive. Never change the result's names.
+	canWrap := true
+	seen := map[string]bool{}
+	for _, g := range arms[0] {
+		if g.name != "" && seen[g.name] {
+			canWrap = false
+		}
+		seen[g.name] = true
+	}
+	for _, term := range terms {
+		term, down, nulls := l.orderTerm(term)
+		bare := l.bare(term)
+		last, at := l.ts[bare.to], -1
+		if last.kind == '0' {
+			fmt.Sscanf(last.low, "%d", &at)
+			at--
+		} else {
+			for _, arm := range arms {
+				if at = slices.IndexFunc(arm, func(g given) bool { return g.name != "" && g.name == last.low }); at >= 0 {
+					break
+				}
 			}
 		}
-	}
-	var of []*source
-	name := ""
-	for i, arm := range arms {
-		if at < 0 || at >= len(arm) {
+		switch {
+		case bare.from != bare.to || at < 0 || at >= len(arms[0]):
+			canWrap = false
+		case last.kind != '0' && last.low != arms[0][at].name:
+			// A name from a later arm has no place outside. Use the
+			// column number it named; keep its spelling for unwrapped.
+			if strings.Contains(l.text(bare), "*/") {
+				canWrap = false
+			} else {
+				aliases = append(aliases, edit{at: last.at, cut: last.to - last.at, text: fmt.Sprintf("%d/*sheets_name:%s*/", at+1, l.text(bare))})
+			}
+		}
+		k := key{term: term}
+		k.at, k.after = l.ts[term.from].at, nulls == "last" || nulls == "" && down
+		var numbers, words bool
+		for i, arm := range arms {
+			if at < 0 || at >= len(arm) {
+				continue
+			}
+			if i == 0 && arm[at].name != "" {
+				k.name = Quote(l.spelled(arm[at].name))
+			}
+			numbers = numbers || arm[at].kind == isNumber || arm[at].kind == isMixed
+			words = words || arm[at].kind == isText || arm[at].kind == isMixed
+			for _, c := range arm[at].of {
+				numbers = numbers || c.numbers > 0
+				k.dates = k.dates || c.moments > 0
+				words = words || c.words > 0
+				if c.words > 0 && !slices.Contains(k.of, c) {
+					k.of = append(k.of, c)
+				}
+			}
+		}
+		if !all && len(k.of) == 0 {
+			for _, c := range l.list {
+				if c.used && c.mixed() && (last.kind == '0' || strings.ToLower(c.c.Name) == last.low) {
+					k.of = append(k.of, c)
+					numbers, words = true, true
+				}
+			}
+		}
+		if !words || !k.dates && (!numbers || !down) {
 			continue
 		}
-		if i == 0 {
-			name = Quote(l.spelled(arm[at].name))
-		}
-		for _, c := range arm[at].of {
-			if c.words > 0 && c.numbers+c.moments > 0 && !slices.Contains(of, c) {
-				of = append(of, c)
+		canWrap = canWrap && k.name != ""
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	if canWrap {
+		l.edits = append(l.edits, aliases...)
+		l.edits = append(l.edits, edit{at: l.ts[from].at, text: setStart}, edit{at: l.ts[order].at, text: setEnd})
+		for _, k := range keys {
+			l.passes(k.of)
+			if !slices.ContainsFunc(k.of, func(c *source) bool { return c.mixed() || c.moments > 0 }) {
+				l.note("ORDER BY %s puts text after numbers", l.text(k.term))
 			}
+			l.keys = append(l.keys, k.sortKey)
 		}
+		return
 	}
-	if len(of) == 0 && !all { // a * that may stand for it
-		for _, c := range l.list {
-			if c.used && c.words > 0 && c.numbers+c.moments > 0 && (last.kind == '0' || strings.ToLower(c.c.Name) == last.low) {
-				of = append(of, c)
-			}
+	for _, k := range keys {
+		way := "SELECT * FROM (...) ORDER BY " + k.name + " DESC puts it last"
+		if k.name == "" {
+			way = "give the column a name in the first SELECT, and SELECT * FROM (...) ORDER BY that name DESC puts it last"
 		}
-	}
-	way := "SELECT * FROM (...) ORDER BY " + name + " DESC puts it last"
-	if name == "" || name == `""` {
-		way = "give the column a name in the first SELECT, and SELECT * FROM (...) ORDER BY that name DESC puts it last"
-	}
-	for _, c := range of {
-		l.note("%s holds text among its %s (%s), which ORDER BY %s DESC puts first after a UNION: %s", c.said(), c.among(), strings.Join(c.first, ", "), l.text(term), way)
+		if len(k.of) == 0 || k.dates {
+			l.note("ORDER BY %s after a UNION uses SQLite order: give each output column a distinct name and sort outside the UNION", l.text(k.term))
+			continue
+		}
+		for _, c := range k.of {
+			l.note("%s, which ORDER BY %s DESC puts first after a UNION: %s%s", c.aboutText(), l.text(k.term), way, c.castHint())
+		}
 	}
 }
 
