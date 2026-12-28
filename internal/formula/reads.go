@@ -30,7 +30,7 @@ func sheetSpan(ts []token, i int) (first, last string, at int, outside bool) {
 		first, last, _ = strings.Cut(unquoteSheet(t.text), ":")
 		at = i + 1
 	} else {
-		if i > 0 && ts[i-1].text == "!" || t.word && strings.Contains(t.text, "$") {
+		if t.parameter || i > 0 && ts[i-1].text == "!" || t.word && strings.Contains(t.text, "$") {
 			return "", "", -1, false
 		}
 		j := i + 1
@@ -53,6 +53,45 @@ func sheetSpan(ts []token, i int) (first, last string, at int, outside bool) {
 	outside = strings.Contains(first, "[") || strings.Contains(last, "[") ||
 		i > 0 && strings.HasPrefix(ts[i-1].text, "[") && ts[i-1].text != "[0]" && (i == 1 || !ts[i-2].word)
 	return
+}
+
+// A spanPrefix stays literal when addresses shift. Jan in Jan:Mar!A1 is
+// not a column, and the address belongs to the span, not just to Mar.
+type spanPrefix struct {
+	start, after int // bytes, through the !
+	sheet        string
+}
+
+func maySpan(f string) bool {
+	colon := strings.IndexByte(f, ':')
+	return colon >= 0 && strings.LastIndexByte(f, '!') > colon
+}
+
+func spanPrefixes(f string) (out []spanPrefix) {
+	if !maySpan(f) {
+		return nil
+	}
+	buf := tokens.get()
+	ts := lexInto(*buf, f)
+	defer tokens.put(buf, ts)
+	pos := 0
+	for i := 0; i < len(ts); i++ {
+		a, b, at, outside := sheetSpan(ts, i)
+		if at < 0 {
+			pos += len(ts[i].text)
+			continue
+		}
+		if outside && i > 0 && strings.HasPrefix(ts[i-1].text, "[") {
+			a = ts[i-1].text + a
+		}
+		start := pos
+		for _, t := range ts[i : at+1] {
+			pos += len(t.text)
+		}
+		out = append(out, spanPrefix{start, pos, a + ":" + b})
+		i = at
+	}
+	return out
 }
 
 // Stretch is a call that reads past the end of a range it is given: SUMIF

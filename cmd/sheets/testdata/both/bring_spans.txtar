@@ -1,0 +1,14 @@
+# A rule that needs several sheets cannot travel as the value of one.
+exec sheets set src.xlsx Jan!A1 1 Feb!A1 2 Mar!A1 3 Total!A1 4
+exec sheets cond src.xlsx Total!A2 '=SUM(Jan:Mar!$A$1)>4' bold
+exec sheets validate src.xlsx Total!B2 formula '=SUM(Jan:Mar!$A$1)>4'
+exec sheets cond src.xlsx Total!A3 '=A3>Feb!$A$1' bold
+exec sheets sheet add dest.xlsx Own
+exec sheets sheet copy dest.xlsx Total --from src.xlsx
+stdout 'conditional format reads Jan:Mar, which did not come: it is left out \(A2\)'
+stdout 'validation reads Jan:Mar, which did not come: it is left out \(B2\)'
+exec sheets cond dest.xlsx Total --list
+stdout 'A3>2'
+! stdout 'SUM'
+exec sheets validate dest.xlsx Total --list
+! stdout 'SUM'

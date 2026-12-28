@@ -1,0 +1,12 @@
+# A table's calculated column follows a rename too, including in new rows.
+exec sheets set tab.xlsx Jan!A1 1 Feb!A1 2 Mar!A1 3 Total!A1 Item Total!B1 Units Total!A2 a Total!A3 b Total!B2:B3 '=SUM(Jan:Mar!$A$1)'
+exec sheets table add tab.xlsx Total!A1:B3 Sales
+exec sheets sheet rename tab.xlsx Jan 'New Year'
+stdin next.tsv
+exec sheets write tab.xlsx Total --append
+exec sheets read tab.xlsx Total!B4 --formulas
+stdout '=SUM\(''New Year:Mar''!\$A\$1\)'
+
+-- next.tsv --
+Item
+c

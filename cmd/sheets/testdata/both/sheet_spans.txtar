@@ -26,3 +26,12 @@ cmp b.xlsx before.xlsx
 exec sheets sheet move b.xlsx Feb --last
 exec sheets read b.xlsx Total!A1 --formulas
 stdout 'SUM\(First:Last!A1\)'
+
+# A column inserted here moves the formula but not what it reads elsewhere.
+# A copy or fill moves the address but not the sheets.
+exec sheets set shift.xlsx Jan!A1 1 Feb!A1 2 Mar!A1 3 Total!A1 '=SUM(Jan:Mar!A1)'
+exec sheets cols insert shift.xlsx Total!A
+exec sheets fill shift.xlsx Total!B1 --count 2 --right
+exec sheets copy shift.xlsx Total!B1 Total!D1
+exec sheets read shift.xlsx Total!B1:D1 --formulas
+stdout '^1\t=SUM\(Jan:Mar!A1\)\t=SUM\(Jan:Mar!B1\)\t=SUM\(Jan:Mar!C1\)$'

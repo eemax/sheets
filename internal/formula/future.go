@@ -63,9 +63,10 @@ const (
 )
 
 type token struct {
-	text string
-	word bool // identifier, function name, reference or number
-	call bool // word directly followed by '('
+	text      string
+	word      bool // identifier, function name, reference or number
+	call      bool // word directly followed by '('
+	parameter bool // not the first sheet of a span (see lexInto)
 }
 
 // Longest is how long a formula may be to be read at all, eight times what Excel takes. A
@@ -107,6 +108,12 @@ func lexInto(out []token, f string) []token {
 		default:
 			out = append(out, token{text: f[i : i+1]})
 			i++
+		}
+	}
+	// LET(s,D!A1,SUM(s:D!A4)) is one range on D, not sheets s through D.
+	if maySpan(f) && mayDeclare(f) {
+		for i := range boundWords(out) {
+			out[i].parameter = true
 		}
 	}
 	return out
@@ -415,8 +422,12 @@ func OwnSheet(f, sheet string) string {
 	ts := lex(f)
 	var out []token
 	for i := 0; i < len(ts); i++ {
-		// After a : the name ends a run of sheets, Jan:Mar!A1.
-		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, sheet) && (i == 0 || ts[i-1].text != ":") {
+		if _, _, at, _ := sheetSpan(ts, i); at >= 0 {
+			out = append(out, ts[i:at+1]...)
+			i = at
+			continue
+		}
+		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, sheet) {
 			i++
 			continue
 		}

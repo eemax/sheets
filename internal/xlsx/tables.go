@@ -55,7 +55,8 @@ type tableNow struct {
 // it read before, and the row under one deleted reads #REF!, while the
 // column goes on as it was, as in Excel.
 func (t tableNow) formulaNow(f string) string {
-	if len(t.rewrites) == 0 || !formula.HasRefs(f) {
+	// Even without a cell address a sheet name may change (Jan:Mar!Tax).
+	if len(t.rewrites) == 0 || !strings.Contains(f, "!") && !formula.HasRefs(f) {
 		return f
 	}
 	first, last := t.was.ref.R1+t.was.headers, t.was.ref.R2-t.was.totals

@@ -33,8 +33,8 @@ type part struct {
 	col    int
 	rowAbs bool
 	colAbs bool
-	// qualified marks a reference into another sheet (Sheet!A1); sheet
-	// names it.
+	// qualified marks a reference with a sheet prefix. sheet names the
+	// whole prefix: Sheet for Sheet!A1, Jan:Mar for Jan:Mar!A1.
 	qualified bool
 	sheet     string
 }
@@ -78,8 +78,14 @@ func tokenizeInto(parts []part, f string) []part {
 			parts = append(parts, part{text: f[lit:end]})
 		}
 	}
+	spans := spanPrefixes(f)
 	sheet := "" // the sheet named before the last '!'
 	for i := 0; i < len(f); {
+		if len(spans) > 0 && spans[0].start == i {
+			sheet, i = spans[0].sheet, spans[0].after
+			spans = spans[1:]
+			continue
+		}
 		c := f[i]
 		switch {
 		case c == '"':

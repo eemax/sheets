@@ -405,6 +405,8 @@ func (b *bringing) valued(f string) (string, bool) {
 		}
 		at := ref[strings.LastIndexByte(ref, '!')+1:]
 		row, col, cell := grid.ParseCell(strings.ReplaceAll(at, "$", ""))
+		// FixedRefs gives Jan:Mar as a whole. No single sheet (not
+		// even Mar) can supply the value of such a reference.
 		s := b.from.Sheet(home)
 		if !cell || strings.Count(at, "$") != 2 || s == nil {
 			ok = false

@@ -276,7 +276,7 @@ func nameUses(ts []token, home, name string, mine NameIn) []int {
 		if next := text(i + 1); next == "!" || strings.HasPrefix(next, "[") {
 			continue // a sheet, or a table
 		}
-		if text(i+1) == ":" && i+2 < len(ts) && (ts[i+2].word || strings.HasPrefix(ts[i+2].text, "'")) && text(i+3) == "!" && text(i-1) != "!" {
+		if _, _, at, _ := sheetSpan(ts, i); at >= 0 {
 			continue // the first sheet of Jan:Mar!A1
 		}
 		if text(i-1) == "!" {

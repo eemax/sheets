@@ -55,7 +55,7 @@ func DepsOf(f string) Deps {
 	defer tokens.put(buf, all)
 	ts := all
 	var d Deps
-	if strings.Contains(f, "!") && strings.Contains(f, ":") {
+	if maySpan(f) {
 		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {
 			ts, f = rest, join(rest)
 			d.Spans, d.External, d.Multi = spans, outside, len(spans) > 0
@@ -185,7 +185,7 @@ func ValueRefs(f string) []Ref {
 	defer tokens.put(buf, all)
 	ts := all
 	changed := false
-	if strings.Contains(f, "!") && strings.Contains(f, ":") {
+	if maySpan(f) {
 		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {
 			ts, changed = rest, true
 		}

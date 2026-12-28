@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/xuri/excelize/v2"
@@ -260,5 +261,20 @@ func addPart(t *testing.T, path, name, text string) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A span may end on the table's own sheet. Even when it reads a name
+// instead of a cell, its sheets follow the rename in the table part.
+func TestTableSpanRename(t *testing.T) {
+	src := tableSource{sheet: "Mar", tablePart: tablePart{
+		ref: grid.Range{R1: 1, C1: 1, R2: 3, C2: 1}, headers: 1,
+		xml: []byte(`<table ref="A1:A3"><tableColumns><tableColumn name="Units"><calculatedColumnFormula>SUM(Jan:Mar!Tax)</calculatedColumnFormula><totalsRowFormula>SUM(Jan:Mar!$B$1)</totalsRowFormula></tableColumn></tableColumns></table>`),
+	}}
+	out, ok := tablePartNow(src, []func(string) string{
+		func(f string) string { return formula.RenameSheet(f, "Mar", "Dec") },
+	})
+	if !ok || strings.Count(string(out), "SUM(Jan:Dec!") != 2 {
+		t.Errorf("table formulas after rename: %s", out)
 	}
 }

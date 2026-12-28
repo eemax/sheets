@@ -363,7 +363,7 @@ func OffSheet(f, sheet string) (gives string) {
 		switch {
 		case p.isRef:
 			b.WriteString(p.render())
-		case i+1 < len(ps) && ps[i+1].isRef:
+		case i+1 < len(ps) && ps[i+1].isRef && ps[i+1].sheet == sheet:
 			b.WriteString(strings.TrimSuffix(p.text, grid.QuoteSheet(sheet)+"!"))
 		default:
 			b.WriteString(p.text)
