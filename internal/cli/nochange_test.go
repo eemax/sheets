@@ -190,3 +190,16 @@ func TestRepeatedLooks(t *testing.T) {
 		})
 	}
 }
+
+func TestHeldScriptCountsOwnWrites(t *testing.T) {
+	r, err := RunHeld("book.xlsx", nil, []HeldStep{
+		{Args: []string{"set", "S!A1", "5", "S!A2", "7", "S!C1", "1"}},
+		{JSON: true, Args: []string{"script", "-e", `let s=workbook.getWorksheet("S");s.getRange("A2:A3").copyFrom(s.getRange("A1:A2"))`}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(r.Said[1], []byte(`"cells_written":2`)) {
+		t.Errorf("script: %s", r.Said[1])
+	}
+}

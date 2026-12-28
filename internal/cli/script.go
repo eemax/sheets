@@ -123,6 +123,15 @@ for at most --timeout.
 			}
 			defer b.End()
 			a.begins(file, b)
+			// The outer change may span several commands. Count each
+			// destination once within this script, even if a previous
+			// command also wrote there.
+			written := &a.session.written
+			if written.Len() != 0 {
+				written = new(xlsx.Marks)
+				a.session.perScript = written
+				defer func() { a.session.perScript = nil }()
+			}
 			s := newScriptSession(a, file)
 			defer s.close()
 			res := scriptResult{File: file, DryRun: a.dryRun}
@@ -147,8 +156,8 @@ for at most --timeout.
 			res.Formulas, res.Warnings = s.report, s.warningList()
 			res.Unknown = len(s.unknown)
 			a.ended(b)
-			if a.session != nil {
-				res.Cells = a.session.written.Len()
+			if b.Changed() {
+				res.Cells = written.Len()
 			}
 			res.Notes = a.stylingPaintedOver(b)
 			if s.dependent && !leave {

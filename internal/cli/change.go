@@ -253,6 +253,7 @@ type session struct {
 	cells      xlsx.CellSet // what it wrote of a sheet of values, by Effects.Cells
 	uncounted  bool         // an undo: nothing counted, only features and lint compared
 	written    xlsx.Marks
+	perScript  *xlsx.Marks // only when a held script follows other writes
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
 	order      []string                 // sheet names, in order, for listing
@@ -346,6 +347,19 @@ func (s *session) add(ed book.Editor) {
 	}
 }
 
+func movedWrites(marks *xlsx.Marks, op xlsx.LineOp) xlsx.Marks {
+	var written xlsx.Marks
+	for key, cells := range marks.Sheets() {
+		sheet := marks.Name(key)
+		for row, col := range cells.All() {
+			if q, name, ok := opMove(op, cellPos{key, row, col}, sheet); ok {
+				written.Add(q.sheet, name, q.row, q.col)
+			}
+		}
+	}
+	return written
+}
+
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
@@ -366,14 +380,9 @@ func (s *session) effects(ef xlsx.Effects) {
 				return q.row, q.col, ok
 			})
 		}
-		var written xlsx.Marks
-		for key, cells := range s.written.Sheets() {
-			sheet := s.written.Name(key)
-			for row, col := range cells.All() {
-				if q, name, ok := opMove(op, cellPos{key, row, col}, sheet); ok {
-					written.Add(q.sheet, name, q.row, q.col)
-				}
-			}
+		written := movedWrites(&s.written, op)
+		if s.perScript != nil {
+			*s.perScript = movedWrites(s.perScript, op)
 		}
 		results := map[cellPos]*resultTrack{}
 		for p, r := range s.results {
@@ -461,6 +470,9 @@ func (s *session) effects(ef xlsx.Effects) {
 		s.results[p] = &resultTrack{sheet: rc.Sheet, written: rc.Written, carried: rc.Carried, blank: rc.Blank, reached: rc.Reached, before: rc.Before, was: rc.Was, stale: rc.Stale, after: rc.After, now: rc.Now, why: rc.Why}
 	}
 	s.written.Join(&ef.Written)
+	if s.perScript != nil {
+		s.perScript.Join(&ef.Written)
+	}
 	// Written over with something else: what it computed before is gone with it.
 	maps.DeleteFunc(s.results, func(p cellPos, _ *resultTrack) bool {
 		return !mine[p] && ef.Written.Has(p.sheet, p.row, p.col)
