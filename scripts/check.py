@@ -25,7 +25,8 @@ TIMED = {
         TestAgainstCausesWholeGrid TestAgainstCausesWholeGridSort
         TestAgainstCausesAddedRunsFast TestAgainstCausesSortRunsFast
         TestCheckAgainstLarge TestLostFeaturesMany TestChangeLarge
-        TestGrowthOfCommands TestGrowthOfBatchLines TestGrowthOfCSVImports
+        TestGrowthOfCommands TestGrowthOfBatchLines TestGrowthOfBatchFormulas
+        TestBatchCalculationTime TestGrowthOfCSVImports
         TestGrowthOfCheckAgainstSort TestGrowthOfChartAdds TestGrowthOfBatchInserts
         TestGrowthOfRemovingDuplicates TestGrowthOfWideWrites
         TestGrowthWithNotes TestBatchCostsItsParts""",
