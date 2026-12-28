@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/testwork"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Repeat a complete operation, including its inverse if needed, so each
@@ -134,27 +135,71 @@ func TestGrowthOfBatchLines(t *testing.T) {
 			if strings.Contains(op, "@") || strings.Contains(op, " insert ") {
 				n = testwork.Size(100, 32)
 			}
-			a, small := measure(n)
-			b, large := measure(4 * n)
-			// Only repeat a noisy measurement. CPU includes collection
-			// that may have begun in another subtest.
-			if large > 6*small {
-				_, again := measure(n)
-				_, then := measure(4 * n)
-				small, large = small+again, large+then
-			}
-			t.Logf("%d to %d bytes, %s to %s CPU", a, b, small, large)
-			if large > 6*small {
-				t.Errorf("4x lines took %v instead of %v", large, small)
-			}
-			if b > 6*a {
-				t.Errorf("4x lines allocated %.2fx", float64(b)/float64(a))
-			}
+			checkBatchGrowth(t, n, measure)
 		})
 	}
 	for name := range writes {
 		if !seen[name] && notInBatch[strings.Fields(name)[0]] == "" {
 			t.Errorf("add batch growth case for %s", name)
 		}
+	}
+}
+
+// Grow the number of columns, not their height: making another pass
+// over all previous columns for every line would cost sixteen times as
+// much for four times the work. Include making and reporting the file.
+func TestGrowthOfBatchFormulas(t *testing.T) {
+	const rows = 1050
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	if out, code := runCLI(strings.Repeat("12\n", rows), "write", file, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	original := mustRead(t, file)
+	for _, f := range []string{"A1*2", "TODAY()-A1", `INDIRECT("A"&ROW())`, "OFFSET($A$1,ROW()-1,0)"} {
+		t.Run(f, func(t *testing.T) {
+			measure := func(n int) (uint64, time.Duration) {
+				if err := os.WriteFile(file, original, 0600); err != nil {
+					t.Fatal(err)
+				}
+				var b strings.Builder
+				for i := range n {
+					col := 'B' + i
+					fmt.Fprintf(&b, "set Data!%c1:%c%d '=%s+%d'\n", col, col, rows, f, i)
+				}
+				var was, now runtime.MemStats
+				runtime.ReadMemStats(&was)
+				start := used(t)
+				var out string
+				var code int
+				work.In(work.New(time.Hour), func() { out, code = runCLI(b.String(), "do", file) })
+				elapsed := used(t) - start
+				runtime.ReadMemStats(&now)
+				if code != 0 || strings.Count(out, "formulas: ") != n || strings.Contains(out, "not evaluated:") {
+					t.Fatalf("unexpected reports: %.600s", out)
+				}
+				return now.TotalAlloc - was.TotalAlloc, elapsed
+			}
+			checkBatchGrowth(t, testwork.Size(3, 2), measure)
+		})
+	}
+}
+
+func checkBatchGrowth(t *testing.T, n int, measure func(int) (uint64, time.Duration)) {
+	t.Helper()
+	a, small := measure(n)
+	b, large := measure(4 * n)
+	// Only repeat a noisy measurement. CPU includes collection
+	// that may have begun in another subtest.
+	if large > 6*small {
+		_, again := measure(n)
+		_, then := measure(4 * n)
+		small, large = small+again, large+then
+	}
+	t.Logf("%d to %d bytes, %s to %s CPU", a, b, small, large)
+	if large > 6*small {
+		t.Errorf("4x lines took %v instead of %v", large, small)
+	}
+	if b > 6*a {
+		t.Errorf("4x lines allocated %.2fx", float64(b)/float64(a))
 	}
 }

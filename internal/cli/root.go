@@ -45,6 +45,7 @@ type app struct {
 	// next-step hints, and no change report (the batch prints one).
 	batch     bool
 	runEd     *editRun
+	batchTime *xlsx.BatchTime
 	afterSave func() error // report a line’s formula results after a shared save
 	// held is set for the commands of a program on a workbook it holds.
 	held bool
@@ -106,10 +107,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 		}
 	}
 	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
-	if code, done := mainThin(args, &stdin, stdout, stderr, cs); done {
+	timing := &xlsx.BatchTime{}
+	if code, done := mainThin(args, &stdin, stdout, stderr, cs, timing); done {
 		return code
 	}
-	a := &app{claims: cs, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}
+	a := &app{claims: cs, batchTime: timing, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}
 	return a.finish(run(a, args))
 }
 

@@ -89,7 +89,7 @@ var errNeedsRows = errors.New("a command needs the rows of the file")
 
 // mainThin runs a command on a file without its rows. It is not done where that cannot
 // be: nothing was written or said then, and in has still to be read.
-func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims) (code int, done bool) {
+func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims, timing *xlsx.BatchTime) (code int, done bool) {
 	if xlsx.StreamFrom() < 0 || Whole {
 		return 0, false
 	}
@@ -135,7 +135,7 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 		if b, by, err = xlsx.OnDisk(file, batch, by); err != nil {
 			return 0, false // the command says it
 		}
-		if code, done, again := runThin(b, by, args, *in, stdout, stderr, cs); !again {
+		if code, done, again := runThin(b, by, args, *in, stdout, stderr, cs, timing); !again {
 			return code, done
 		}
 		if input != nil {
@@ -146,10 +146,10 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 
 // runThin is a run of mainThin; again, where a line of a batch needed the rows and it is
 // to be run once more with them for that command alone.
-func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, stderr io.Writer, cs *claims) (code int, done, again bool) {
+func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, stderr io.Writer, cs *claims, timing *xlsx.BatchTime) (code int, done, again bool) {
 	defer b.End()
 	var out, errs bytes.Buffer
-	a := &app{claims: cs, stdin: in, stdout: &out, stderr: &errs, tty: isTerminal(stdout), thin: true}
+	a := &app{claims: cs, batchTime: timing, stdin: in, stdout: &out, stderr: &errs, tty: isTerminal(stdout), thin: true}
 	err := run(a, args)
 	if why := by.Why(); why != "" {
 		if WentWhole != nil {

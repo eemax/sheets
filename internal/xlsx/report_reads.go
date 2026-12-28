@@ -3,8 +3,10 @@ package xlsx
 import (
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // ReportReads tracks the cells a batch has promised to report as they were
@@ -36,39 +38,71 @@ func (r *ReportReads) Reaches(sheet string, area grid.Range) bool {
 
 // Watch records a formula that will be reported after saving. Follow
 // names and existing formulas with the recalculation resolver. If the
-// references are dynamic or too large, finish before the next value edit.
-func (r *ReportReads) Watch(wb *grid.Workbook, sheet string, at grid.Range, f string) {
+// references are uncertain or too large, return false: don't follow an
+// earlier formula with this one (it may spill onto an input), or this one
+// with another value edit.
+func (r *ReportReads) Watch(wb *grid.Workbook, sheet string, at grid.Range, f string) bool {
 	if r.rs == nil {
 		r.rs = wbResolver(wb)
 		// Even a short formula may refer to the last row of a sheet.
 		r.cells = make(map[cellKey]bool)
 	}
-	if r.any || at.Rows()*at.Cols() > 1024 {
-		r.any = true
-		return
+	if r.any {
+		return false
 	}
-	left := 1024
+	// Bound the work per formula, not the height of the column.
+	// A short formula can still read a whole sheet, or a long chain.
+	placeholder := formula.HasRowPlaceholder(f)
 	for row := at.R1; row <= at.R2; row++ {
 		for col := at.C1; col <= at.C2; col++ {
+			if (row+col)%256 == 0 {
+				work.Poll()
+			}
+			left := 1024
 			text := f
-			if formula.HasRowPlaceholder(f) {
+			if placeholder {
 				text = formula.FillRow(f, row)
 			} else if row != at.R1 || col != at.C1 {
 				text = formula.Shift(f, row-at.R1, col-at.C1)
 			}
+			if row == at.R1 && col == at.C1 {
+				// A name may stand for an array even where the text
+				// alone suggests a scalar. INDIRECT and OFFSET get a
+				// single-cell proof at every position below.
+				dynamic, known := engine.StoredDynamic(formula.TableShapes(formula.ToFile(text)), wb.Defined(sheet))
+				if !known || dynamic && volatileFollowed(text) {
+					r.any = true
+					return false
+				}
+			}
 			r.cells[keyOf(sheet, row, col)] = true
 			if !r.inputs(wb, sheet, row, col, text, &left) {
 				r.any = true
-				return
+				return false
 			}
 		}
 	}
+	return true
 }
 
 func (r *ReportReads) inputs(wb *grid.Workbook, sheet string, row, col int, f string, left *int) bool {
 	d := formula.DepsOf(f)
 	if d.External || d.Multi || d.Between || r.rs.readsSpill(f) {
 		return false
+	}
+	if d.Volatile {
+		// A volatile value is not necessarily a moving reference. Ask
+		// only for proof that a later edit cannot change its inputs.
+		if !volatileFollowed(f) {
+			targets, ok := engine.FixedTargets(f, row, col)
+			if !ok {
+				return false
+			}
+			for _, t := range targets {
+				d.Refs = append(d.Refs, formula.Ref{Sheet: t.Sheet, Range: grid.Range(t.Area)})
+			}
+		}
+		d.Volatile = false
 	}
 	refs, ok := r.rs.ranges(sheet, row, col, d, 0)
 	if !ok {

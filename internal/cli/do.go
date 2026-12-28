@@ -13,7 +13,6 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/words"
-	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -124,7 +123,7 @@ far. --dry-run runs everything and saves nothing.`,
 					return err
 				}
 			}
-			b, err := xlsx.StartBatch(file)
+			b, err := a.batchTime.Start(file)
 			if err != nil {
 				return err
 			}
@@ -181,9 +180,10 @@ far. --dry-run runs everything and saves nothing.`,
 				// The first save settles the incoming file's cached results.
 				// Later edits can use those results (e.g. to fit a column).
 				// A run of names already requires a formula-free workbook.
-				ready := b.Changed() || st.edit.names && b.State() != nil
+				// Bounded sets need no displayed values (see startRun).
+				ready := b.Changed() || (st.edit.names || len(st.edit.sets) > 0) && b.State() != nil
 				if ready && i >= next && i+1 < len(steps) && strings.EqualFold(filepath.Ext(file), ".xlsx") {
-					next = i + a.startRun(file, steps, i)
+					next = i + a.startRun(file, steps, i, b.Changed())
 					if a.runEd != nil {
 						lines, err := a.tryRun(b, file, steps[i:next])
 						if err != nil {

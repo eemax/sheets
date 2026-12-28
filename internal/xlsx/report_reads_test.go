@@ -41,3 +41,26 @@ func TestReportReads(t *testing.T) {
 		}
 	}
 }
+
+func TestReportReadsFilledColumns(t *testing.T) {
+	s := grid.NewSheet("Data")
+	s.Set(2049, 2, grid.Cell{Formula: "Rates!A2*2"})
+	wb := &grid.Workbook{Sheets: []*grid.Sheet{s, grid.NewSheet("Rates")}}
+	area := grid.Range{R1: 2, R2: 2049, C1: 3, C2: 3}
+	for _, f := range []string{"B2*2", "TODAY()-B{r}", `INDIRECT("B"&ROW())`, "OFFSET($A$1,ROW()-1,1)", "INDIRECT(ADDRESS(ROW(),2))"} {
+		var reads ReportReads
+		reads.Watch(wb, "Data", area, f)
+		if reads.Reaches("Data", grid.Range{R1: 2, R2: 2049, C1: 4, C2: 4}) ||
+			!reads.Reaches("Data", grid.Range{R1: 2049, R2: 2049, C1: 2, C2: 2}) ||
+			!reads.Reaches("Rates", grid.Range{R1: 2, R2: 2, C1: 1, C2: 1}) {
+			t.Errorf("%s: expected only the filled column and its transitive inputs", f)
+		}
+	}
+	for _, f := range []string{`INDIRECT("B2:B3")`, `INDIRECT("A"&B2)`, `INDIRECT("A"&RANDBETWEEN(1,3))`, "OFFSET(A2,B2,1)", "SUM(A2:OFFSET(A2,0,4))", "SUMIF(A2:A4,1,OFFSET(B2,0,1))"} {
+		var reads ReportReads
+		reads.Watch(wb, "Data", area, f)
+		if !reads.Reaches("Data", grid.Range{R1: 2, R2: 2, C1: 9, C2: 9}) {
+			t.Errorf("%s: do not share a save for an uncertain reference or spill", f)
+		}
+	}
+}

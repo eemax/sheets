@@ -128,3 +128,118 @@ func refArg(n *node) (RefArg, bool) {
 	}
 	return RefArg{}, false
 }
+
+// FixedTargets gives the cells INDIRECT and OFFSET can read when their
+// addresses depend on the formula's position alone. It is for deciding
+// whether a later write can change an answer, not for recalculation: these
+// functions are still volatile. Reject any use that could extend a reference
+// (a colon, SUMIF, ...), or whose address would need workbook data.
+func FixedTargets(text string, row, col int) ([]RefArg, bool) {
+	root, err := parseOwn(text)
+	if err != nil {
+		return nil, false
+	}
+	var refs []RefArg
+	var walk func(*node) bool
+	walk = func(n *node) bool {
+		switch n.kind {
+		case nNum, nStr, nBool, nMissing, nErr, nUnary, nPercent:
+		case nRef:
+			return n.area.Rows() == 1 && n.area.Cols() == 1
+		case nBinary:
+			if n.str == ":" {
+				return false
+			}
+		case nCall:
+			if n.param {
+				return false
+			}
+			switch n.str {
+			case "INDIRECT", "OFFSET":
+				r, ok := fixedTarget(n, row, col)
+				if !ok || r.Area.Rows() != 1 || r.Area.Cols() != 1 {
+					return false
+				}
+				refs = append(refs, r)
+				return true
+			case "ROW", "COLUMN", "SUM", "AVERAGE", "MIN", "MAX", "IF", "IFERROR", "ROUND", "NOW", "TODAY":
+			default:
+				return false
+			}
+		default:
+			return false
+		}
+		for _, a := range n.args {
+			if !walk(a) {
+				return false
+			}
+		}
+		return true
+	}
+	if !walk(root) || len(refs) == 0 {
+		return nil, false
+	}
+	return refs, true
+}
+
+// positionOnly lets the ordinary evaluator do the arithmetic, including
+// forming text like "D"&ROW(), without a book to read.
+func positionOnly(n *node) bool {
+	switch n.kind {
+	case nNum, nStr, nBool, nUnary, nPercent:
+	case nBinary:
+		switch n.str {
+		case "+", "-", "*", "/", "&":
+		default:
+			return false
+		}
+	case nCall:
+		if !n.excels("ADDRESS") {
+			return !n.param && isRow(n) && len(n.args) == 0
+		}
+	default:
+		return false
+	}
+	for _, a := range n.args {
+		if !positionOnly(a) {
+			return false
+		}
+	}
+	return true
+}
+
+func fixedTarget(n *node, row, col int) (RefArg, bool) {
+	e := Engine{Plain: true}
+	arg := func(a *node) Value {
+		if !positionOnly(a) {
+			return errv(ErrRef)
+		}
+		v, _ := e.evalOnce("", row, col, a, false, Area{})
+		return v
+	}
+	if n.str == "INDIRECT" && len(n.args) == 1 {
+		if v := arg(n.args[0]); v.Kind == Text {
+			// One A1 reference, not a name, a spill or a computed range.
+			if ts, err := lex(closeUp(v.Str)); err == nil && len(ts) == 2 && ts[0].kind == tRef && !ts[0].spill && !isExternal(ts[0].sheet) {
+				return RefArg{Sheet: ts[0].sheet, Area: ts[0].area}, true
+			}
+		}
+	}
+	if n.str == "OFFSET" && len(n.args) >= 3 && len(n.args) <= 5 && n.args[0].kind == nRef {
+		base := n.args[0]
+		args := []Value{{Kind: Ref, Ref: &RefV{Sheet: base.sheet, Areas: []Area{base.area}}}}
+		for _, a := range n.args[1:] {
+			if a.kind == nMissing {
+				args = append(args, Value{Kind: Empty, Str: missing})
+			} else if v := arg(a); v.Kind == Number {
+				args = append(args, v)
+			} else {
+				return RefArg{}, false
+			}
+		}
+		if v := offset(args); v.Kind == Ref {
+			return RefArg{Sheet: v.Ref.Sheet, Area: v.Ref.Areas[0]}, true
+		}
+	}
+	return RefArg{}, false
+}

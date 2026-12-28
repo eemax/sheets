@@ -54,6 +54,7 @@ func (s *StreamEditor) sheetOrder(name string) int {
 
 func (s *StreamEditor) calcState() calcState {
 	st := s.calcStateNow()
+	st.timing = batchTime(s.path)
 	if s.besideSpills() {
 		st.spills = func(f *formulaAt) bool { return s.spillsAt(f, st.rs) }
 	}

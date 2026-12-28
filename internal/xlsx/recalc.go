@@ -29,6 +29,18 @@ import (
 // (see Editor.budget): two workbooks are saved at once, each in its own time.
 var recalcBudget = 15 * time.Second
 
+// BatchTime counts the same interval as the ordinary save deadline.
+// Editors run one at a time within a batch. Discarding a speculative
+// save or changing editors does not put its time back.
+type BatchTime struct{ Spent time.Duration }
+
+func batchTime(path string) *BatchTime {
+	if b := held(path); b != nil {
+		return b.timing
+	}
+	return nil
+}
+
 // cellKey is a cell; sheet is lower-cased, as Excel compares sheet names.
 type cellKey struct {
 	sheet    string
@@ -561,6 +573,7 @@ func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bo
 
 // calcState is what working out results needs from an editing session.
 type calcState struct {
+	timing    *BatchTime
 	formulas  *formulas      // the workbook's formulas as they stand
 	known     *knownFormulas // what is known of them already, in place of formulas
 	rs        *resolver
@@ -734,6 +747,7 @@ func (e *Editor) results() (calcResult, error) {
 	st.arrayless = e.arrayless
 	st.ahead = func() { _, _ = e.stateNow() }
 	st.late = lateAt(e.path)
+	st.timing = batchTime(e.path)
 	res, err := computeResults(st)
 	e.clocked = e.clocked || res.clocked
 	if err != nil {
@@ -1127,7 +1141,12 @@ func computeResults(st calcState) (calcResult, error) {
 		}
 		eng = engine.New(book)
 		eng.Date1904 = st.date1904
-		deadline := time.Now().Add(budget)
+		start := time.Now()
+		deadline := start.Add(budget)
+		if t := st.timing; t != nil {
+			deadline = deadline.Add(-t.Spent)
+			defer func() { t.Spent += time.Since(start) }()
+		}
 		arrays := book.(arraysBook).arraysIn
 		j = newJudge(eng, newCycleGraph(list, values, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
 			return f.stored, f.stored.Kind != grid.Empty && !f.pending

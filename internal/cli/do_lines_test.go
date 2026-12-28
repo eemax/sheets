@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/testwork"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
@@ -145,6 +147,31 @@ func TestSharedEditorAsSeparate(t *testing.T) {
 			"style Data!A1 bold\nnote Data!A2 keep\n" + strings.Repeat("rows insert Data!2\n", 4) + "note --list",
 			"note Data!B2 keep\n" + strings.Repeat("cols insert Data!B\n", 4) + "note --list",
 			"set Data!C2 =B2*2\nset Data!B2 5\nset Data!B3 9\nread Data",
+			`set Data!C2:C3 '=INDIRECT("B"&ROW())+1'
+set Data!D2:D3 '=INDIRECT("B"&ROW())+2'
+set Data!B3 8
+read Data`,
+			`set Data!C2:C3 '=OFFSET($B$1,ROW()-1,0)+1'
+set Data!D2:D3 '=TODAY()-B2'
+set Data!B2 8
+read Data`,
+			`set Data!E2 B3
+set Data!C2 =INDIRECT(E2)
+set Data!B3 8
+read Data`,
+			`set Data!C2 '=INDIRECT("B2:B3")'
+set Data!C3 8
+read Data`,
+			`set Data!D2 =C3+1
+set Data!C2 '=INDIRECT("B2:B3")'
+read Data`,
+			`name Data!B2:B3 Items
+set Data!D2 =C3+1
+set Data!C2 =Items
+read Data`,
+			`set Data!C2:C3 =B2+3
+set Data!D2:D3 '=INDIRECT("B"&ROW())+2'
+read Data`,
 		} {
 			var separate []string
 			for _, line := range strings.Split(script, "\n") {
@@ -224,6 +251,49 @@ func TestBatchSaveWarnings(t *testing.T) {
 		out, code := runCLI(lines, "do", file)
 		if code != 0 || strings.Count(out, "warning: 2 formulas") != 2 || !strings.Contains(out, "Data!B8 ← 7\nwarning:") || !strings.Contains(out, "Data!C9 ← 4\nwarning:") {
 			t.Errorf("%s: warning left the line that caused it: %s", mode, out)
+		}
+	}
+}
+
+// One clock even when a line reads a previous result, forcing separate
+// saves. Give an attempt exactly the allowance already spent: no sleeps
+// or assumptions about how far a particular machine gets in a given time.
+func TestBatchCalculationTime(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	if out, code := runCLI("", "set", file, "Data!A1", "5", "Data!B1", "=A1*3", "Data!C1", "=42"); code != 0 {
+		t.Fatal(out)
+	}
+	const script = "set Data!A1 9\nread Data!B1\nset Data!D1 =B1+1"
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		timing := make([]xlsx.BatchTime, 1)
+		run := func(limit time.Duration) *HeldRun {
+			st := xlsx.NewState(mustRead(t, file))
+			var got *HeldRun
+			var err error
+			work.In(work.New(limit), func() {
+				got, _, err = runOn("book.xlsx", st, []HeldStep{{Args: []string{"do"}, Input: []byte(script)}}, nil, runKind{timing: timing})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		first := run(time.Hour)
+		if timing[0].Spent <= 0 || !bytes.Contains(first.Said[0], []byte("Data!D1 = 28")) {
+			t.Fatalf("%s: clock %v, first run: %s", mode, timing, first.Said)
+		}
+		second := run(timing[0].Spent)
+		if !bytes.Contains(second.Said[0], []byte("not computed in the time allowed")) {
+			t.Fatalf("%s: expected no time left: %s", mode, second.Said)
+		}
+		wb, err := second.After.Grid()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh := wb.Sheet("Data")
+		if !wb.Late || !sh.Get(1, 2).Pending || !sh.Get(1, 4).Pending || sh.Get(1, 3).Num != 42 {
+			t.Fatalf("%s: late=%v, affected, independent and new: %+v %+v %+v", mode, wb.Late, sh.Get(1, 2), sh.Get(1, 3), sh.Get(1, 4))
 		}
 	}
 }

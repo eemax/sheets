@@ -161,7 +161,7 @@ func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 	return edit
 }
 
-func (a *app) startRun(file string, all []step, first int) int {
+func (a *app) startRun(file string, all []step, first int, settled bool) int {
 	steps := all[first:]
 	plan := steps[0].edit
 	if plan.target == "" {
@@ -172,7 +172,12 @@ func (a *app) startRun(file string, all []step, first int) int {
 	if plan.insert != "" && (first == 0 || !plan.compatible(all[first-1].edit)) {
 		return 1
 	}
-	if !plan.compatible(steps[1].edit) {
+	compatible := func(next batchEdit) bool {
+		// Before the first save, share bounded sets only with
+		// one another: no fit, style, etc. may need a result yet.
+		return plan.compatible(next) && (settled || len(plan.sets) == 0 || len(next.sets) != 0)
+	}
+	if !compatible(steps[1].edit) {
 		return 1
 	}
 	ed, err := book.Edit(file, false)
@@ -201,7 +206,7 @@ func (a *app) startRun(file string, all []step, first int) int {
 	var cells runCells
 	for _, st := range steps {
 		next := st.edit
-		if !plan.compatible(next) {
+		if !compatible(next) {
 			break
 		}
 		if !plan.chart && !next.accepts(wb, &cells, n > 0 && plan.values) {
@@ -340,7 +345,11 @@ func (edit batchEdit) acceptsTarget(wb *grid.Workbook, cells *runCells, changed 
 			return false
 		}
 	}
-	if at.Rows()*at.Cols() > 65536 || cells.Reaches(sh.Name, at) {
+	limit := 65536
+	if pair.formula != "" {
+		limit = grid.MaxRows // a filled column, even on the tallest sheet
+	}
+	if at.Rows()*at.Cols() > limit || cells.Reaches(sh.Name, at) {
 		return false
 	}
 	if edit.rows > 0 || len(edit.sets) > 0 {
@@ -357,7 +366,10 @@ func (edit batchEdit) acceptsTarget(wb *grid.Workbook, cells *runCells, changed 
 		}
 	}
 	if pair.formula != "" {
-		cells.Watch(wb, sh.Name, at, pair.formula)
+		earlier := cells.Pending()
+		if !cells.Watch(wb, sh.Name, at, pair.formula) && earlier {
+			return false
+		}
 	}
 	return true
 }

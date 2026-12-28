@@ -24,6 +24,7 @@ type Batch struct {
 	state   *State // nil while the file does not exist
 	start   *State // the file as the batch began
 	changed bool
+	timing  *BatchTime
 	// outer is the batch this one runs in: a script run on a held workbook.
 	outer *Batch
 	held  bool // by a program: no file stands behind it
@@ -64,11 +65,24 @@ var (
 // StartBatch loads path (if it exists) and routes every read and write of
 // it to memory until End.
 func StartBatch(path string) (*Batch, error) {
+	return startBatch(path, nil)
+}
+
+// Start runs a batch of commands with one allowance for computing results,
+// even when a line, or the batch itself, has to be tried again.
+func (t *BatchTime) Start(path string) (*Batch, error) {
+	if t == nil {
+		t = &BatchTime{}
+	}
+	return startBatch(path, t)
+}
+
+func startBatch(path string, timing *BatchTime) (*Batch, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	b := &Batch{path: abs}
+	b := &Batch{path: abs, timing: timing}
 	if outer := held(path); outer != nil {
 		if !outer.held && !outer.many {
 			return nil, errors.New("a batch is already running")

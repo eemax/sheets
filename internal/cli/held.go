@@ -105,8 +105,16 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 // commands on the file of the version before. Once one of them needed the file, they are
 // all run again on it, whatever they said and did.
 func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*HeldRun, error) {
+	// Each do command has its own clock, shared by all attempts at it.
+	var timing []xlsx.BatchTime
+	for _, step := range steps {
+		if slices.Contains(step.Args, "do") {
+			timing = make([]xlsx.BatchTime, len(steps))
+			break
+		}
+	}
 	if st.Rowless() && !Whole && !addsSheet(st, steps) {
-		r, by, err := runOn(name, st, steps, led, runKind{thin: true})
+		r, by, err := runOn(name, st, steps, led, runKind{thin: true, timing: timing})
 		why := by.Why()
 		if why == "" {
 			if err == nil {
@@ -120,20 +128,20 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 	}
 	if st != nil && !Whole && len(steps) > 0 && spliced(steps) {
 		// On the command line only the lines that need the rows have them.
-		if r, err := runSpliced(name, st, steps, led, false); r != nil || err != nil {
+		if r, err := runSpliced(name, st, steps, led, false, timing); r != nil || err != nil {
 			if err == nil {
 				r.tell()
 			}
 			return r, err
 		}
 	}
-	r, _, err := runOn(name, st, steps, led, runKind{})
+	r, _, err := runOn(name, st, steps, led, runKind{timing: timing})
 	return r, err
 }
 
 // runSpliced has the file made as the command line makes it that goes without the rows;
 // nil where it needs them all the way.
-func runSpliced(name string, before *xlsx.State, steps []HeldStep, led ledSteps, again bool) (*HeldRun, error) {
+func runSpliced(name string, before *xlsx.State, steps []HeldStep, led ledSteps, again bool, timing []xlsx.BatchTime) (*HeldRun, error) {
 	on := before
 	if !before.FromFile() { // the package it has in memory is spelled otherwise
 		data, err := before.Data()
@@ -142,7 +150,7 @@ func runSpliced(name string, before *xlsx.State, steps []HeldStep, led ledSteps,
 		}
 		on = xlsx.NewState(data).LateAs(before)
 	}
-	kind := runKind{thin: true, files: true, again: again}
+	kind := runKind{thin: true, files: true, again: again, timing: timing}
 	for {
 		r, by, err := runOn(name, on, steps, led, kind)
 		if by.Why() == "" {
@@ -214,7 +222,7 @@ func (r *HeldRun) tell() {
 			var again *HeldRun
 			var err error
 			if file && thin {
-				again, err = runSpliced(name, before, steps, nil, true)
+				again, err = runSpliced(name, before, steps, nil, true, nil)
 			} else {
 				var by *xlsx.Thin
 				if again, by, err = runOn(name, before, steps, nil, runKind{thin: thin, again: true}); by.Why() != "" {
@@ -309,6 +317,7 @@ func (s HeldStep) script(name string) ([]byte, error) {
 // that is for its file (see xlsx.Batch.WithFiles). by is what the run before this one gave,
 // where a line of it needed the rows (see xlsx.Thin.Again).
 type runKind struct {
+	timing             []xlsx.BatchTime
 	thin, again, files bool
 	by                 *xlsx.Thin
 }
@@ -366,7 +375,11 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			if files.ways == nil {
 				files.ways = map[string]any{}
 			}
-			out, offers, filled, err := runHeldSafely(r, step, files)
+			var timing *xlsx.BatchTime
+			if kind.timing != nil {
+				timing = &kind.timing[i]
+			}
+			out, offers, filled, err := runHeldSafely(r, step, files, timing)
 			r.filled = append(r.filled, filled...)
 			if by.Why() != "" {
 				return nil, by, errNeedsRows // it is run again
@@ -429,7 +442,7 @@ func (r *HeldRun) guard() error {
 
 // runHeldSafely is runHeldStep, whose panic is the command's error: the workbook stays
 // as it was before the run, as it does after any other.
-func runHeldSafely(r *HeldRun, step HeldStep, files *folder) (out []byte, offers []toFinish, filled []string, err error) {
+func runHeldSafely(r *HeldRun, step HeldStep, files *folder, timing *xlsx.BatchTime) (out []byte, offers []toFinish, filled []string, err error) {
 	defer func() {
 		if fault.Is(err) && len(step.Args) > 0 {
 			err = fmt.Errorf("%s: %w", step.Args[0], err)
@@ -437,13 +450,13 @@ func runHeldSafely(r *HeldRun, step HeldStep, files *folder) (out []byte, offers
 	}()
 	defer fault.Caught(&err)
 	fault.At("a command")
-	return runHeldStep(r, step, files)
+	return runHeldStep(r, step, files, timing)
 }
 
-func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, []string, error) {
+func runHeldStep(r *HeldRun, step HeldStep, files *folder, timing *xlsx.BatchTime) ([]byte, []toFinish, []string, error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(step.Input)}
-	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session, files: files}
+	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, batchTime: timing, session: r.session, files: files}
 	root := a.root()
 	a.json = step.JSON // root() bound the flag, at its default
 	if len(step.Args) == 0 {
