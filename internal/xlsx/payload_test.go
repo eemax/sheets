@@ -344,3 +344,71 @@ func TestCellPayloads(t *testing.T) {
 		})
 	}
 }
+
+// phoneticPr says how guides would look. Only rPh actually ties one
+// to a span of the text. Both can occur without any rich text runs.
+func TestPhoneticSettings(t *testing.T) {
+	data := made(t, false, func(f *excelize.File) {
+		must(t, f.SetCellStr("Src", "A1", "紙 1"))
+	})
+	const settings = `<phoneticPr fontId="0" type="noConversion"/>`
+	data = patchZip(t, data, "xl/sharedStrings.xml", func(s string) string {
+		return strings.Replace(s, "</si>", settings+"</si>", 1)
+	})
+	data = patchZip(t, data, "xl/worksheets/sheet1.xml", func(s string) string {
+		return strings.Replace(s, "</row>", `<c r="B1" t="inlineStr" ph="1"><is><t>本 1</t>`+settings+`</is></c></row>`, 1)
+	})
+	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
+		for _, op := range []string{"replace", "fill", "copy", "shared guide", "inline guide"} {
+			t.Run(op, func(t *testing.T) {
+				file := filepath.Join(t.TempDir(), "book.xlsx")
+				must(t, os.WriteFile(file, data, 0600))
+				if strings.HasSuffix(op, "guide") {
+					part := "xl/sharedStrings.xml"
+					if op == "inline guide" {
+						part = "xl/worksheets/sheet1.xml"
+					}
+					rewritePart(t, file, part, func(s string) string {
+						return strings.Replace(s, settings, `<rPh sb="0" eb="1"><t>guide</t></rPh>`+settings, 1)
+					})
+				}
+				e := open(file).(payloadEditor)
+				defer e.Close()
+				r := rng("A1:B1")
+				want := map[string]string{"A1": "紙 1", "B1": "本 1"}
+				var err error
+				switch op {
+				case "replace":
+					_, _, err = e.Replace("Src", &r, func(s string) (string, bool) { return s + "a", true }, false)
+					want["A1"], want["B1"] = "紙 1a", "本 1a"
+				case "copy":
+					_, err = e.CopyRange("Src", r, "Src", rng("A2"), CopyOptions{})
+					want["A2"], want["B2"] = want["A1"], want["B1"]
+				default:
+					_, err = e.Fill("Src", r, FillOptions{Count: 2})
+					want["A2"], want["B2"] = "紙 2", "本 2"
+				}
+				if strings.HasSuffix(op, "guide") {
+					if err == nil || !strings.Contains(err.Error(), "phonetic guides") {
+						t.Fatalf("wanted refusal for guide, got %v", err)
+					}
+					return
+				}
+				must(t, err)
+				must(t, e.Save(false))
+				got, err := os.ReadFile(file)
+				must(t, err)
+				wb, err := ReadBytes(got)
+				must(t, err)
+				expect(t, wb, "Src", want)
+				if op == "copy" {
+					b, err := readPart(got, "Src")
+					must(t, err)
+					if strings.Count(string(b), "<phoneticPr") != 2 || !strings.Contains(string(b), `<c r="A2" t="s"><v>0</v>`) {
+						t.Errorf("lost phonetic settings on copy: %s", b)
+					}
+				}
+			})
+		}
+	})
+}

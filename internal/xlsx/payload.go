@@ -19,12 +19,13 @@ type cellPayload struct {
 	shared      string
 	storedError string // e.g. #VALUE! as a stand-in for a picture
 	inline      reflect.Value
+	runs        bool // r or rPh: tied to the text, unlike the phonetic display settings
 	ph          *bool
 	cm, vm      *uint
 	ca, aca, bx bool // flags of the formula, not its result
 }
 
-func (p *cellPayload) rich() bool { return p.shared != "" || p.inline.IsValid() }
+func (p *cellPayload) hasText() bool { return p.shared != "" || p.inline.IsValid() }
 
 func (e *Editor) payloadAt(sheet string, row, col int) (*cellPayload, error) {
 	lay := e.layouts[sheet]
@@ -79,14 +80,16 @@ func (e *Editor) payloadAt(sheet string, row, col int) (*cellPayload, error) {
 				return nil, fmt.Errorf("cannot keep the shared text in %s!%s; enter it again in Excel", grid.QuoteSheet(sheet), grid.CellName(row, col))
 			}
 			si := &f.SharedStrings.SI[i]
-			if len(si.R) > 0 || len(si.RPh) > 0 || si.PhoneticPr != nil {
+			p.runs = len(si.R) > 0 || len(si.RPh) > 0
+			if p.runs || si.PhoneticPr != nil {
 				p.shared = ref
 			}
 		case "inlineStr":
 			is := c.FieldByName("IS")
 			if !is.IsNil() {
 				si := is.Elem()
-				if si.FieldByName("R").Len() > 0 || si.FieldByName("RPh").Len() > 0 || !si.FieldByName("PhoneticPr").IsNil() {
+				p.runs = si.FieldByName("R").Len() > 0 || si.FieldByName("RPh").Len() > 0
+				if p.runs || !si.FieldByName("PhoneticPr").IsNil() {
 					p.inline = reflect.ValueOf(is.Interface())
 				}
 			}
@@ -133,11 +136,11 @@ func (p *cellPayload) place(e *Editor, sheet string, row, col int) error {
 // attached to different text. Don't silently replace them by plain text.
 func (e *Editor) checkRewrite(sheet string, row, col int, verb string) error {
 	p, err := e.payloadAt(sheet, row, col)
-	if err != nil || p == nil || !p.rich() && p.cm == nil && p.vm == nil && (p.ph == nil || !*p.ph) {
+	if err != nil || p == nil || !p.runs && p.cm == nil && p.vm == nil {
 		return err
 	}
 	what := "cell metadata"
-	if p.rich() {
+	if p.runs {
 		what = "rich text or phonetic guides"
 	}
 	return fmt.Errorf("cannot %s %s!%s without losing %s; edit it in Excel, or use set to give the cell a plain value first", verb, grid.QuoteSheet(sheet), grid.CellName(row, col), what)

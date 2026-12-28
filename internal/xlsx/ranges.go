@@ -439,7 +439,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			// a plain one that reads a range where one value goes
 			// (=B1:B2*100) stays plain, and does not spill.
 			err = e.putBack(sheet, cell, text, h.dynamic)
-		case h.payload != nil && (h.payload.rich() || h.payload.storedError != ""):
+		case h.payload != nil && (h.payload.hasText() || h.payload.storedError != ""):
 			// Prepare the destination without interning the flattened text.
 			err = e.f.SetCellDefault(sheet, cell, "")
 		case h.cell.Kind == grid.Text:
