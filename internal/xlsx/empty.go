@@ -451,7 +451,9 @@ func (a *pkg) onlyFirstStamp(b *pkg) bool {
 		case "xl/workbook.xml", "_rels/.rels", "[content_types].xml", "xl/_rels/workbook.xml.rels":
 		default:
 			if f.CRC32 != g.CRC32 || f.UncompressedSize64 != g.UncompressedSize64 {
-				return false
+				if !strings.HasPrefix(name, "xl/worksheets/") || !strings.HasSuffix(name, ".xml") || g.UncompressedSize64 >= f.UncompressedSize64 {
+					return false
+				}
 			}
 		}
 	}
@@ -478,6 +480,9 @@ func (a *pkg) onlyFirstStamp(b *pkg) bool {
 		}
 		switch name {
 		case "xl/workbook.xml":
+			if bytes.Equal(u, v) {
+				continue
+			}
 			if bytes.Contains(u, []byte("fullCalcOnLoad")) {
 				return false
 			}
@@ -505,7 +510,10 @@ func (a *pkg) onlyFirstStamp(b *pkg) bool {
 				return false
 			}
 		default:
-			if !bytes.Equal(u, v) || strings.HasPrefix(name, "xl/worksheets/") && formulaTag.Match(u) {
+			if strings.HasPrefix(name, "xl/worksheets/") && formulaTag.Match(u) {
+				return false
+			}
+			if !bytes.Equal(u, v) && !(strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml") && sameNumericRows(u, v)) {
 				return false
 			}
 		}
@@ -517,4 +525,50 @@ var (
 	firstPropsRel   = regexp.MustCompile(`<Relationship Id="rId[0-9]+" Target="/docProps/custom\.xml" Type="http://schemas\.openxmlformats\.org/officeDocument/2006/relationships/custom-properties"></Relationship>`)
 	firstStringsRel = regexp.MustCompile(`<Relationship Id="rId[0-9]+" Target="/xl/sharedStrings\.xml" Type="http://schemas\.openxmlformats\.org/officeDocument/2006/relationships/sharedStrings"></Relationship>`)
 	formulaTag      = regexp.MustCompile(`<(?:[^<>\s:]+:)?f[\s/>]`)
+)
+
+// A streamed write can omit the optional row span (a read optimization)
+// and the default numeric type. Accept only those exact omissions on
+// ordinary row and cell tags. Everything else must match byte for byte.
+func sameNumericRows(before, after []byte) bool {
+	if bytes.Contains(before, []byte("<!")) { // comments or CDATA
+		return false
+	}
+	_, rest, found := bytes.Cut(before, []byte("<sheetData>"))
+	rows, tail, closed := bytes.Cut(rest, []byte("</sheetData>"))
+	if !found || !closed || !bytes.HasPrefix(after, before[:len(before)-len(rest)]) {
+		return false
+	}
+	other, end, ok := bytes.Cut(after[len(before)-len(rest):], []byte("</sheetData>"))
+	if !ok || !bytes.Equal(tail, end) {
+		return false
+	}
+	for len(rows) > len(other) {
+		i := 0
+		for i < len(other) && rows[i] == other[i] {
+			i++
+		}
+		if i == len(other) || other[i] != '>' || rows[i] != ' ' {
+			return false
+		}
+		j := bytes.LastIndexByte(rows[:i], '<')
+		if j < 0 {
+			return false
+		}
+		attr := optionalRowSpan
+		if rows[j+1] == 'c' {
+			attr = defaultNumericType
+		}
+		m := attr.FindSubmatchIndex(rows[j:])
+		if m == nil || j+m[2] != i {
+			return false
+		}
+		rows, other = rows[j+m[3]:], other[i:]
+	}
+	return bytes.Equal(rows, other)
+}
+
+var (
+	defaultNumericType = regexp.MustCompile(`^<c r="[A-Z]+[0-9]+"( t="n")>`)
+	optionalRowSpan    = regexp.MustCompile(`^<row r="[0-9]+"( spans="[0-9]+:[0-9]+")>`)
 )

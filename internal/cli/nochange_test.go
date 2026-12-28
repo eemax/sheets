@@ -314,3 +314,21 @@ func TestStyledEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestPutNumberBackOnFirstSave(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	t.Setenv("SHEETS_STREAM", "always")
+	for _, rows := range []string{
+		`<row r="1"><c r="A1" t="n"><v>1</v></c><c r="B1" t="n"><v>2</v></c></row>`,
+		`<row r="1" spans="1:2"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row>`,
+	} {
+		before := modeBook(t, `fullCalcOnLoad="1"`, rows, "")
+		file := filepath.Join(t.TempDir(), "fresh.xlsx")
+		writeText(t, file, string(before))
+		checkEmptySave(t, file, before, 0, "do B 'set Sheet1!A1 9' 'set Sheet1!A1 1'", false)
+		journalLine(t, file, "do B 'set Sheet1!A1 9' 'set Sheet1!B1 3' 'set Sheet1!A1 1'", "")
+		if journalEntries(t, file) != 1 || !strings.Contains(journalLine(t, file, "read B Sheet1!B1", ""), "3") {
+			t.Fatal("lost a real change in the same row")
+		}
+	}
+}
