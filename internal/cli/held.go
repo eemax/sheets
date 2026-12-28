@@ -477,11 +477,10 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 		return nil, nil, nil, fmt.Errorf("%s is the workbook held; give the other file another name", r.name)
 	}
 	defer files.hold()()
-	root.SetArgs(negatives(root, append(args, rest...)))
 	root.SetIn(data)
 	root.SetOut(&out)
 	root.SetErr(&out)
-	err = root.Execute()
+	err = execute(root, append(args, rest...))
 	if !a.json {
 		a.tell(err == nil || err == errSilent)
 	}

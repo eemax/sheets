@@ -117,11 +117,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 func run(a *app, args []string) error {
 	stdout, stderr := a.stdout, a.stderr
 	root := a.root()
-	root.SetArgs(negatives(root, args))
+	a.json = requestedJSON(args)
 	root.SetIn(a.stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	err := root.Execute()
+	err := execute(root, args)
 	a.tell(err == nil || err == errSilent)
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())

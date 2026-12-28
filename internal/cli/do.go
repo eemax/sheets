@@ -381,10 +381,9 @@ func (a *app) executeStep(file string, st step, line *lineOutput) error {
 		}
 		rest = rest[1:] // the file, written out of habit
 	}
-	root.SetArgs(negatives(root, append(args, rest...)))
 	root.SetOut(out)
 	root.SetErr(out)
-	err = root.Execute()
+	err = execute(root, append(args, rest...))
 	if !in.json {
 		in.tellLeft(err == nil || err == errSilent) // what is wrong with the file is told once, at the end
 	}

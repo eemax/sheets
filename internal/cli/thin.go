@@ -122,7 +122,7 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 	if err != nil || kind != "xlsx" {
 		return 0, false
 	}
-	first := &app{claims: cs, json: slices.Contains(args, "--json"), stderr: stderr}
+	first := &app{claims: cs, json: requestedJSON(args), stderr: stderr}
 	if !slices.Contains(args, "--dry-run") && first.saves(args, steps) {
 		if err := first.claim(file); err != nil {
 			first.printError(err)
