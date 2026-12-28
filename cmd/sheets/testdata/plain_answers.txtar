@@ -25,7 +25,7 @@ stderr 'a sheet has rows 1 to 1048576'
 
 # A sort says of the rows it does not reach.
 exec sheets sort b.xlsx S a
-stdout 'the table goes on below row 3, to row 6, and those rows are not sorted: name them \(''S!A2:B6''\) to sort all as one'
+stdout 'stops at row 3.*A5:B6.*left out.*''S!A2:B6'''
 exec sheets sort b.xlsx S!A2:B6 a
 ! stdout note
 stdin sections.tsv

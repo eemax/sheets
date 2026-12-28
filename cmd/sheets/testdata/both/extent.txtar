@@ -1,0 +1,40 @@
+# A gap may be a break or the end of the table. Name what was taken.
+stdin data.tsv
+exec sheets write b.xlsx Sales
+exec sheets query b.xlsx 'select sum(Qty) from Sales'
+stdout 'Sales reads A1:B3.*A7:B8.*left out \(2\).*--table .*data=Sales!A1:B8'
+exec sheets --json query b.xlsx 'select sum(Qty) from Sales' --into Summary
+stdout '"notes":.*A7:B8.*left out.*--table'
+exec sheets query b.xlsx 'select sum(Qty) from data' --table data=Sales!A1:B8
+stdout '^10$'
+! stdout 'left out'
+
+exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4
+stdout 'B7:B8.*left out.*Sales!B2:B8'
+exec sheets --dry-run --json cond b.xlsx 'Sales[Qty]' bars
+stdout '"left_out":.*B7:B8.*Sales!B2:B8'
+exec sheets --dry-run filter b.xlsx Sales 'Qty > 1'
+stdout 'A7:B8.*left out.*Sales!A1:B8'
+exec sheets --dry-run --json sort b.xlsx Sales Name
+stdout '"left_out":.*A7:B8.*Sales!A2:B8'
+stdin extra.tsv
+exec sheets write b.xlsx Sales --append --json --dry-run
+stdout 'A7:B8.*Sales!A9'
+
+exec sheets rows delete b.xlsx Sales!4:5
+exec sheets query b.xlsx 'select sum(Qty) from Sales'
+stdout 'Sales reads A1:B6 .*4 records across 2 blocks'
+exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4 --json
+stdout '"left_out":.*B5:B6.*Sales!B2:B6'
+
+-- data.tsv --
+Name	Qty
+b	2
+a	1
+
+
+
+c	3
+d	4
+-- extra.tsv --
+e	5

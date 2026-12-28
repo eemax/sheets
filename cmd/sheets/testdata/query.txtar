@@ -314,6 +314,7 @@ _section	SUM(Sales)
 East	70
 West	30
 note: rows 5 (West total), 10 (East total), 12 (Grand total) of Sheet1 sum up others, and are left out
+note: Sheet1 reads A1:C12 (4 records across 2 blocks)
 -- sales.tsv --
 Date	Region	Units	Price	Share	Revenue
 2026-07-01	North	120	$12.50	18%	=C{r}*D{r}

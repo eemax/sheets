@@ -18,6 +18,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/work"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -39,12 +40,13 @@ type Table struct {
 	Sections []string `json:"sections,omitempty"`
 	Columns  []Column `json:"columns"`
 
-	wb     *grid.Workbook
-	lock   sync.Locker // held while its cells are read; nil for none
-	sheet  *grid.Sheet
-	parts  []part // the blocks of data rows, the table's own first
-	header int
-	totals []int // rows left out, as totals
+	wb       *grid.Workbook
+	lock     sync.Locker // held while its cells are read; nil for none
+	sheet    *grid.Sheet
+	parts    []part // the blocks of data rows, the table's own first
+	header   int
+	totals   []int      // rows left out, as totals
+	inferred grid.Range // extent through the last section, only for a plain table
 }
 
 // part is a block of a table's data rows, under its section heading.
@@ -137,7 +139,14 @@ func Tables(wb *grid.Workbook, extras []Extra) ([]*Table, error) {
 					more = append(more, c)
 				}
 			}
-			out = append(out, build(wb, s, reg, unique(name), more...))
+			t := build(wb, s, reg, unique(name), more...)
+			if s.TableAt(reg.Range) == nil {
+				t.inferred = reg.Range
+				for _, section := range more {
+					t.inferred = t.inferred.Union(section.Range)
+				}
+			}
+			out = append(out, t)
 		}
 	}
 	return out, nil
@@ -719,7 +728,22 @@ func several(q string) bool {
 
 func (t *Table) noted() []string {
 	defer t.locked()()
-	return append(t.hidden(), t.leftOut()...)
+	notes := append(t.hidden(), t.leftOut()...)
+	r := t.inferred
+	if r.R1 == 0 {
+		return notes
+	}
+	if below, n := analyze.Below(t.sheet, r); n > 0 {
+		r.R1, r.R2 = t.header, below.R2
+		how := "--table " + words.Quote("data="+grid.FormatRef(t.Sheet, r)) + " and query data (includes blank rows)"
+		if t.Book != "" {
+			how = "query that file directly with " + how
+		}
+		notes = append(notes, fmt.Sprintf("%s reads %s (%d records). Rows with data below it in %s are left out (%d). To include them use %s", t.Said(), t.Range, t.Rows, below, n, how))
+	} else if len(t.parts) > 1 {
+		notes = append(notes, fmt.Sprintf("%s reads %s (%d records across %d blocks)", t.Said(), t.Range, t.Rows, len(t.parts)))
+	}
+	return notes
 }
 
 // countsOn tells whether a number of this format is elapsed time in the column.
@@ -921,6 +945,13 @@ func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
 			parts = append(parts, t.Said()+"("+strings.Join(cols, ", ")+")")
 		}
 		sort.Strings(parts)
+		for _, t := range read {
+			for _, other := range tables {
+				if other != t && t.sheet == other.sheet && t.inferred.R1 > 0 && other.inferred.R1 > 0 && t.header == other.header {
+					return fmt.Errorf("%s (columns: %s). A blank column can split a table: %s covers %s, %s covers %s. Use --table name=Sheet!A1:D20 across the gap", msg, strings.Join(parts, "; "), t.Said(), t.Range, other.Said(), other.Range)
+				}
+			}
+		}
 		return fmt.Errorf("%s (columns: %s)", msg, strings.Join(parts, "; "))
 	}
 	return errors.New(msg)

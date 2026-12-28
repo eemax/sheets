@@ -353,6 +353,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				}
 				if at > 0 {
 					n := len(rows)
+					below, left := analyze.Below(s, table.Range)
 					alone, err := insertTableRows(ed, wb, s, table.Range, at, n)
 					if err != nil {
 						return nil, err
@@ -361,6 +362,9 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 					res.Note = "inserted below the table, moving what follows it down"
 					if table.TotalRow > 0 {
 						res.Note = aboveTotals
+					}
+					if left > 0 {
+						res.Note += fmt.Sprintf(". The table ends at row %d. Data in %s (%d rows before insertion) was outside it. To write after that data instead, undo and use %s without --append", table.Range.R2, below, left, cliRef(sheet, grid.Range{R1: filled + 1, R2: filled + 1, C1: col0, C2: col0}))
 					}
 					if alone {
 						inserted = func(f string) string {

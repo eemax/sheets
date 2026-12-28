@@ -98,6 +98,9 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 			s := wb.Sheet(sheet)
 			o.Off, o.Reapply, o.Alone, o.All = off, reapply, alone, clear && len(given) == 0
 			if at := filterOver(wb, s, o); at.R1 > 0 {
+				if !off {
+					a.leftOut(wb, sheet, ref, &at)
+				}
 				for _, g := range given {
 					col, cond, err := filterWords(wb, s, at, g)
 					if err != nil {

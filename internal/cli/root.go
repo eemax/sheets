@@ -173,10 +173,10 @@ func (a *app) tell(done bool) {
 
 // tellLeft says which rows it left out.
 func (a *app) tellLeft(done bool) {
-	to := a.stdout
 	if a.json {
-		to = a.stderr
+		return
 	}
+	to := a.stdout
 	for _, t := range a.leaves {
 		if done {
 			fmt.Fprintf(to, "note: %s\n", t)
@@ -205,8 +205,23 @@ func (a *app) leftOut(wb *grid.Workbook, sheet, ref string, r *grid.Range) {
 	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
 		return
 	}
-	if t := analyze.LeftOut(wb, s, *r); t != "" && !slices.Contains(a.leaves, t) {
-		a.leaves = append(a.leaves, t)
+	block := *r
+	if t := analyze.LeftOut(wb, s, block); t != "" {
+		if !slices.Contains(a.leaves, t) {
+			a.leaves = append(a.leaves, t)
+		}
+		block.R2++
+	}
+	if s.TableAt(*r) != nil || strings.Contains(strings.ToLower(ref), "#headers") || strings.Contains(strings.ToLower(ref), "#totals") {
+		return
+	}
+	if below, n := analyze.Below(s, block); n > 0 {
+		all := *r
+		all.R2 = below.R2
+		t := fmt.Sprintf("%s stops at row %d. Rows with data in %s are left out (%d). To include the gap and those rows give %s", grid.FormatRef(sheet, *r), r.R2, below, n, cliRef(sheet, all))
+		if !slices.Contains(a.leaves, t) {
+			a.leaves = append(a.leaves, t)
+		}
 	}
 }
 
@@ -301,6 +316,9 @@ func fileArgument(file string) string {
 }
 
 func (a *app) writeJSON(v any) error {
+	if len(a.leaves) > 0 {
+		v = withNotice(v, "left_out", strings.Join(a.leaves, "\n"))
+	}
 	if len(a.damage) != 0 {
 		v = withNotice(v, "damage_warning", strings.Join(a.damage, "\n"))
 	}
