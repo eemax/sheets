@@ -126,6 +126,10 @@ SWEEPS = {
         "TestColourStaysOnItsBar",
         "TestExcelEdits TestLinesOfABatch",
         "TestEverySaveOpens TestStylesLeftOutOfEveryCommand TestRecordsGoWithTheirRules TestThinChains",
+        "TestFollowPlaces TestFollowPlacesRespelled TestFollowPlacesBareTags "
+        "TestFollowAsExcel TestFollowNothingMoved TestFollowRarePlaces",
+        "TestEveryEditReportsMissingUndo TestCalcChainExcelsBooks TestScriptNoArguments",
+        "TestSharedEditorAsSeparate TestBatchInsertsAsSeparate TestChartRunAsSeparate",
     ],
     ".": [
         "TestHistories",
