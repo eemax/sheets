@@ -238,7 +238,7 @@ func (a *app) printFinish(r *changeReport) bool {
 // Count adjacent columns with data in the sorted rows, stopping at a gap
 // (a separate table). The record names the range at the time of the sort.
 func partialSort(w xlsx.Went) string {
-	if !w.Sorted || len(w.Held) == 0 {
+	if !w.Sorted || w.TableSort || len(w.Held) == 0 {
 		return ""
 	}
 	r := w.Src

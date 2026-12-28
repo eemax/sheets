@@ -15,6 +15,9 @@ type Went struct {
 	// to offset Rows[i].
 	Sorted bool
 	Rows   []int
+	// TableSort: an Excel table gave these rows explicit column boundaries
+	// at the time of the sort, even if it was later made a plain range.
+	TableSort bool
 	// Put: a command brought the cells of Src, on Sheet, and chose where: rows
 	// added below a table, the rows of a query. Holds stands for what they are,
 	// where another run of the command may bring others.
@@ -52,6 +55,9 @@ func wentSorted(sh *grid.Sheet, sheet string, r grid.Range, to []int) Went {
 	w := Went{LineOp: LineOp{Sheet: sheet, Src: r}, Sorted: true, Rows: to}
 	if sh != nil {
 		w.Beside(sh)
+		if t := sh.TableAt(r); t != nil {
+			w.TableSort = t.Range.C1 == r.C1 && t.Range.C2 == r.C2 && t.Range.Intersect(r) == r
+		}
 	}
 	return w
 }
