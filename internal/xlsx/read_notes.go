@@ -16,7 +16,7 @@ import (
 
 // rawLink is a hyperlink as the sheet holds it.
 type rawLink struct {
-	ref, relID, location, tooltip string
+	ref, relID, location, tooltip, display string
 }
 
 // sheetParts are the parts attached to a worksheet that the reader uses.
@@ -185,7 +185,10 @@ func linksOf(raw []rawLink, addresses map[string]string) []grid.Link {
 		if !ok {
 			continue
 		}
-		link := grid.Link{Row: r, Col: c, Location: l.location, Tooltip: l.tooltip}
+		link := grid.Link{Row: r, Col: c, Location: l.location, Tooltip: l.tooltip, Display: l.display}
+		if span, err := grid.ParseRange(l.ref); err == nil && (span.Rows() > 1 || span.Cols() > 1) {
+			link.Span = span
+		}
 		if l.relID != "" {
 			link.URL = addresses[l.relID]
 		}
@@ -214,6 +217,8 @@ func hyperlink(attrs []scanAttr) rawLink {
 			l.relID = string(a.value)
 		case name == "location":
 			l.location = string(a.value)
+		case name == "display":
+			l.display = string(a.value)
 		case name == "tooltip":
 			l.tooltip = string(a.value)
 		}

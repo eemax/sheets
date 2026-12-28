@@ -440,6 +440,7 @@ type sightOutside struct {
 		Ref      string `xml:"ref,attr"`
 		ID       string `xml:"id,attr"`
 		Location string `xml:"location,attr"`
+		Display  string `xml:"display,attr"`
 		Tooltip  string `xml:"tooltip,attr"`
 	} `xml:"hyperlinks>hyperlink"`
 	Conds []struct {
@@ -556,7 +557,7 @@ func (s *Sight) sheet(part *sightPart) (*readSheet, error) {
 		}
 	}
 	for _, l := range x.Links {
-		out.links = append(out.links, rawLink{ref: l.Ref, relID: l.ID, location: l.Location, tooltip: l.Tooltip})
+		out.links = append(out.links, rawLink{ref: l.Ref, relID: l.ID, location: l.Location, tooltip: l.Tooltip, display: l.Display})
 	}
 	told := map[string]bool{}
 	for _, c := range x.Conds {

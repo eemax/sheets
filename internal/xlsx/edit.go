@@ -197,6 +197,9 @@ func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
 	if err := Damage(e.wb); err != nil {
 		return nil, err
 	}
+	if err := checkCellExtensions(e.wb, e.layouts); err != nil {
+		return nil, err
+	}
 	which, styled := map[string]bool{}, map[string]bool{}
 	for name, l := range e.layouts {
 		if l.styled || len(l.rows) > 0 {

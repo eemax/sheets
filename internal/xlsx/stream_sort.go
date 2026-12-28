@@ -49,6 +49,10 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return none, errUpgrade // arrays, whose results may move or be laid out anew
 	}
+	lays := s.laid()
+	if err := checkCellExtensions(s.wb, lays); err != nil {
+		return none, err
+	}
 	sheet = sh.Name
 	used := sh.Used()
 	if used.Empty() {
@@ -56,7 +60,7 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 	}
 	var lay *layout
 	if r.R2 == grid.MaxRows || r.C2 == grid.MaxCols {
-		lay = s.laid()[sheet]
+		lay = lays[sheet]
 	}
 	r = stretched(r, used, lay, sh)
 	// What a sort carries beside cells.
@@ -438,8 +442,10 @@ func movedCell(c partCell, row int, text string) (xml []byte, tag int, looks, ok
 	out = typeAttr.ReplaceAll(out, nil)
 	tag = len(out)
 	out = append(out, "<f"...)
-	if ca, _, _, has := attrIn(open, "ca"); has {
-		out = append(append(append(out, ` ca="`...), ca...), '"')
+	for _, name := range []string{"ca", "aca", "bx"} {
+		if val, _, _, has := attrIn(open, name); has {
+			out = append(append(append(out, " "+name+"=\""...), val...), '"')
+		}
 	}
 	out = append(append(append(out, '>'), xmlEscape(formula.ToFile(text))...), "</f></c>"...)
 	return out, tag, true, true

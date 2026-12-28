@@ -188,6 +188,10 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 		lays = st.layouts() // of a state typed into
 	}
 	for _, l := range lays {
+		if l != nil && (l.extra || l.extension != "") {
+			by.not("a cell holds rich text, phonetics or an extension")
+			return nil, nil, nil, nil
+		}
 		r.metas = r.metas || l != nil && l.valueMeta
 	}
 	for _, sh := range wb.Sheets {

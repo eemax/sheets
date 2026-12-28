@@ -100,6 +100,9 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 		v    series.Value
 	}
 	var values []value
+	lay := e.layouts[sheet]
+	check := lay != nil && (lay.extra || lay.valueMeta)
+	checked := map[[2]int]bool{}
 	for k, r := range runs {
 		if r.s.Copied {
 			continue
@@ -110,6 +113,13 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 				return res, err
 			}
 			if !v.Copy {
+				row, col := at(k, i%along)
+				if key := [2]int{row, col}; check && !checked[key] {
+					if err := e.checkRewrite(sheet, row, col, "continue the series from"); err != nil {
+						return res, err
+					}
+					checked[key] = true
+				}
 				values = append(values, value{k, i, v})
 			}
 		}
@@ -122,6 +132,20 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	}
 	if err := e.checkPivot(sheet, rest); err != nil {
 		return res, err
+	}
+	if err := e.checkLinkSpans(sheet, all); err != nil {
+		return res, err
+	}
+	if check && o.Right {
+		for _, t := range e.tablesOn(sheet) {
+			if t.headers > 0 && start.Contains(t.ref.R1, start.C1) && !start.Intersect(t.ref).Empty() && start.C2 <= t.ref.C2 {
+				for col := start.C1; col <= start.C2; col++ {
+					if err := e.checkRewrite(sheet, t.ref.R1, col, "fill from"); err != nil {
+						return res, err
+					}
+				}
+			}
+		}
 	}
 	over := e.heldIn(sheet, rest)
 	e.give(sheet, rest)

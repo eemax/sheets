@@ -322,6 +322,9 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		return res, err
 	}
 
+	if err := e.checkLinkSpans(sheet, r); err != nil {
+		return res, err
+	}
 	// Move the rows.
 	if err := e.unshareSheet(sheet); err != nil {
 		return res, err

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
-	"github.com/xuri/excelize/v2"
 )
 
 // The errors newer than the file format (#SPILL!, #CALC!) are stored as
@@ -434,28 +433,46 @@ func (o *opening) register(fresh []string, parts map[string][]byte) error {
 // removeFormula passes by a cell that has any), so 5 typed over Excel's
 // #SPILL! would be lost. excelize has no call for it; its sheets' fields are
 // exported, and TestValueMetadata fails should they change.
-func dropValueMeta(f *excelize.File, sheet string, row, col int) {
-	f.GetCellFormula(sheet, "A1") // which loads the sheet
-	var ws any
-	parts := reflect.ValueOf(f).Elem().FieldByName("sheetMap")
-	if !parts.IsValid() || parts.Kind() != reflect.Map {
-		return
-	}
-	for it := parts.MapRange(); it.Next(); {
-		if strings.EqualFold(it.Key().String(), sheet) {
-			ws, _ = f.Sheet.Load(it.Value().String())
+func (e *Editor) dropValueMeta(sheet string, row, col int) {
+	if c := e.excelCell(sheet, row, col); c.IsValid() {
+		for _, name := range []string{"Vm", "Ph", "Cm"} {
+			if field := c.FieldByName(name); field.IsValid() && field.CanSet() {
+				field.SetZero()
+			}
 		}
 	}
-	if ws == nil {
-		return
+}
+
+// excelCell is the cell itself, not what it displays or what stands at
+// the head of a merge. Invalid where there is no such cell.
+func (e *Editor) excelCell(sheet string, row, col int) reflect.Value {
+	f := e.f.whole("the cell's rich text or metadata")
+	ws, ok := f.Sheet.Load(e.parts[sheet])
+	if !ok || e.sheetsChanged {
+		// A new sheet, or one that changed its name.
+		f.GetCellFormula(sheet, "A1")
+		ws = nil
+		parts := reflect.ValueOf(f).Elem().FieldByName("sheetMap")
+		if !parts.IsValid() || parts.Kind() != reflect.Map {
+			return reflect.Value{}
+		}
+		for it := parts.MapRange(); it.Next(); {
+			if strings.EqualFold(it.Key().String(), sheet) {
+				ws, _ = f.Sheet.Load(it.Value().String())
+				break
+			}
+		}
+		if ws == nil {
+			return reflect.Value{}
+		}
 	}
 	v := reflect.Indirect(reflect.ValueOf(ws)).FieldByName("SheetData")
 	if !v.IsValid() {
-		return
+		return reflect.Value{}
 	}
 	rows := v.FieldByName("Row")
 	if !rows.IsValid() {
-		return
+		return reflect.Value{}
 	}
 	// Rows are stored in order, most often without a gap.
 	find := func(at int) (reflect.Value, bool) {
@@ -465,29 +482,33 @@ func dropValueMeta(f *excelize.File, sheet string, row, col int) {
 		r := rows.Index(at)
 		return r, int(r.FieldByName("R").Int()) == row
 	}
+	if row > rows.Len() && (rows.Len() == 0 || int(rows.Index(rows.Len()-1).FieldByName("R").Int()) < row) {
+		return reflect.Value{}
+	}
 	r, ok := find(row - 1)
 	for i := 0; !ok && i < rows.Len(); i++ {
 		r, ok = find(i)
 	}
 	if !ok {
-		return
+		return reflect.Value{}
 	}
 	name, cs := grid.CellName(row, col), r.FieldByName("C")
-	for i := 0; i < cs.Len(); i++ {
-		c := cs.Index(i)
-		if c.FieldByName("R").String() == name {
-			if vm := c.FieldByName("Vm"); vm.IsValid() && vm.CanSet() {
-				vm.SetZero()
-			}
+	if col <= cs.Len() && cs.Index(col-1).FieldByName("R").String() == name {
+		return cs.Index(col - 1)
+	}
+	for i := range cs.Len() {
+		if c := cs.Index(i); c.FieldByName("R").String() == name {
+			return c
 		}
 	}
+	return reflect.Value{}
 }
 
 // dropMeta does it for a cell the session is about to write.
 func (e *Editor) dropMeta(sheet string, row, col int) {
 	for _, lay := range e.layouts {
-		if lay != nil && lay.valueMeta {
-			dropValueMeta(e.f.whole("a cell's value has metadata"), sheet, row, col)
+		if lay != nil && (lay.valueMeta || lay.extra) {
+			e.dropValueMeta(sheet, row, col)
 			return
 		}
 	}

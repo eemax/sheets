@@ -75,7 +75,7 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", other.Name, err)
 	}
-	from, _, _, err := parse(other.Data)
+	from, lays, _, err := parse(other.Data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", other.Name, err)
 	}
@@ -85,6 +85,9 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	s := from.Sheet(sheet)
 	if s == nil {
 		return nil, fmt.Errorf("sheet %q not found in %s (sheets: %s)", sheet, other.Name, strings.Join(from.SheetNames(), ", "))
+	}
+	if err := lays[s.Name].checkExtension(s.Name); err != nil {
+		return nil, err
 	}
 	named := to != ""
 	to = cmp.Or(to, s.Name)

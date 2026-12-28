@@ -18,6 +18,7 @@ type sharedTexts struct {
 	more sync.Cond
 	done bool
 	torn bool
+	rich bool // a shared string has runs or phonetics; read only after wait
 	err  error
 }
 
@@ -28,7 +29,7 @@ func newSharedTexts() *sharedTexts {
 }
 
 func (s *sharedTexts) read(x *scanner) error {
-	all, err := readStrings(x, s.put)
+	all, err := readStrings(x, s.put, &s.rich)
 	if err == nil {
 		s.torn = x.torn || x.depth != 0 || len(x.tags) == 0
 		s.put(all)

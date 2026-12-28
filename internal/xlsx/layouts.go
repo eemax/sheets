@@ -15,7 +15,8 @@ import (
 
 // keptLayout is a layout as it is kept, and keptTable a table of it.
 type keptLayout struct {
-	Drawing, Conds, Styled, ValueMeta bool
+	Drawing, Conds, Styled, ValueMeta, Extra bool
+	Extension                                string
 
 	Cells  []grid.Range
 	Rows   []int
@@ -36,7 +37,7 @@ type keptTable struct {
 func encodeLayouts(pending bool, lays map[string]*layout) ([]byte, error) {
 	kept := map[string]keptLayout{}
 	for name, l := range lays {
-		k := keptLayout{Drawing: l.drawing, Conds: l.conds, Styled: l.styled, ValueMeta: l.valueMeta, Cells: l.styledCells(), Rows: l.rows, Spills: l.spills}
+		k := keptLayout{Drawing: l.drawing, Conds: l.conds, Styled: l.styled, ValueMeta: l.valueMeta, Extra: l.extra, Extension: l.extension, Cells: l.styledCells(), Rows: l.rows, Spills: l.spills}
 		for _, t := range l.tables {
 			k.Tables = append(k.Tables, keptTable{t.part, t.name, t.ref, t.headers, t.totals, t.filter, t.choice, t.xml})
 		}
@@ -74,7 +75,7 @@ func decodeLayouts(b []byte) map[string]*layout {
 	}
 	lays := map[string]*layout{}
 	for name, k := range kept {
-		l := &layout{drawing: k.Drawing, conds: k.Conds, styled: k.Styled, valueMeta: k.ValueMeta, cells: k.Cells, jumbled: !slices.IsSortedFunc(k.Cells, func(a, b grid.Range) int { return cmp.Compare(a.R1, b.R1) }), rows: k.Rows, spills: k.Spills}
+		l := &layout{drawing: k.Drawing, conds: k.Conds, styled: k.Styled, valueMeta: k.ValueMeta, extra: k.Extra, extension: k.Extension, cells: k.Cells, jumbled: !slices.IsSortedFunc(k.Cells, func(a, b grid.Range) int { return cmp.Compare(a.R1, b.R1) }), rows: k.Rows, spills: k.Spills}
 		if l.spills == nil {
 			l.spills = map[[2]int]grid.Range{}
 		}

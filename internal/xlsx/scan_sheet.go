@@ -18,6 +18,7 @@ type sheetScanner struct {
 	held   []string // of sst, as many as were read when last asked
 	shared map[string]sharedFormula
 	sheet  *grid.Sheet
+	lay    *layout
 	base   int // the row before the sheet's first: it may be a piece of one
 	// reading leaves out what only editing needs (see parseFor).
 	reading  bool
@@ -164,6 +165,9 @@ loop:
 				fType, fSI, fRef = "", "", ""
 				if len(x.attrs) > 0 {
 					fType, fSI, fRef = string(x.attr("t")), string(x.attr("si")), string(x.attr("ref"))
+					if truthy(string(x.attr("ca"))) || truthy(string(x.attr("aca"))) || truthy(string(x.attr("bx"))) {
+						x.lay.extra = true
+					}
 				}
 			case "is":
 				inInline = true
@@ -173,6 +177,21 @@ loop:
 				}
 			case "rPh":
 				inRPh++
+				fallthrough
+			case "r", "phoneticPr":
+				x.lay.extra = true
+			case "extLst":
+				if x.lay.extension == "" {
+					x.lay.extension = grid.CellName(row, col) + " has a cell extension (extLst)"
+				}
+				// Inside the extension any vocabulary is possible:
+				// a second v or even c there isn't a second cell.
+				for depth := x.depth; x.depth >= depth; {
+					if err := x.next(); err != nil {
+						return c, "", "", err
+					}
+					x.match()
+				}
 			}
 		case endToken:
 			switch string(x.name) {

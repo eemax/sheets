@@ -124,6 +124,8 @@ type Link struct {
 	URL      string
 	Location string
 	Tooltip  string
+	Display  string // label stored on the link, distinct from the cell text
+	Span     Range  // nonempty only when the link covers several cells
 }
 
 // Run is a run of row or column numbers, From to To inclusive.

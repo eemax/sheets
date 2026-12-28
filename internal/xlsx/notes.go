@@ -86,7 +86,7 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		if err != nil {
 			return err
 		}
-		if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
+		if err := e.putLink(sheet, cell, nil); err != nil {
 			return err
 		}
 		was, err := e.f.GetCellStyle(sheet, cell)
@@ -121,21 +121,7 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		}
 	}
 	e.give(sheet, at)
-	// One link per cell: drop the old one, whatever its kind.
-	if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
-		return err
-	}
-	var opts []excelize.HyperlinkOpts
-	if l.Tooltip != "" {
-		tip := l.Tooltip
-		opts = append(opts, excelize.HyperlinkOpts{Tooltip: &tip})
-	}
-	if l.URL != "" {
-		err = e.f.beside().SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
-	} else {
-		err = e.f.beside().SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
-	}
-	if err != nil {
+	if err := e.putLink(sheet, cell, l); err != nil {
 		return err
 	}
 	return e.linkLook(e.styler(), sheet, row, col)
@@ -309,4 +295,71 @@ func retypeErrors(b []byte, cells map[string]bool) []byte {
 		out = append(out, g[1]...)
 		return append(out, "</v></c>"...)
 	})
+}
+
+// putLink writes the link, not the cell value or its look. A relationship
+// names the file and location names a place in it. Excelize's setter takes
+// either one; give the second to the link it just appended.
+func (e *Editor) putLink(sheet, cell string, l *grid.Link) error {
+	// Several links may share a relationship. Removing one must not delete
+	// the address of the others.
+	if s := e.wb.Sheet(sheet); s != nil && len(s.Links) > 1 {
+		if had, _, err := e.f.beside().GetCellHyperLink(sheet, cell); err != nil {
+			return err
+		} else if had {
+			ws, err := e.worksheet(sheet)
+			if err != nil {
+				return err
+			}
+			links := ws.FieldByName("Hyperlinks").Elem().FieldByName("Hyperlink")
+			for i := range links.Len() {
+				h := links.Index(i)
+				if h.FieldByName("Ref").String() != cell {
+					continue
+				}
+				id := h.FieldByName("RID")
+				for j := range links.Len() {
+					if i != j && links.Index(j).FieldByName("RID").String() == id.String() {
+						id.SetZero()
+						break
+					}
+				}
+				break
+			}
+		}
+	}
+	if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil || l == nil {
+		return err
+	}
+	opts := excelize.HyperlinkOpts{Tooltip: &l.Tooltip, Display: &l.Display}
+	if l.URL == "" {
+		return e.f.beside().SetCellHyperLink(sheet, cell, l.Location, "Location", opts)
+	}
+	if err := e.f.beside().SetCellHyperLink(sheet, cell, l.URL, "External", opts); err != nil || l.Location == "" {
+		return err
+	}
+	ws, err := e.worksheet(sheet)
+	if err != nil {
+		return err
+	}
+	links := ws.FieldByName("Hyperlinks").Elem().FieldByName("Hyperlink")
+	if links.Len() == 0 || links.Index(links.Len()-1).FieldByName("Ref").String() != cell {
+		return fmt.Errorf("cannot keep the link to %s in %s!%s; edit it in Excel", l.Location, grid.QuoteSheet(sheet), cell)
+	}
+	links.Index(links.Len() - 1).FieldByName("Location").SetString(l.Location)
+	return nil
+}
+
+// A link with one ref over several cells is not a link on the first
+// cell alone. A cell-by-cell paste would reduce it to that, or remove
+// it even from cells outside the paste.
+func (e *Editor) checkLinkSpans(sheet string, r grid.Range) error {
+	if s := e.wb.Sheet(sheet); s != nil {
+		for _, l := range s.Links {
+			if !l.Span.Empty() && !r.Intersect(l.Span).Empty() {
+				return fmt.Errorf("%s reaches a single hyperlink over several cells (%s); edit it in Excel or use copy --values to leave links alone", grid.FormatRef(sheet, r), l.Span)
+			}
+		}
+	}
+	return nil
 }

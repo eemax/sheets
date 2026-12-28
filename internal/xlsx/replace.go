@@ -69,6 +69,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			row, col int
 			v        input.Value
 			rep      Replacement
+			payload  *cellPayload
 		}
 		var todo []change
 		var err error
@@ -101,6 +102,11 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			if !ok || text == old {
 				return
 			}
+			if c.Formula == "" {
+				if err = e.checkRewrite(s.Name, row, col, "replace"); err != nil {
+					return
+				}
+			}
 			v := input.Parse(text, false)
 			if v.Formula != "" && !formulas {
 				v = input.Value{Kind: grid.Text, Text: text}
@@ -113,7 +119,14 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 				err = fmt.Errorf("%s is a column name of Excel table %q, which cannot be empty or a formula", ref, t)
 				return
 			}
-			todo = append(todo, change{row, col, v, Replacement{Ref: ref, Old: old, New: text}})
+			var payload *cellPayload
+			if c.Formula != "" && v.Formula != "" {
+				payload, err = e.payloadAt(s.Name, row, col)
+				if err != nil {
+					return
+				}
+			}
+			todo = append(todo, change{row, col, v, Replacement{Ref: ref, Old: old, New: text}, payload})
 		})
 		if err != nil {
 			return nil, nil, err
@@ -125,11 +138,13 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 				if err := e.SetArray(s.Name, rg, ch.v.Formula); err != nil {
 					return nil, nil, err
 				}
-				out = append(out, ch.rep)
-				continue
-			}
-			if err := e.Set(s.Name, ch.row, ch.col, ch.v); err != nil {
+			} else if err := e.Set(s.Name, ch.row, ch.col, ch.v); err != nil {
 				return nil, nil, err
+			}
+			if ch.payload != nil {
+				if err := ch.payload.place(e, s.Name, ch.row, ch.col); err != nil {
+					return nil, nil, err
+				}
 			}
 			out = append(out, ch.rep)
 		}

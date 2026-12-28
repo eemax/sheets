@@ -242,10 +242,18 @@ func (b *bringing) styleAt(row, col, was int) int {
 
 // cell writes a cell.
 func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col int, apart map[string]bool) error {
+	// Metadata indexes are local to a workbook. Dynamic arrays and rich
+	// errors have their own handling below; don't drop an unfamiliar kind.
+	if cm, vm := tag.get("cm"), tag.get("vm"); cm != "" && cm != "0" && !formulaEl.Match(inner) || vm != "" && vm != "0" && tag.get("t") != "e" {
+		return fmt.Errorf("%s has metadata that cannot be carried to another workbook; copy the sheet in Excel", grid.CellName(row, col))
+	}
 	was, _ := strconv.Atoi(tag.get("s"))
 	style := b.styleAt(row, col, was)
 	open := func(typ string) {
 		out.WriteString(`<c r="` + grid.CellName(row, col) + `"`)
+		if ph := tag.get("ph"); ph != "" {
+			attrTo(out, "ph", []byte(ph))
+		}
 		if style != 0 {
 			fmt.Fprintf(out, ` s="%d"`, style)
 		}
@@ -582,7 +590,10 @@ func (t *textMerge) run(b []byte) (string, error) {
 		if k.is("rPr") {
 			t.b.styles.face(k, false)
 		}
-		k.keep(func(x *node) bool { return !x.is("phoneticPr") }) // it names a font by number
+		if k.is("phoneticPr") {
+			id, _ := strconv.Atoi(k.get("fontId"))
+			k.set("fontId", strconv.Itoa(t.b.styles.font(id)))
+		}
 	})
 	return n.String(), nil
 }

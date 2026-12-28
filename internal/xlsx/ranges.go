@@ -26,14 +26,15 @@ type taken struct {
 	dynamic bool      // a dynamic array formula (it spills)
 	// array: an array formula in one cell (entered with
 	// Ctrl+Shift+Enter), which stays one where it goes.
-	array bool
-	style int
-	note  *excelize.Comment
-	link  *grid.Link
+	array   bool
+	style   int
+	note    *excelize.Comment
+	link    *grid.Link
+	payload *cellPayload
 }
 
 func (h *taken) empty() bool {
-	return h.cell.IsEmpty() && h.style == 0 && h.note == nil && h.link == nil
+	return h.cell.IsEmpty() && h.style == 0 && h.note == nil && h.link == nil && h.payload == nil
 }
 
 // block is what a range holds, by offset from its top-left cell.
@@ -102,6 +103,9 @@ func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
 			ext = ext.Union(c)
 		}
 		if s != nil {
+			for _, l := range s.Links {
+				ext = ext.Union(grid.Range{R1: l.Row, C1: l.Col, R2: l.Row, C2: l.Col})
+			}
 			for _, n := range s.Notes {
 				ext = ext.Union(grid.Range{R1: n.Row, C1: n.Col, R2: n.Row, C2: n.Col})
 			}
@@ -364,6 +368,10 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 		return nil, err
 	}
 	for k, h := range b.cells.all() {
+		h.payload, err = e.payloadAt(sheet, r.R1+k[0], r.C1+k[1])
+		if err != nil {
+			return nil, err
+		}
 		if h.empty() {
 			b.cells.drop(k)
 		}
@@ -421,6 +429,9 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			// a plain one that reads a range where one value goes
 			// (=B1:B2*100) stays plain, and does not spill.
 			err = e.putBack(sheet, cell, text, h.dynamic)
+		case h.payload != nil && (h.payload.rich() || h.payload.storedError != ""):
+			// Prepare the destination without interning the flattened text.
+			err = e.f.SetCellDefault(sheet, cell, "")
 		case h.cell.Kind == grid.Text:
 			err = setText(e.f, sheet, cell, h.cell.Text)
 		case h.cell.Kind == grid.Number:
@@ -443,6 +454,11 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
+		}
+		if h.payload != nil {
+			if err := h.payload.place(e, sheet, row, col); err != nil {
+				return err
+			}
 		}
 		e.touch(sheet, row, col)
 		if !h.cell.IsEmpty() {
@@ -514,25 +530,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		}
 	}
 	if what.links {
-		if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
-			return err
-		}
-		if l := h.link; l != nil {
-			var opts []excelize.HyperlinkOpts
-			if l.Tooltip != "" {
-				tip := l.Tooltip
-				opts = append(opts, excelize.HyperlinkOpts{Tooltip: &tip})
-			}
-			var err error
-			if l.URL != "" {
-				err = e.f.beside().SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
-			} else {
-				err = e.f.beside().SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
-			}
-			if err != nil {
-				return err
-			}
-		}
+		return e.putLink(sheet, cell, h.link)
 	}
 	return nil
 }
@@ -1127,6 +1125,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
+	if what.links {
+		if err := e.checkLinkSpans(from, src); err != nil {
+			return res, err
+		}
+	}
 	if cell, ok := e.threadIn(from, src); ok && what.notes {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot copy; copy around it, or copy --values", grid.FormatRef(from, src), cell)
 	}
@@ -1190,6 +1193,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		res.Notes = append(res.Notes, fmt.Sprintf("copied formulas look up these names differently on %s than on %s: %s", grid.QuoteSheet(to), grid.QuoteSheet(from), listOf(names, 5)))
 	} else if dynamic {
 		res.Notes = append(res.Notes, fmt.Sprintf("INDIRECT in the copied formulas may resolve sheet-local names differently on %s", grid.QuoteSheet(to)))
+	}
+	if what.links && len(targets) > 0 {
+		if err := e.checkLinkSpans(to, targets[0].Union(targets[len(targets)-1])); err != nil {
+			return res, err
+		}
 	}
 	for _, d := range targets {
 		if err := e.checkPivot(to, d); err != nil {
@@ -1433,7 +1441,7 @@ func (e *Editor) valuesOf(b *block) error {
 			c = &v
 		}
 		h.cell = grid.Cell{Kind: c.Kind, Num: c.Num, Text: c.Text, Bool: c.Bool, Fmt: c.Fmt}
-		h.formula, h.dynamic, h.array = "", false, false
+		h.formula, h.dynamic, h.array, h.payload = "", false, false, nil
 	}
 	if len(unknown) > 0 {
 		cells := unknown
@@ -1560,6 +1568,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		sheet string
 		r     grid.Range
 	}{{from, src}, {to, dst}} {
+		if err := e.checkLinkSpans(x.sheet, x.r); err != nil {
+			return res, err
+		}
 		for _, t := range e.tablesOn(x.sheet) {
 			if !t.ref.Intersect(x.r).Empty() {
 				return res, fmt.Errorf("%s reaches into Excel table %s; sheets does not move cells into, out of or within Excel tables (sort them with sheets sort)", grid.FormatRef(x.sheet, x.r), t)

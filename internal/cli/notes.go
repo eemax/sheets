@@ -289,8 +289,8 @@ func (a *app) listLinks(args []string) error {
 	}
 	for _, l := range items {
 		to := l.URL
-		if to == "" {
-			to = "#" + l.Location
+		if l.Location != "" {
+			to += "#" + l.Location
 		}
 		line := fmt.Sprintf("%s\t%s → %s", l.Ref, grid.Escape(l.Text), to)
 		if l.Tooltip != "" {

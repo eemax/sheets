@@ -132,6 +132,11 @@ type layout struct {
 	styled bool      // a column has a style
 	// valueMeta: a cell carries value metadata (see richerrors.go).
 	valueMeta bool
+	// extra: the cells or shared strings have runs, phonetics or other
+	// metadata that only the file holds. extension says what of a cell
+	// excelize cannot write.
+	extra     bool
+	extension string
 	// respelled: its XML is not written as Excel writes it (see scanner), or encoding/xml
 	// had to read it.
 	respelled bool
@@ -458,6 +463,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	var lost unreadCells
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
+		lay.extra = lay.extra || sst.rich
 		if rd.bare {
 			wb.Sheets = append(wb.Sheets, sh)
 			continue
@@ -796,7 +802,7 @@ func (s xSheet) relID() string {
 
 func (p *pkg) sharedStrings(name string) (out []string, err error) {
 	err = p.readPart(name, func(x *scanner) error {
-		out, err = readStrings(x, nil)
+		out, err = readStrings(x, nil, nil)
 		return err
 	})
 	return out, err
@@ -804,7 +810,7 @@ func (p *pkg) sharedStrings(name string) (out []string, err error) {
 
 // readStrings reads the shared strings; so far, unless nil, is told now and then
 // of those read.
-func readStrings(x *scanner, soFar func([]string)) ([]string, error) {
+func readStrings(x *scanner, soFar func([]string), rich *bool) ([]string, error) {
 	var (
 		out     []string
 		cur     []byte
@@ -827,6 +833,11 @@ func readStrings(x *scanner, soFar func([]string)) ([]string, error) {
 				inT = skipRPh == 0
 			case "rPh":
 				skipRPh++
+				fallthrough
+			case "r", "phoneticPr":
+				if rich != nil {
+					*rich = true
+				}
 			}
 		case endToken:
 			switch string(x.name) {
@@ -1010,7 +1021,7 @@ type sharedFormula struct {
 // readRows reads a sheet's XML, or a piece of it, into rd.
 func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
 	sh, lay := rd.sh, rd.lay
-	x.sheet, x.base, x.shared = sh, rd.base, rd.shared
+	x.sheet, x.base, x.shared, x.lay = sh, rd.base, rd.shared, lay
 	row, col := 0, 0
 	pending, custom := false, false
 	attr := func(name string) string { return string(x.attr(name)) }
@@ -1200,6 +1211,8 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 					style = styleIndex(a.value)
 				case "cm":
 					dynamic = len(a.value) > 0 && string(a.value) != "0"
+				case "ph":
+					lay.extra = true
 				case "vm":
 					vm, _ = strconv.Atoi(string(a.value))
 				}
@@ -1227,6 +1240,12 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				if code := rich[vm]; code != "" && c.Kind == grid.Error && c.Text == "#VALUE!" {
 					c.Text = code
 				}
+			}
+			if (dynamic || vm > 0) && c.IsEmpty() && lay.extension == "" {
+				lay.extension = grid.CellName(row, col) + " has metadata on an otherwise empty cell"
+			}
+			if dynamic && c.Formula == "" {
+				lay.extra = true
 			}
 			if dynamic && c.Formula != "" {
 				spill := grid.Range{R1: row, C1: col, R2: row, C2: col}
