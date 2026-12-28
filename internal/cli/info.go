@@ -38,13 +38,38 @@ type sheetInfo struct {
 	// Groups of rows and columns, those folded marked so.
 	Groups  []groupInfo  `json:"groups,omitempty"`
 	Charts  []grid.Chart `json:"charts,omitempty"`
+	Pivots  []pivotInfo  `json:"pivot_tables,omitempty"`
 	Regions []regionInfo `json:"regions"`
 	More    int          `json:"more_regions,omitempty"`
 }
 
+type pivotInfo struct {
+	Name  string `json:"name"`
+	Range string `json:"range"`
+}
+
+func pivotTables(s *grid.Sheet, within *grid.Range) (out []pivotInfo) {
+	for _, p := range s.Pivots {
+		if within == nil || !p.Range.Intersect(*within).Empty() {
+			at := p.Range.String()
+			if p.Range.R1 == 0 {
+				at = "unknown location"
+			}
+			out = append(out, pivotInfo{Name: p.Name, Range: at})
+		}
+	}
+	return out
+}
+
+func (a *app) printPivots(pivots []pivotInfo) {
+	for _, p := range pivots {
+		a.printf("  %s  pivot table %s · stored figures; refresh in Excel\n", p.Range, p.Name)
+	}
+}
+
 type regionInfo struct {
 	Range   string   `json:"range"`
-	Kind    string   `json:"kind"`              // table, section (of the table above), block, cell or title
+	Kind    string   `json:"kind"`              // table, pivot table, section (of the table above), block, cell or title
 	Heading string   `json:"heading,omitempty"` // the section's heading ("West")
 	Named   string   `json:"excel_table,omitempty"`
 	Title   string   `json:"title,omitempty"`
@@ -101,6 +126,7 @@ func (a *app) infoCmd() *cobra.Command {
 
 func describeSheet(wb *grid.Workbook, s *grid.Sheet) sheetInfo {
 	si := sheetInfo{Name: s.Name, Hidden: s.Hidden, Notes: len(s.Notes), Links: len(s.Links)}
+	si.Pivots = pivotTables(s, nil)
 	used := s.Used()
 	if used.Empty() {
 		return si
@@ -170,6 +196,12 @@ func describeRegion(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region) region
 	default:
 		ri.Kind = "block"
 	}
+	for _, p := range s.Pivots {
+		if reg.IsTable() && p.Range.Intersect(reg.Range) == reg.Range {
+			ri.Kind = "pivot table"
+			break
+		}
+	}
 	return ri
 }
 
@@ -208,9 +240,10 @@ func (a *app) printInfo(res infoResult) {
 		meta = append(meta, hiddenAndGrouped(s.HiddenRows, s.HiddenCols, s.Groups)...)
 		meta = append(meta, filterSaid(s.Filters, false)...)
 		a.printf("%s  %s\n", s.Name, strings.Join(meta, " · "))
+		a.printPivots(s.Pivots)
 		for _, r := range s.Regions {
 			a.printf("  %s\n", regionLine(r))
-			if r.Kind == "table" && !s.Hidden && r.Rows*r.Cols > bestCells {
+			if (r.Kind == "table" || r.Kind == "pivot table") && !s.Hidden && r.Rows*r.Cols > bestCells {
 				best, bestCells = s.Name, r.Rows*r.Cols
 			}
 		}
@@ -259,8 +292,8 @@ func regionLine(r regionInfo) string {
 		return fmt.Sprintf("%s  %q", r.Range, r.Text)
 	case "title":
 		return fmt.Sprintf("%s  title %q", r.Range, r.Text)
-	case "table":
-		parts := []string{r.Range + "  table"}
+	case "table", "pivot table":
+		parts := []string{r.Range + "  " + r.Kind}
 		if r.Named != "" {
 			parts[0] = r.Range + "  Excel table " + r.Named
 		}

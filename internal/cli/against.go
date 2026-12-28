@@ -442,6 +442,7 @@ type sideOf struct {
 	path   string
 	data   []byte
 	wb     *grid.Workbook
+	asRead *grid.Workbook    // before fixing formula results, for comparing pivot sources
 	why    map[string]string // by cellAt, lower-cased
 	stored map[string]string // results sheets computed: by cellAt, lower-cased, a note
 	// differ are the results the file stores that the sheets calculator,
@@ -500,6 +501,9 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 		x.differ[strings.ToLower(cellAt(d.Sheet, d.Row, d.Col))] = d
 	}
 	x.wb = cr.After
+	if slices.ContainsFunc(cr.Before.Sheets, func(s *grid.Sheet) bool { return len(s.Pivots) > 0 }) {
+		x.asRead = cr.Before
+	}
 	for _, u := range cr.Unknown {
 		x.why[strings.ToLower(cellAt(u.Sheet, u.Row, u.Col))] = u.Why
 	}
@@ -559,6 +563,13 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
+		}
+		l, c := pivotChanges(A.asRead, B.asRead, r.renamed)
+		if len(l) > 0 {
+			out.FeaturesLost = append(l, out.FeaturesLost...)
+		}
+		if len(c) > 0 {
+			out.FeaturesChanged = append(c, out.FeaturesChanged...)
 		}
 		if out.Fewer, err = fewerOf(A.data, B.data, r.renamed); err != nil {
 			return nil, err

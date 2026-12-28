@@ -304,6 +304,9 @@ func (a *app) printSchema(tables []*query.Table) error {
 			line += " (total row left out)"
 		}
 		a.printf("%s\n", line)
+		for _, p := range t.Pivots {
+			a.printf("  pivot table %s · stored figures; refresh in Excel\n", p)
+		}
 		if len(t.Sections) > 0 {
 			a.printf("  sections %s, named in %s\n", headerList(t.Sections, 8), query.SectionColumn)
 		}

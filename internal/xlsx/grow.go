@@ -18,6 +18,7 @@ import (
 // A tableHost is an editor as those rules see it.
 type tableHost interface {
 	tablesOf(sheet string) []tableNow
+	checkPivot(sheet string, r grid.Range) error
 	// formulaNow is a cell's formula as it stands, contentNow whether the
 	// cell holds anything.
 	formulaNow(sheet string, row, col int) string
@@ -199,6 +200,9 @@ func growTables(h tableHost, sheet string, extend func(body grid.Range, n int) e
 		}
 		body := t.ref
 		body.R1 += t.headers
+		if err := h.checkPivot(sheet, grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2}); err != nil {
+			return err
+		}
 		if err := extend(body, n); err != nil {
 			return err
 		}

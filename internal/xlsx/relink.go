@@ -237,7 +237,9 @@ func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
 	}
 	part := resolve(drawing, tagText(rel, " Target"))
 	body := load(part)
-	if body == nil {
+	// A chart tied to a pivot table cannot be retargeted to a copy that
+	// has only its stored figures. Leave it out with other dependent charts.
+	if body == nil || pivotOf.Match(body) {
 		return ""
 	}
 	free := func(stem string) string {

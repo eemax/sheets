@@ -31,6 +31,9 @@ var pivotRule = regexp.MustCompile(`^<conditionalFormatting\b[^>]*\spivot="(?:1|
 // ClearCond takes the cells of r out of the conditional formats of a sheet, and
 // of their records; all of the sheet's go when r is nil.
 func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
+	if err := e.checkPivotRules(sheet, r); err != nil {
+		return CondCleared{}, err
+	}
 	var res CondCleared
 	sheet, err := e.sheetName(sheet)
 	if err != nil {

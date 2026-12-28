@@ -224,6 +224,9 @@ func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 			res.note("the filter takes in the %s below it, as in Excel: it is now over %s", map[bool]string{true: "row", false: countOf(n, "row")}[n == 1], want.Ref)
 		}
 	}
+	if err := checkPivot(s, nil, want.Ref); err != nil {
+		return nil, err
+	}
 	if want.Ref.Rows() < 2 {
 		return nil, fmt.Errorf("%s holds a header row alone: a filter needs rows under it", grid.FormatRef(sheet, want.Ref))
 	}
@@ -494,6 +497,11 @@ func (e *Editor) showRows(sheet string, first int, show []bool, was *grid.Sheet)
 // off. A filter in use keeps its choice, over more rows or fewer too; another range
 // is refused, as filtering by it is.
 func (e *Editor) viewFilter(sheet string, at *grid.Range) error {
+	if at != nil {
+		if err := e.checkPivot(sheet, *at); err != nil {
+			return err
+		}
+	}
 	s := e.wb.Sheet(sheet)
 	if s == nil || e.patches.noFilter[sheet] {
 		return e.buttons(sheet, at)

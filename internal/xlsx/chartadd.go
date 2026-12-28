@@ -120,6 +120,13 @@ func (e *Editor) addChart(spec ChartSpec, run *ChartRun) error {
 	if e.wb.Sheet(spec.Sheet) == nil {
 		return fmt.Errorf("sheet %q not found", spec.Sheet)
 	}
+	if len(e.wb.Sheet(spec.Sheet).Pivots) > 0 {
+		if row, col, ok := grid.ParseCell(spec.Anchor); ok {
+			if err := e.checkPivot(spec.Sheet, e.Spans(spec.Sheet, row, col, int(spec.Width), int(spec.Height))); err != nil {
+				return err
+			}
+		}
+	}
 	e.chartFont(&spec)
 	if run.next == 0 {
 		run.next, run.count = e.nextChartID(), chartParts(e.f.beside())

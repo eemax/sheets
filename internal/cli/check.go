@@ -382,6 +382,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	for _, problem := range wb.PartDamage {
 		own = append(own, checkFinding{Rule: "broken-part", Severity: lint.Error, Message: problem})
 	}
+	own = append(own, pivotFindings(wb)...)
 	own = append(refusedFindings(refused), own...)
 	own = append(own, untoldFindings(wb, own)...)
 	if fix && cr.Data != nil {

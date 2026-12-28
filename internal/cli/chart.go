@@ -756,6 +756,17 @@ func (p *chartPlaces) freePlace(s *grid.Sheet, table grid.Range, width, height i
 			row, col, under = max(s.Used().R2, table.R2)+2, table.C1, true
 			continue
 		}
+		beside := col
+		if !under {
+			for _, pv := range s.Pivots {
+				if !pv.Range.Intersect(on).Empty() {
+					col = max(col, pv.Range.C2+2)
+				}
+			}
+		}
+		if col != beside {
+			continue
+		}
 		if n, _ := holding(s, on); n > 0 && !under {
 			// Right of all that stands beside these rows, not in a gap of it.
 			s.Each(grid.Range{R1: on.R1, C1: on.C1, R2: on.R2, C2: grid.MaxCols}, func(_, c int, cell *grid.Cell) {

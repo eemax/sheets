@@ -1398,6 +1398,16 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Pivot definitions (unlike their caches) cannot be shared. The copy
+	// keeps the displayed cells, not a link back to the original's pivot.
+	if sh := e.wb.Sheet(from); sh != nil && len(sh.Pivots) > 0 {
+		root, err := readNode(rels)
+		if err != nil {
+			return nil, err
+		}
+		root.keep(func(n *node) bool { return !strings.HasSuffix(n.get("Type"), "/pivotTable") })
+		rels = root.part()
+	}
 	// Numbered as excelize numbers the next sheet's notes (see
 	// notes_parts.go).
 	rels, parts, copyOf := ownNotes(part, sheetXML, rels, func(string) bool { return false }, func(name string) ([]byte, bool) {
@@ -1484,7 +1494,17 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	}
 	// Its conditional formats, held aside (see linefix.go), go with it.
 	if sec := e.patches.conds[from]; sec != nil {
-		e.patches.conds[to] = sec.copy()
+		copied := sec.copy()
+		if s := e.wb.Sheet(from); s != nil && len(s.Pivots) > 0 {
+			for _, blocks := range [][][]byte{copied.blocks, copied.ext} {
+				for i, block := range blocks {
+					if pivotRule.Match(block) {
+						blocks[i] = setAttrOf(block, "pivot", "0")
+					}
+				}
+			}
+		}
+		e.patches.conds[to] = copied
 	}
 	if was, ok := e.patches.sorted[from]; ok {
 		e.patches.sorted[to] = was
@@ -1520,7 +1540,10 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	}
 	if s := e.wb.Sheet(from); s != nil {
 		cp := s.Clone()
-		cp.Name, cp.Tables = to, nil
+		cp.Name, cp.Tables, cp.Pivots = to, nil, nil
+		for _, p := range e.pivotsOn(from) {
+			notes = append(notes, fmt.Sprintf("%s was not copied; %s keeps the stored figures as ordinary cells", p, grid.QuoteSheet(to)))
+		}
 		e.wb.Sheets = append(e.wb.Sheets, cp)
 		e.recordSheet(to, from)
 		e.arrived(e.waiting(to))

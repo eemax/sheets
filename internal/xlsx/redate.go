@@ -40,7 +40,7 @@ type RedateResult struct {
 // rules of the month (quarter) move, not one that names other days.
 // Rules that read a cell, and the cells, stay.
 func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) {
-	data, _, err := readForParts(path)
+	data, book, err := readForParts(path)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +141,13 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	})
 	if len(res.Rules) == 0 {
 		return nil, fmt.Errorf("no rule of %s has a date written in it", grid.QuoteSheet(s.name))
+	}
+	for _, rule := range res.Rules {
+		for _, r := range sqrefRanges(rule.Range) {
+			if err := checkPivot(book.Sheet(s.name), nil, r); err != nil {
+				return nil, err
+			}
+		}
 	}
 	parts := l.withTail(s, tail)
 	// What sheets keeps of the rules cond made, for fmt to put back.

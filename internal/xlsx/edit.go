@@ -319,6 +319,9 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if err := onSheet(sheet, row, col); err != nil {
 		return err
 	}
+	if err := e.checkPivot(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); err != nil {
+		return err
+	}
 	e.ready(sheet)
 	v = in1904(v, e.wb.Date1904)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
@@ -564,6 +567,9 @@ func (e *Editor) Clear(sheet string) error {
 	s := e.wb.Sheet(sheet)
 	if s == nil {
 		return nil
+	}
+	if err := e.checkPivot(sheet, grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}); err != nil {
+		return err
 	}
 	if ts := e.tablesOn(sheet); len(ts) > 0 {
 		return fmt.Errorf("%s holds Excel table %s, which clearing would leave without its header; write into it, or use another sheet", grid.QuoteSheet(sheet), ts[0])
@@ -891,6 +897,9 @@ func (e *Editor) Close() error { return e.f.Close() }
 // a range anchored at its first cell, stored as Excel stores it: functions
 // get their prefixes. Its result is laid out over the range when saved.
 func (e *Editor) SetArray(sheet string, rg grid.Range, text string) error {
+	if err := e.checkPivot(sheet, rg); err != nil {
+		return err
+	}
 	if err := formula.Check(text); err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, rg), formula.Explain(text, err))
 	}

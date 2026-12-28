@@ -95,7 +95,7 @@ func sameGrid(t *testing.T, now *grid.Workbook, file []byte, label string) {
 			t.Errorf("%s: %s is %s in memory, %s in the file", label, want.Name, got, want.Used())
 		}
 		got := now.Sheets[i]
-		for _, f := range []string{"Name", "Hidden", "Merges", "HiddenRows", "HiddenCols", "Outline", "Filter", "FilterMode", "FilterChoice", "FilterXML", "Tables", "Notes", "Links", "Spills", "Arrays", "WhatIf"} {
+		for _, f := range []string{"Name", "Hidden", "Merges", "HiddenRows", "HiddenCols", "Outline", "Filter", "FilterMode", "FilterChoice", "FilterXML", "Tables", "Notes", "Links", "Spills", "Arrays", "WhatIf", "Pivots"} {
 			x, y := reflect.ValueOf(got).Elem().FieldByName(f).Interface(), reflect.ValueOf(want).Elem().FieldByName(f).Interface()
 			if f == "Tables" { // of a filter's element, what is chosen counts
 				x, y = chosenIn(got.Tables), chosenIn(want.Tables)

@@ -29,6 +29,9 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 	if err != nil {
 		return err
 	}
+	if err := e.checkPivot(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); err != nil {
+		return err
+	}
 	cell := grid.CellName(row, col)
 	n, err := e.indexNotes(sheet)
 	if err != nil {
@@ -71,6 +74,9 @@ func noteSize(text string) (w, h uint) {
 func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) error {
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
+		return err
+	}
+	if err := e.checkPivot(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); err != nil {
 		return err
 	}
 	cell := grid.CellName(row, col)

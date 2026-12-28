@@ -483,6 +483,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 		lost.take(lay.unread, sh.Name)
 		parts := p.sheetParts(rd.part)
+		for _, part := range parts.pivots {
+			sh.Pivots = append(sh.Pivots, p.pivot(part, wbx.Caches, relByID))
+		}
 		for _, t := range parts.tables {
 			wb.Respelled = wb.Respelled || !asExcel(t.xml)
 			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, FilterXML: chosenFilter(t), Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
@@ -764,7 +767,8 @@ type xWorkbook struct {
 	Calc *struct {
 		FullCalcOnLoad string `xml:"fullCalcOnLoad,attr"`
 	} `xml:"calcPr"`
-	Sheets []xSheet `xml:"sheets>sheet"`
+	Sheets []xSheet      `xml:"sheets>sheet"`
+	Caches []xPivotCache `xml:"pivotCaches>pivotCache"`
 	Names  []struct {
 		Name         string `xml:"name,attr"`
 		LocalSheetID string `xml:"localSheetId,attr"`

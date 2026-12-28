@@ -289,6 +289,7 @@ func (b *bringing) condFormats(x *node) error {
 			if !c.is("conditionalFormatting") {
 				return true
 			}
+			c.drop("pivot") // the cells come as ordinary cells
 			c.keep(func(r *node) bool {
 				return !r.is("cfRule") || !gone[r.get("id")] && rule(c, r)
 			})

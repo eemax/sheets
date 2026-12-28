@@ -230,6 +230,11 @@ func (b *bringing) read(values bool) error {
 	}
 	if len(parts.pivots) > 0 {
 		b.leave(len(parts.pivots), "pivot table", "the cells keep what it showed", "the cells keep what they showed")
+		var names []string
+		for _, p := range b.sheet.Pivots {
+			names = append(names, p.Name)
+		}
+		b.left[len(b.left)-1] += " (" + strings.Join(names, ", ") + ")"
 	}
 	a, err := b.src.p.styleSide()
 	if err != nil {

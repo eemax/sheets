@@ -74,6 +74,9 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 		return StyleResult{}, err
 	}
 	at := clip(r, e.used(sheet))
+	if err := e.checkPivot(sheet, at); err != nil {
+		return StyleResult{}, err
+	}
 	if l.Merge != nil && *l.Merge && at.Rows() == 1 && at.Cols() == 1 {
 		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, at))
 	}
@@ -175,6 +178,11 @@ func (e *Editor) Cond(sheet string, r grid.Range, ws []string) (string, error) {
 // condOn is Cond over one range or several, its formulas written for their top
 // row and left column.
 func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
+	for _, r := range cells {
+		if err := e.checkPivot(sheet, r); err != nil {
+			return err
+		}
+	}
 	first := topLeft(cells)
 	ru, err := parseRule(ws, grid.Range{R1: first[0], C1: first[1], R2: first[0], C2: first[1]})
 	if err != nil {
@@ -250,6 +258,9 @@ func (e *Editor) validate(sheet string, r grid.Range, rule ValidationRule, clear
 		return "", err
 	}
 	at := clip(r, e.used(sheet))
+	if err := e.checkPivot(sheet, at); err != nil {
+		return "", err
+	}
 	dv, err := rule.dataValidation(at)
 	if err != nil {
 		return "", err
@@ -291,6 +302,9 @@ func (e *Editor) Validations(sheet string) ([]Validation, error) {
 // Excel's Clear All does for a selection (all of the sheet's rules when r
 // is nil). It returns how many rules it changed or removed.
 func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
+	if err := e.checkPivotRules(sheet, r); err != nil {
+		return 0, err
+	}
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
 		return 0, err

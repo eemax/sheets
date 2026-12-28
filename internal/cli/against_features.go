@@ -691,7 +691,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			if !ok && f.Kind != xlsx.FeatureSparkline && f.Kind != xlsx.FeaturePivot && f.Kind != xlsx.FeatureScenario {
 				continue // went with its sheet, as the cells did
 			}
-			if _, at := movedTo(f, home); ok && f.Where != "" && at == "" {
+			if _, at := movedTo(f, home); ok && f.Where != "" && at == "" && f.Kind != xlsx.FeaturePivot {
 				continue // with its cells
 			}
 		}

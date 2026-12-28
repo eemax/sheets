@@ -180,6 +180,13 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		}
 	}
 	formatted := func(sheet string) bool { return len(opts.Sheets) == 0 || nameIn(sheet, opts.Sheets) }
+	for _, s := range wb.Sheets {
+		if formatted(s.Name) {
+			if err := checkPivot(s, nil, grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	// The record decides which conditional formats stay; the rest go
 	// before excelize opens the file (see stripConds).
 	recs, drop, err := rawRecords(data)

@@ -161,6 +161,9 @@ type sortPlan struct {
 func (g *sorting) plan() (sortPlan, error) {
 	r, keys, sheet := g.r, g.keys, g.s.Name
 	p := sortPlan{res: SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}}
+	if err := checkPivot(g.s, nil, r); err != nil {
+		return p, err
+	}
 	if r.Rows() < 2 {
 		return p, nil
 	}

@@ -1010,6 +1010,18 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 				lost, changed = foundByEither(lost, changed, l, c)
 			}
 		}
+		if slices.ContainsFunc(fa, func(f xlsx.Feature) bool { return f.Kind == xlsx.FeaturePivot }) {
+			// A source is still checked when the file was too large to lint.
+			a, b := before, after
+			if a == nil {
+				a, _ = xlsx.ReadBytes(s.before)
+			}
+			if b == nil {
+				b, _ = xlsx.ReadBytes(s.after)
+			}
+			l, c := pivotChanges(a, b, s.renamed())
+			lost, changed = append(l, lost...), append(c, changed...)
+		}
 		r.Did = append(slices.Clip(r.Did), s.leftBehind(fa, fb)...)
 		r.FeaturesLost = len(lost)
 		r.FeaturesLostList = lost[:min(len(lost), changeListed)]

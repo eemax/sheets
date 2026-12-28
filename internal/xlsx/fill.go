@@ -120,6 +120,9 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	} else {
 		rest.R1 = start.R2 + 1
 	}
+	if err := e.checkPivot(sheet, rest); err != nil {
+		return res, err
+	}
 	over := e.heldIn(sheet, rest)
 	e.give(sheet, rest)
 	if err := e.checkTotals(sheet, rest); err != nil {

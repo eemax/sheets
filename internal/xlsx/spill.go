@@ -78,6 +78,11 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			old = here
 		}
 		want := grid.Range{R1: k.row, C1: k.col, R2: k.row + a.Rows - 1, C2: k.col + a.Cols - 1}
+		if e.entered[k] != 0 && want.Rows()*want.Cols() > 1 {
+			if err := checkPivot(s, nil, want); err != nil {
+				return false, err
+			}
+		}
 		blocked, merged := spillBlocked(s, e.tableRanges(sheet), want, old, k.row, k.col)
 		// What this pass laid out is not in s yet.
 		before := laid[strings.ToLower(sheet)]
@@ -89,10 +94,13 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			blocked = true
 		}
 		if blocked {
+			pivotErr := checkPivot(s, nil, want)
 			want = here
 			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: "#SPILL!"}
 			res.dropped[k] = "#SPILL!: the result would cover cells that hold values; clear them"
-			if merged {
+			if pivotErr != nil {
+				res.dropped[k] = "#SPILL!: " + pivotErr.Error()
+			} else if merged {
 				res.dropped[k] = "#SPILL!: the result would cover merged cells; unmerge them"
 			}
 		}
@@ -194,7 +202,7 @@ func spillBlocked(s *grid.Sheet, tables []grid.Range, want, old grid.Range, row,
 	if want.R2 > grid.MaxRows || want.C2 > grid.MaxCols {
 		return true, false
 	}
-	if want.Rows()*want.Cols() > 1 && overlaps(tables, []grid.Range{want}) {
+	if want.Rows()*want.Cols() > 1 && (overlaps(tables, []grid.Range{want}) || checkPivot(s, nil, want) != nil) {
 		return true, false // nothing spills in an Excel table
 	}
 	s.Each(want, func(r, c int, cell *grid.Cell) {

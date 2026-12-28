@@ -691,6 +691,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 		return RangeResult{}, err
 	}
 	r = e.stretch(sheet, r)
+	if err := e.checkPivot(sheet, r); err != nil {
+		return RangeResult{}, err
+	}
 	res := RangeResult{To: grid.FormatRef(sheet, r)}
 	if w.Contents {
 		if t, row, ok := e.tableEdge(sheet, r); ok && row == t.ref.R1 {
@@ -1189,6 +1192,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		res.Notes = append(res.Notes, fmt.Sprintf("INDIRECT in the copied formulas may resolve sheet-local names differently on %s", grid.QuoteSheet(to)))
 	}
 	for _, d := range targets {
+		if err := e.checkPivot(to, d); err != nil {
+			return res, err
+		}
 		if d.R2 > grid.MaxRows || d.C2 > grid.MaxCols {
 			return res, fmt.Errorf("copying %s to %s would run off the sheet", src, grid.CellName(d.R1, d.C1))
 		}

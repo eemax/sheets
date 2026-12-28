@@ -61,6 +61,11 @@ func roomFor(s *grid.Sheet, sheet string, used grid.Range, cols bool, at, n int)
 			return refuse("Excel table " + t.Name)
 		}
 	}
+	for _, p := range s.Pivots {
+		if off(p.Range) {
+			return &Refused{fmt.Errorf("this would push pivot table %s off the end of %s; move the pivot table in Excel first", p.Name, grid.QuoteSheet(sheet))}
+		}
+	}
 	for _, c := range s.Charts {
 		// One that starts on the sheet is cut short at its end, as Excel draws it.
 		if r, col, ok := grid.ParseCell(c.Anchor); ok && off(grid.Range{R1: r, C1: col, R2: r, C2: col}) {

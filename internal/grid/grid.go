@@ -101,6 +101,7 @@ type Sheet struct {
 	// WhatIf are the cells what-if data tables fill (Data > What-If
 	// Analysis > Data Table): Excel changes none of them alone.
 	WhatIf []Range
+	Pivots []Pivot
 	rows   [][]Cell
 	maxCol int
 	lent   bool // the list rows is another sheet's too: see Lend
@@ -765,6 +766,10 @@ func (s *Sheet) ownLists() {
 	s.FlatRows = slices.Clone(s.FlatRows)
 	s.Notes, s.Links = slices.Clone(s.Notes), slices.Clone(s.Links)
 	s.Spills, s.Arrays, s.WhatIf = slices.Clone(s.Spills), slices.Clone(s.Arrays), slices.Clone(s.WhatIf)
+	s.Pivots = slices.Clone(s.Pivots)
+	for i := range s.Pivots {
+		s.Pivots[i].Sources = slices.Clone(s.Pivots[i].Sources)
+	}
 	s.Tables, s.Charts = slices.Clone(s.Tables), slices.Clone(s.Charts)
 	for i := range s.Tables {
 		s.Tables[i].Columns, s.Tables[i].Calculated = slices.Clone(s.Tables[i].Columns), slices.Clone(s.Tables[i].Calculated)

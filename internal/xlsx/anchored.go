@@ -28,29 +28,6 @@ func (p pivotAt) String() string {
 	return fmt.Sprintf("the pivot table %s (%s)", p.name, grid.FormatRef(p.sheet, p.cells))
 }
 
-// pivotIn reads a pivot table's part, as w has moved it since.
-func pivotIn(b []byte, sheet string, w *follower) (pivotAt, bool) {
-	l := pivotLocation.Find(b)
-	if l == nil {
-		return pivotAt{}, false
-	}
-	a := attrsOf(string(l))
-	r, err := grid.ParseRange(a["ref"])
-	if err != nil {
-		return pivotAt{}, false
-	}
-	if n, _ := strconv.Atoi(a["rowPageCount"]); n > 0 {
-		r.R1 = max(1, r.R1-n-1) // and the empty row between
-	}
-	if w != nil && len(w.steps) > 0 {
-		var ok bool
-		if r, ok = w.place(r); !ok {
-			return pivotAt{}, false
-		}
-	}
-	return pivotAt{name: unescapeXML(attrsOf(string(wholeRoot.Find(b)))["name"]), sheet: sheet, cells: r}, true
-}
-
 // crosses tells whether rows (or columns, with cols) from..to put in before
 // from, or deleted, go through cells.
 func crosses(r grid.Range, cols bool, from, to int, insert bool) bool {
@@ -94,19 +71,14 @@ func (e *Editor) partRels(part string) []xRel {
 
 // pivotsOn are the pivot tables on a sheet, where they stand now.
 func (e *Editor) pivotsOn(sheet string) []pivotAt {
-	part, _, err := e.worksheetPart(sheet)
-	if err != nil {
+	sh := e.wb.Sheet(sheet)
+	if sh == nil {
 		return nil
 	}
 	var out []pivotAt
-	for _, r := range e.partRels(part) {
-		if !strings.HasSuffix(r.Type, "/pivotTable") {
-			continue
-		}
-		if b, ok := e.f.beside().Pkg.Load(r.Target); ok {
-			if p, ok := pivotIn(b.([]byte), sheet, e.patches.follow[sheet]); ok {
-				out = append(out, p)
-			}
+	for _, pv := range sh.Pivots {
+		if p, ok := pivotNow(sheet, pv, e.patches.follow[sheet]); ok {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -115,6 +87,9 @@ func (e *Editor) pivotsOn(sheet string) []pivotAt {
 // checkLines refuses rows or columns from..to of a sheet that would go
 // through a pivot table, or take one of several filters away.
 func (e *Editor) checkLines(sheet string, cols bool, from, to int, insert bool) error {
+	if err := canMovePivots(e.wb, sheet); err != nil {
+		return err
+	}
 	for _, p := range e.pivotsOn(sheet) {
 		if crosses(p.cells, cols, from, to, insert) {
 			what := "rows " + strconv.Itoa(from) + ":" + strconv.Itoa(to)
@@ -154,17 +129,17 @@ func (e *Editor) checkLines(sheet string, cols bool, from, to int, insert bool) 
 // checkPivotCells refuses to move cells from src to dst through a pivot table,
 // but for one moved whole.
 func (e *Editor) checkPivotCells(from string, src grid.Range, to string, dst grid.Range) error {
-	for _, x := range []struct {
-		sheet string
-		r     grid.Range
-		whole bool
-	}{{from, src, true}, {to, dst, false}} {
-		for _, p := range e.pivotsOn(x.sheet) {
-			if at := p.cells.Intersect(x.r); at.Empty() || x.whole && at == p.cells && strings.EqualFold(from, to) {
-				continue
-			}
-			return fmt.Errorf("%s reaches into %s, whose cells Excel does not let anyone move or replace by hand; nothing was changed", grid.FormatRef(x.sheet, x.r), p)
+	if err := canMovePivots(e.wb, from); err != nil {
+		return err
+	}
+	if err := e.checkPivot(to, dst); err != nil {
+		return err
+	}
+	for _, p := range e.pivotsOn(from) {
+		if at := p.cells.Intersect(src); at.Empty() || at == p.cells && strings.EqualFold(from, to) {
+			continue
 		}
+		return fmt.Errorf("%s reaches into %s; use cells outside it, or move the pivot table in Excel", grid.FormatRef(from, src), p)
 	}
 	return nil
 }

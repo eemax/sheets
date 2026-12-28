@@ -116,6 +116,9 @@ func (e *Editor) mergesReaching(sheet string, r grid.Range) ([]grid.Range, error
 
 // checkTableCells refuses cells an Excel table cannot take in.
 func (e *Editor) checkTableCells(sheet string, r grid.Range, own string) error {
+	if err := e.checkPivot(sheet, r); err != nil {
+		return err
+	}
 	for _, t := range e.tablesOn(sheet) {
 		if t.name != own && !t.ref.Intersect(r).Empty() {
 			return &CannotDo{fmt.Sprintf("%s overlaps Excel table %s, and a cell belongs to one table at most", r, t), fmt.Sprintf("sheets table resize %s, or sheets table remove %s", t.name, t.name)}

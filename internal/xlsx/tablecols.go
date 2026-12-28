@@ -309,10 +309,8 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			return "", refuse("they reach into Excel table %s", o)
 		}
 	}
-	for _, p := range e.pivotsOn(t.sheet) {
-		if !p.cells.Intersect(area).Empty() {
-			return "", refuse("they reach into %s", p)
-		}
+	if err := e.checkPivot(t.sheet, area); err != nil {
+		return "", err
 	}
 	ms, err := e.f.GetMergeCells(t.sheet)
 	if err != nil {
@@ -945,6 +943,9 @@ func (e *Editor) growBeside(sheet string) error {
 		}
 		if n == 0 {
 			continue
+		}
+		if err := e.checkPivot(sheet, grid.Range{R1: t.ref.R1, C1: t.ref.C2 + 1, R2: t.ref.R2, C2: t.ref.C2 + n}); err != nil {
+			return err
 		}
 		if err := e.rebase(i, len(t.columns), n, ""); err != nil {
 			return err

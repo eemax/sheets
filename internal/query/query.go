@@ -40,6 +40,7 @@ type Table struct {
 	// runs on in blocks under its header; a _section column names each
 	// record's.
 	Sections []string `json:"sections,omitempty"`
+	Pivots   []string `json:"pivot_tables,omitempty"`
 	Columns  []Column `json:"columns"`
 
 	wb       *grid.Workbook
@@ -174,6 +175,11 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 		}
 	}
 	t.Range = whole.String()
+	for _, p := range s.Pivots {
+		if !p.Range.Intersect(whole).Empty() {
+			t.Pivots = append(t.Pivots, p.Name+" ("+grid.FormatRef(s.Name, p.Range)+")")
+		}
+	}
 	if len(t.Sections) == 0 {
 		t.Sections = nil
 	}
@@ -787,6 +793,9 @@ func several(q string) bool {
 func (t *Table) noted() []string {
 	defer t.locked()()
 	notes := append(t.hidden(), t.leftOut()...)
+	for _, p := range t.Pivots {
+		notes = append(notes, t.Said()+" reads stored figures from pivot table "+p+"; refresh in Excel for current figures")
+	}
 	r := t.inferred
 	if r.R1 == 0 {
 		return notes

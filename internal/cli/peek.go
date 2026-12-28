@@ -14,6 +14,7 @@ import (
 
 type peekResult struct {
 	Sheet     string       `json:"sheet"`
+	Pivots    []pivotInfo  `json:"pivot_tables,omitempty"`
 	Tables    []peekTable  `json:"tables"`
 	Other     []regionInfo `json:"other_regions,omitempty"`
 	More      int          `json:"more_tables,omitempty"`
@@ -94,8 +95,10 @@ which others.`,
 			res := peekResult{Sheet: s.Name, Tables: []peekTable{}}
 			var regions []analyze.Region
 			if explicit {
+				res.Pivots = pivotTables(s, &rg)
 				regions = []analyze.Region{analyze.Classify(wb, s, rg)}
 			} else {
+				res.Pivots = pivotTables(s, nil)
 				regions = analyze.Regions(wb, s)
 			}
 			for _, reg := range regions {
@@ -272,7 +275,8 @@ func enumList(values []string) string {
 }
 
 func (a *app) printPeek(file string, wb *grid.Workbook, s *grid.Sheet, res peekResult, sample int) {
-	if len(res.Tables) == 0 && len(res.Other) == 0 {
+	a.printPivots(res.Pivots)
+	if len(res.Tables) == 0 && len(res.Other) == 0 && len(res.Pivots) == 0 {
 		a.printf("%s is empty\n", grid.QuoteSheet(s.Name))
 		return
 	}

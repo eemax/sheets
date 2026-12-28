@@ -30,6 +30,9 @@ func (b band) area() grid.Range {
 // what says why they move.
 func (e *Editor) checkBand(b band, n int, what string) error {
 	area := b.area()
+	if err := e.checkPivot(b.sheet, area); err != nil {
+		return err
+	}
 	refuse := func(why string, args ...any) error {
 		return fmt.Errorf("%s moves the cells below it, in columns %s:%s, and %s; nothing was changed", what, grid.ColName(b.c1), grid.ColName(b.c2), fmt.Sprintf(why, args...))
 	}

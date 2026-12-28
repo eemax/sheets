@@ -757,6 +757,9 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if err != nil {
 		return err
 	}
+	if err := s.checkPivot(name, grid.Range{R1: row, C1: col, R2: row, C2: col}); err != nil {
+		return err
+	}
 	if m, ok, _ := hiddenIn(s.mergesNow(name), row, col); ok {
 		if v.IsEmpty() {
 			return nil
@@ -904,18 +907,19 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return errUpgrade // arrays whose results move: the full editor
 	}
-	for _, part := range s.p.sheetParts(s.parts[name]).pivots {
-		if b, err := s.p.read(part); err == nil {
-			from, to := op.at, op.at
-			if op.kind == 'd' {
-				from, to = op.from, op.to
-			}
-			if p, ok := pivotIn(b, name, s.follower(name)); ok && crosses(p.cells, false, from, to, op.kind == 'i') {
-				return errUpgrade // the full editor refuses it
-			}
+	sh := s.wb.Sheet(name)
+	if err := canMovePivots(s.wb, name); err != nil {
+		return err
+	}
+	for _, pv := range sh.Pivots {
+		from, to := op.at, op.at
+		if op.kind == 'd' {
+			from, to = op.from, op.to
+		}
+		if p, ok := pivotNow(name, pv, s.follower(name)); !ok || crosses(p.cells, false, from, to, op.kind == 'i') {
+			return errUpgrade // the full editor refuses it
 		}
 	}
-	sh := s.wb.Sheet(name)
 	// Dynamic arrays on the sheet: their results would need moving cell
 	// by cell, with their metadata.
 	if len(sh.Spills) > 0 {
