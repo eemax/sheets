@@ -1187,6 +1187,11 @@ func (s *StreamEditor) Evaluate(sheet string, row, col int) (grid.Cell, string, 
 	if s.res == nil {
 		return grid.Cell{}, "computed when the file is saved", false
 	}
+	if sh := s.wb.Sheet(sheet); sh != nil {
+		if _, in := sh.WhatIfAt(row, col); in {
+			return grid.Cell{}, whatIfNote, false
+		}
+	}
 	if s.res.unsure[keyOf(sheet, row, col)] {
 		return grid.Cell{}, whenExcel(s.res.dropped[keyOf(sheet, row, col)]), false
 	}

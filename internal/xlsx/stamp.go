@@ -300,11 +300,12 @@ func (p *pkg) restamp(parts map[string][]byte, unsure string) error {
 }
 
 var (
-	valueElem = regexp.MustCompile(`(?s)<v\s*/>|<v(?:\s[^>]*)?>.*?</v>`)
-	typeAttr  = regexp.MustCompile(`\st="[^"]*"`)
-	formulaEl = regexp.MustCompile(`(?s)<f\b[^>]*/>|<f\b[^>]*>.*?</f>`)
-	arrayType = regexp.MustCompile(`^<f\b[^>]*\st="array"`)
-	refOfF    = regexp.MustCompile(`^<f\b[^>]*\sref="([^"]+)"`)
+	inlineResult = regexp.MustCompile(`(?s)<is\b[^>]*/>|<is\b[^>]*>.*?</is>`)
+	valueElem    = regexp.MustCompile(`(?s)<v\s*/>|<v(?:\s[^>]*)?>.*?</v>`)
+	typeAttr     = regexp.MustCompile(`\st="[^"]*"`)
+	formulaEl    = regexp.MustCompile(`(?s)<f\b[^>]*/>|<f\b[^>]*>.*?</f>`)
+	arrayType    = regexp.MustCompile(`^<f\b[^>]*\st="(?:array|dataTable)"`)
+	refOfF       = regexp.MustCompile(`^<f\b[^>]*\sref="([^"]+)"`)
 )
 
 // rewriteCells passes the cells of a worksheet part that want selects, by
@@ -431,6 +432,15 @@ func (p *cellCounter) of(b []byte, start int) string {
 
 func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
 
+// clearResult keeps the cell, its style and extensions, but not
+// an array or data table's cached value (which can be inline text).
+func clearResult(head, body []byte) []byte {
+	if bytes.Contains(body, []byte("<is")) {
+		body = inlineResult.ReplaceAll(body, nil)
+	}
+	return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+}
+
 // storeResults writes formula results into a worksheet part: res maps a
 // cell to its result, an Empty one meaning none. The other cells of an
 // array formula given a result (the rest of its spill range) hold values
@@ -467,7 +477,7 @@ func storeResults(b []byte, res map[string]grid.Cell) []byte {
 		}
 		head := m[:bytes.IndexByte(m, '>')+1]
 		body := m[len(head) : len(m)-len("</c>")]
-		return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+		return clearResult(head, body)
 	})
 }
 

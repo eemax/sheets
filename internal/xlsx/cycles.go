@@ -176,6 +176,12 @@ func (g *cycleGraph) filled(sheet string, row, col int) bool {
 // cycles finds the formulas in a circular reference, and those reading
 // one.
 func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt) {
+	return g.reaches(nil, true)
+}
+
+// reaches also finds formulas reading a result in doubt, however far away.
+// A cycle reaches itself; only actual members are listed in cycle.
+func (g *cycleGraph) reaches(doubt map[*formulaAt]bool, cycles bool) (reaching map[*formulaAt]bool, cycle []*formulaAt) {
 	fs := g.fs
 	// Tarjan's strongly connected components; each component comes out
 	// after every component it reaches, so "reaches a cycle" is known for
@@ -249,12 +255,15 @@ func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt)
 					inCycle = inCycle || w == v
 				}
 			}
-			reaches := inCycle
+			reaches := cycles && inCycle
 			for _, m := range members {
 				for _, w := range g.next(m) {
 					if c := comp[w]; c >= 0 && c != id && compReaches[c] {
 						reaches = true
 					}
+				}
+				if doubt != nil && int(m) < g.n && doubt[fs[m]] {
+					reaches = true
 				}
 				if inCycle && int(m) < g.n {
 					cycle = append(cycle, fs[m])

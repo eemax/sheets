@@ -343,6 +343,10 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	if b, err := p.raw(wbPath); err == nil {
 		wb.Respelled = !asExcel(b)
 	}
+	if c := wbx.Calc; c != nil {
+		wb.Iterate = truthy(c.Iterate)
+		wb.PrecisionAsDisplayed = c.FullPrecision == "0" || c.FullPrecision == "false"
+	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
 	var stamping fault.Group // while the sheets are read
 	defer stamping.Wait()
@@ -425,7 +429,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	for i, rd := range readings {
 		names[i] = rd.sh
 	}
-	p.early.named(wb, names, stale)
+	p.early.named(wb, names)
 	if v := p.stampOn(); stale && v != nil && !p.rowless { // it vouches for results, and here are none
 		p.sums = map[string]*partSum{}
 		for _, rd := range readings {
@@ -438,10 +442,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 			if p.vouches(v) {
 				stamped = &stamp{unsure: v.unsure, early: v.early}
 			}
-			p.early.judged(stamped)
 		})
-	} else {
-		p.early.judged(nil)
 	}
 	for _, read := range each {
 		if p.rowless {
@@ -541,6 +542,11 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		wb.Names = append(wb.Names, dn)
 	}
 	if stamped != nil && stamped.early && doubtHidden(wb) {
+		pending = true
+	}
+	if extra, err := doubtExcel(wb, p.early != nil); err != nil {
+		return nil, nil, nil, err
+	} else if extra {
 		pending = true
 	}
 	if pending {
@@ -771,6 +777,8 @@ type xWorkbook struct {
 		Date1904 string `xml:"date1904,attr"`
 	} `xml:"workbookPr"`
 	Calc *struct {
+		FullPrecision  string `xml:"fullPrecision,attr"`
+		Iterate        string `xml:"iterate,attr"`
 		FullCalcOnLoad string `xml:"fullCalcOnLoad,attr"`
 	} `xml:"calcPr"`
 	Sheets []xSheet      `xml:"sheets>sheet"`

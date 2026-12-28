@@ -25,7 +25,7 @@ const crossCheck = 16
 
 // resolver turns names and tables into ranges, as they are now.
 func (s *StreamEditor) resolver() *resolver {
-	rs := &resolver{names: map[string][]nameDef{}, sheets: s.wb.SheetNames()}
+	rs := &resolver{excelModes: modesOf(s.wb), names: map[string][]nameDef{}, sheets: s.wb.SheetNames()}
 	for _, n := range s.wb.Names {
 		k := strings.ToLower(n.Name)
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.nameNow(n.Ref)})
@@ -501,6 +501,13 @@ func (b *cellsBook) Cell(sheet string, row, col int) (engine.Value, string) {
 	e := b.cells.get(sheet, row, col)
 	switch {
 	case e.v != nil:
+		if e.v.Pending && b.rs != nil {
+			for _, rg := range b.rs.tablesOf[strings.ToLower(sheet)] {
+				if rg.Contains(row, col) {
+					return engine.Unknown(tableRead(sheet, row, col)), ""
+				}
+			}
+		}
 		return cellToCalc(*e.v), ""
 	case e.f != nil:
 		if calc := calcOf(e.f); calc != "" {

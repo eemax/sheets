@@ -595,6 +595,8 @@ type Workbook struct {
 	Names    []DefinedName
 	Formats  []Format // indexed by Cell.Fmt; Formats[0] is General
 	Date1904 bool
+	// Calculation settings that change how Excel gets a result.
+	PrecisionAsDisplayed, Iterate bool
 	// Styled counts the entries of styling sheets recorded (sheets style
 	// --list), kept as hidden names that Names leaves out.
 	Styled int

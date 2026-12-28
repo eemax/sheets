@@ -288,6 +288,7 @@ func (x *depIndex) ready() {
 // (see placeNames) and then only read: the versions of a held workbook share one,
 // and several goroutines ask it at once.
 type resolver struct {
+	excelModes
 	names  map[string][]nameDef // lower-cased name → definitions
 	tables []tableNow
 	// renames gives a formula the names of table columns renamed after
@@ -315,6 +316,22 @@ type nameDef struct {
 func (e *Editor) resolver() *resolver {
 	rs := &resolver{names: map[string][]nameDef{}}
 	rs.sheets = e.f.GetSheetList()
+	if e.wb != nil {
+		rs.excelModes = modesOf(e.wb)
+		if len(rs.tablesOf) > 0 {
+			rs.tablesOf = nil
+			for _, sheet := range rs.sheets {
+				if sh := e.wb.Sheet(sheet); sh != nil && len(sh.WhatIf) > 0 {
+					moved := e.whatIfOn(sheet)
+					for _, was := range sh.WhatIf {
+						if now, ok := moved[was]; ok {
+							rs.addWhatIf(sheet, now)
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") {
 			continue
@@ -367,7 +384,7 @@ func (e *Editor) resolver() *resolver {
 
 // wbResolver is the resolver of a workbook as read.
 func wbResolver(wb *grid.Workbook) *resolver {
-	rs := &resolver{names: map[string][]nameDef{}, sheets: wb.SheetNames()}
+	rs := &resolver{excelModes: modesOf(wb), names: map[string][]nameDef{}, sheets: wb.SheetNames()}
 	for _, n := range wb.Names {
 		k := strings.ToLower(n.Name)
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), n.Ref})
@@ -1009,6 +1026,16 @@ func computeResults(st calcState) (calcResult, error) {
 				reach(f)
 			}
 		}
+		// A data table can depend on any cell the model reads. Any
+		// content change can therefore reach it and all its readers.
+		if len(rs.tablesOf) > 0 {
+			for i, f := range list {
+				if rs.readsWhatIf(reads.reads[i].values) != "" {
+					reach(f)
+				}
+			}
+			out.clearWhatIf(rs)
+		}
 		for _, f := range rowsRead {
 			reach(f)
 		}
@@ -1204,9 +1231,13 @@ func computeResults(st calcState) (calcResult, error) {
 				out.arrays[key] = spilled{f.sheet, a}
 			}
 		}
-		if !ok && plan.keeps(f) && j.outside(f) && !(why == arrayNotFilled && st.deferArrays) {
-			// It reads another workbook, or a formula that does, whatever else
-			// is unknown of it. Its result stays, and is not vouched for.
+		// An untouched result Excel alone can calculate stays in the
+		// file (it may even be the starting point of iteration), never
+		// in a calculation. An edit that reaches it invalidates it.
+		keptMode := !ok && !must[f] && f.staleRes != nil && (rs.precision || rs.iterate && (j.cycle[f] || strings.Contains(why, iterateNote)) || len(rs.tablesOf) > 0 && strings.Contains(why, whatIfNote))
+		if keptMode || !ok && plan.keeps(f) && j.outside(f) && !(why == arrayNotFilled && st.deferArrays) {
+			// As for links to another workbook, the stamp does not
+			// vouch for a result that stays for Excel's sake.
 			if out.unsure == nil {
 				out.unsure = map[cellKey]bool{}
 			}
@@ -1242,6 +1273,7 @@ func computeResults(st calcState) (calcResult, error) {
 				left++
 			case f.unprefixed:
 				unprefixed = append(unprefixed, ref)
+			case why == iterateNote && len(j.members) > 0: // said once for the cycle
 			case !strings.HasPrefix(why, "circular reference"):
 				unsupported = append(unsupported, fmt.Sprintf("%s (%s)", ref, why))
 			}
@@ -1264,7 +1296,11 @@ func computeResults(st calcState) (calcResult, error) {
 		if len(cycle) > 8 {
 			list = append(list, fmt.Sprintf("and %d more", len(cycle)-8))
 		}
-		if len(cycle) == 1 {
+		if rs.iterate {
+			out.warnings = append(out.warnings, "iterative calculation is on: sheets cannot calculate this circular reference or its dependents; recalculate in Excel: "+strings.Join(list, ", "))
+		} else if rs.precision {
+			out.warnings = append(out.warnings, precisionNote)
+		} else if len(cycle) == 1 {
 			out.warnings = append(out.warnings, fmt.Sprintf("circular reference: %s refers to itself, so Excel cannot compute it; it has no stored result", list[0]))
 		} else {
 			out.warnings = append(out.warnings, fmt.Sprintf("circular reference: %d formulas refer to each other, so Excel cannot compute them; they have no stored result: %s",
@@ -1400,6 +1436,9 @@ func (e *Editor) EvalAt(sheet string, row, col int, text string) (v [][]grid.Cel
 	wb, err := e.stateNow()
 	if err != nil {
 		return nil, err.Error(), false
+	}
+	if e.wb != nil && e.wb.PrecisionAsDisplayed {
+		return nil, precisionNote, false
 	}
 	rs := wbResolver(wb)
 	stored := formula.ToFile(text)

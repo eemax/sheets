@@ -190,12 +190,22 @@ func ghosts(spills map[[2]int]grid.Range) func(row, col int) bool {
 // checkTold refuses to take cells elsewhere that hold something sheets cannot read (a
 // date that is none, a number of letters): they would come out empty there.
 func checkTold(s *grid.Sheet, r grid.Range, spills map[[2]int]grid.Range, verb string) error {
+	if verb == "copy" {
+		for _, rg := range s.WhatIf {
+			if !r.Intersect(rg).Empty() {
+				return fmt.Errorf("cannot copy values from %s: recalculate and copy them in Excel", whatIfNamed(s.Name, rg))
+			}
+		}
+	}
 	var untold []string
 	var ghost func(row, col int) bool
 	s.Each(r, func(row, col int, c *grid.Cell) {
 		if !c.Pending || c.Formula != "" {
 			return
 		}
+		if _, ok := s.WhatIfAt(row, col); ok {
+			return
+		} // checkWhatIf handles a move
 		if ghost == nil {
 			ghost = ghosts(spills)
 		}

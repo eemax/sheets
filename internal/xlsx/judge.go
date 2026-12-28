@@ -144,7 +144,7 @@ func (j *judge) doubt(f *formulaAt) string {
 	}
 	j.asking[f] = true
 	defer delete(j.asking, f)
-	r := judgedOf(j.eng.Compute(f.sheet, f.row, f.col))
+	r := j.judged(j.eng.Compute(f.sheet, f.row, f.col))
 	if r.err != nil {
 		return r.note
 	}
@@ -210,7 +210,7 @@ func (j *judge) result(f *formulaAt) *judged {
 			defer delete(j.asking, f)
 		}
 		before := engine.EpochUses()
-		r = judgedOf(j.eng.Compute(f.sheet, f.row, f.col))
+		r = j.judged(j.eng.Compute(f.sheet, f.row, f.col))
 		if j.eng.Date1904 && r.err == nil && engine.EpochUses() != before {
 			r = &judged{note: date1904Note, err: errUnsupported}
 		}
@@ -256,6 +256,14 @@ func (j *judge) evalOf(f *formulaAt) *judged {
 		return j.evals[i]
 	}
 	return j.others[f]
+}
+
+func (j *judge) judged(v engine.Value) *judged {
+	r := judgedOf(v)
+	if j.rs.iterate && v.Kind == engine.Error && v.Str == engine.ErrCycle {
+		r.note = iterateNote
+	}
+	return r
 }
 
 // judgedOf reads an engine value: unknown ones carry why.
@@ -341,11 +349,25 @@ func (j *judge) static(v int) string {
 
 func (j *judge) staticOf(v int) string {
 	f := j.g.fs[v]
-	if j.cycle[f] {
-		return "circular reference: Excel cannot compute it"
-	}
 	if f.unprefixed {
 		return unprefixedNote(f.text)
+	}
+	if j.cycle[f] {
+		if j.rs.iterate {
+			return iterateNote
+		}
+		if !j.rs.precision {
+			return "circular reference: Excel cannot compute it"
+		}
+	}
+	if j.rs.precision {
+		return precisionNote
+	}
+	if len(j.rs.tablesOf) > 0 {
+		refs, _ := j.rs.valueReads(f)
+		if why := j.rs.readsWhatIf(refs); why != "" {
+			return why
+		}
 	}
 	// What the calculator cannot do at all says more than why it is not
 	// trusted here.

@@ -10,8 +10,8 @@ import (
 // Sheets copied from one another may share it: each list is known by where it is in
 // memory, and one that is another now is gone through anew.
 type finds struct {
-	mu             sync.Mutex
-	arrays, spills rangeIndex
+	mu                     sync.Mutex
+	arrays, spills, whatIf rangeIndex
 }
 
 // fewRanges are gone through one by one.
@@ -19,6 +19,17 @@ const fewRanges = 8
 
 // ArrayAt is the first of Arrays that a cell lies in.
 func (s *Sheet) ArrayAt(row, col int) (Range, bool) { return s.inOne(row, col, false) }
+
+// WhatIfAt is the first what-if data table that fills a cell.
+func (s *Sheet) WhatIfAt(row, col int) (Range, bool) {
+	if len(s.WhatIf) == 0 {
+		return Range{}, false
+	}
+	if s.finds == nil {
+		return containing(s.WhatIf, row, col)
+	}
+	return s.inRanges(s.WhatIf, row, col, &s.finds.whatIf)
+}
 
 // SpillAt is the first of Spills that a cell lies in.
 func (s *Sheet) SpillAt(row, col int) (Range, bool) { return s.inOne(row, col, true) }
@@ -37,14 +48,25 @@ func (s *Sheet) inOne(row, col int, spills bool) (Range, bool) {
 	if len(list) == 0 {
 		return Range{}, false
 	}
-	if s.finds == nil || len(list) < fewRanges {
-		i := slices.IndexFunc(list, func(r Range) bool { return r.Contains(row, col) })
-		if i < 0 {
-			return Range{}, false
-		}
-		return list[i], true
+	if s.finds == nil {
+		return containing(list, row, col)
 	}
-	x := s.finds.of(list, spills)
+	return s.inRanges(list, row, col, s.finds.index(spills))
+}
+
+func containing(list []Range, row, col int) (Range, bool) {
+	i := slices.IndexFunc(list, func(r Range) bool { return r.Contains(row, col) })
+	if i < 0 {
+		return Range{}, false
+	}
+	return list[i], true
+}
+
+func (s *Sheet) inRanges(list []Range, row, col int, at *rangeIndex) (Range, bool) {
+	if len(list) < fewRanges {
+		return containing(list, row, col)
+	}
+	x := s.finds.of(list, at)
 	i, ok := x.cells[[2]int{row, col}]
 	for _, j := range x.large {
 		if (!ok || j < i) && list[j].Contains(row, col) {
@@ -70,7 +92,7 @@ func (s *Sheet) fromOne(row, col int, spills bool) (Range, bool) {
 		}
 		return list[i], true
 	}
-	if i, ok := s.finds.of(list, spills).starts[[2]int{row, col}]; ok {
+	if i, ok := s.finds.of(list, s.finds.index(spills)).starts[[2]int{row, col}]; ok {
 		return list[i], true
 	}
 	return Range{}, false
@@ -86,13 +108,16 @@ type rangeIndex struct {
 	large  []int
 }
 
-func (f *finds) of(list []Range, spills bool) rangeIndex {
+func (f *finds) index(spills bool) *rangeIndex {
+	if spills {
+		return &f.spills
+	}
+	return &f.arrays
+}
+
+func (f *finds) of(list []Range, at *rangeIndex) rangeIndex {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	at := &f.arrays
-	if spills {
-		at = &f.spills
-	}
 	if at.first == &list[0] && at.n == len(list) {
 		return *at
 	}

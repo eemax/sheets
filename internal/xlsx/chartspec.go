@@ -103,7 +103,11 @@ func cellsOf(wb *grid.Workbook, ref string) (cells []*grid.Cell, ok bool) {
 	}
 	for row := r.R1; row <= r.R2; row++ {
 		for col := r.C1; col <= r.C2; col++ {
-			cells = append(cells, wb.Value(s, row, col))
+			c := wb.Value(s, row, col)
+			if c != nil && c.Pending {
+				c = nil
+			} // a cached result is not a point
+			cells = append(cells, c)
 		}
 	}
 	return cells, true

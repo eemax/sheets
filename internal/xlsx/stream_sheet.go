@@ -303,7 +303,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 				q.write(row)
 				continue
 			}
-			if j.expand || len(stale) > 0 || bytes.Contains(row, []byte("array")) {
+			if j.expand || len(stale) > 0 || bytes.Contains(row, []byte("array")) || bytes.Contains(row, []byte("dataTable")) {
 				// What an array's cells held is found as its formula is passed.
 				q.flush()
 				bw.Write(j.row(row, len(start), rOrig, rNow, edits, res, cols, &stale))
@@ -585,7 +585,7 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res rowResu
 					return cell
 				}
 				body := cell[startLen : len(cell)-len("</c>")]
-				return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+				return clearResult(head, body)
 			}
 		}
 	}

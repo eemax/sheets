@@ -277,7 +277,7 @@ func (a *app) whyUnknown(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, ref st
 	name := func(sheet string, row, col int) string {
 		return grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
-	res := cellReason{Cell: name(s.Name, rg.R1, rg.C1)}
+	res := cellReason{Cell: name(s.Name, rg.R1, rg.C1), Formula: dataTableText(s, rg.R1, rg.C1)}
 	if c := s.At(rg.R1, rg.C1); c != nil && c.Formula != "" {
 		res.Formula = "=" + formula.ShowAt(c.Formula)
 	}
@@ -298,7 +298,11 @@ func (a *app) whyUnknown(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, ref st
 	default:
 		at, there := wb.Sheet(from.Sheet), ""
 		if at != nil {
-			there = " =" + formula.ShowAt(at.Get(from.Row, from.Col).Formula)
+			if table := dataTableText(at, from.Row, from.Col); table != "" {
+				there = " " + table
+			} else {
+				there = " =" + formula.ShowAt(at.Get(from.Row, from.Col).Formula)
+			}
 		}
 		a.printf("%s %s has no result sheets can know, for it reads %s%s: %s\n", res.Cell, res.Formula, res.From, there, res.Why)
 	}
@@ -735,6 +739,8 @@ func rootReason(why string) (root string, via bool) {
 // to another workbook.
 func whenExcel(root string, n int) string {
 	switch {
+	case strings.Contains(root, "what-if data table") || strings.Contains(root, "iterative calculation") || strings.Contains(root, "precision as displayed"):
+		return "; recalculate in Excel"
 	case strings.Contains(root, "#NAME?") || strings.HasPrefix(root, "circular"):
 		return ""
 	case strings.Contains(root, "another workbook"):
@@ -841,10 +847,19 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 // date that is none), but for those said already.
 func untoldFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding) {
 	for _, s := range wb.Sheets {
+		for _, rg := range s.WhatIf {
+			out = append(out, checkFinding{Rule: "what-if-data-table", Severity: lint.Warning, Sheet: s.Name, Cells: []string{rg.String()}, Count: 1, Message: "the results of this what-if data table are unknown to sheets, even where stored; recalculate in Excel"})
+		}
 		f := checkFinding{Rule: "no-value", Severity: lint.Warning, Sheet: s.Name,
 			Message: "the file holds something here that is no value, so it reads as ? and what refers to it cannot be told: write a value"}
 		s.Each(s.Used(), func(row, col int, c *grid.Cell) {
 			if !c.Pending || c.Formula != "" {
+				return
+			}
+			if _, ok := s.WhatIfAt(row, col); ok {
+				return
+			}
+			if _, ok := s.ArrayAt(row, col); ok {
 				return
 			}
 			at := grid.CellName(row, col)

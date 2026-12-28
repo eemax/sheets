@@ -20,21 +20,19 @@ type early struct {
 	more sync.Cond
 
 	book   *grid.Workbook // its sheets without cells; nil until they are known
-	stale  bool           // the results the file holds stand only where stamp says
-	said   bool           // by stamp
-	stamp  *stamp
 	sheets map[string]*earlySheet
 	done   bool // all is read, or it failed
 }
 
 // earlySheet is a sheet while it is read.
 type earlySheet struct {
-	in     *early
-	name   string
-	part   string
-	pieces []*rowsRead // those read, with all before them
-	wait   map[int]*rowsRead
-	ended  *sightPart // once all of its part is read
+	in       *early
+	name     string
+	waitFrom int // a table or array may fill this row and the next pieces
+	part     string
+	pieces   []*rowsRead // those read, with all before them
+	wait     map[int]*rowsRead
+	ended    *sightPart // once all of its part is read
 }
 
 func newEarly() *early {
@@ -64,7 +62,7 @@ func (e *early) find(name string) *earlySheet {
 }
 
 // named says which sheets there are, before any is read.
-func (e *early) named(wb *grid.Workbook, names []*grid.Sheet, stale bool) {
+func (e *early) named(wb *grid.Workbook, names []*grid.Sheet) {
 	if e == nil {
 		return
 	}
@@ -76,19 +74,8 @@ func (e *early) named(wb *grid.Workbook, names []*grid.Sheet, stale bool) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.book, e.stale = book, stale
+	e.book = book
 	e.more.Broadcast()
-}
-
-// judged says which results of a file that says to work them out anew stand all the
-// same; nil: none.
-func (e *early) judged(s *stamp) {
-	if e == nil {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.said, e.stamp = true, s
 }
 
 // end says that the reading is over.
@@ -113,6 +100,9 @@ func (s *earlySheet) read(n int, rd *rowsRead) {
 	for next := s.wait[len(s.pieces)]; next != nil; next = s.wait[len(s.pieces)] {
 		delete(s.wait, len(s.pieces))
 		s.pieces = append(s.pieces, next)
+		if s.waitFrom == 0 && (len(next.cells.WhatIf) > 0 || slices.ContainsFunc(next.cells.Arrays, func(r grid.Range) bool { return r.Rows()*r.Cols() > 1 })) {
+			s.waitFrom = next.base + 1
+		}
 	}
 	s.in.more.Broadcast()
 }
@@ -205,7 +195,7 @@ func (st *State) EarlyEnd(sheet string) int {
 	if s == nil {
 		return 0
 	}
-	if s.upTo() < grid.MaxRows {
+	if s.upTo() < grid.MaxRows || s.waitFrom > 0 {
 		return math.MaxInt
 	}
 	for _, p := range slices.Backward(s.pieces) {
@@ -233,7 +223,7 @@ func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, 
 			if s == nil {
 				return e.book, "", nil, true, true
 			}
-			if row <= s.upTo() {
+			if row <= s.upTo() && (s.waitFrom == 0 || row < s.waitFrom) {
 				return e.book, s.name, s.row(row), true, true
 			}
 		}
@@ -248,29 +238,9 @@ func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, 
 // EarlyValue tells whether what a cell EarlyRow gave holds is known before all of the
 // workbook is read. Of a formula it is not once that is so: Grid may hold it in doubt.
 func (st *State) EarlyValue(sheet string, row, col int, c *grid.Cell) bool {
-	if c.Pending {
-		return false
-	}
-	if c.Formula == "" {
-		return true
-	}
-	e := st.early.Load()
-	if e == nil {
-		return false
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.done {
-		return false
-	}
-	if !e.stale {
-		return true
-	}
-	if !e.said || e.stamp == nil || e.stamp.early { // see doubtHidden
-		return false
-	}
-	doubt := e.stamp.doubts(sheet)
-	return doubt == nil || !doubt(row, col)
+	// Even a stored formula can read a what-if table on a sheet
+	// that has not been read yet.
+	return !c.Pending && c.Formula == ""
 }
 
 // EarlySight is what a sheet looks like as far as it is read, down to row upTo. When whole,

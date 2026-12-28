@@ -26,7 +26,15 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 	if s == nil {
 		return "", CellAt{}
 	}
+	if _, ok := s.WhatIfAt(row, col); ok {
+		return whatIfNote, CellAt{s.Name, row, col}
+	}
 	cell := s.At(row, col)
+	if cell != nil && cell.Pending && cell.Formula == "" {
+		if a, ok := s.ArrayAt(row, col); ok && (a.R1 != row || a.C1 != col) {
+			return WhyUnknown(wb, sheet, a.R1, a.C1, acyclic)
+		}
+	}
 	if cell == nil || cell.Formula == "" || !cell.Pending {
 		return "", CellAt{}
 	}
@@ -287,6 +295,9 @@ func overFew(wb *grid.Workbook, list []*formulaAt, rs *resolver) *calc {
 // anything else: there must be none in the workbook.
 func firstUnknown(wb *grid.Workbook, sheet string, row, col int) (c *calc, at cellKey) {
 	rs := wbResolver(wb)
+	if len(rs.tablesOf) > 0 || rs.precision {
+		return nil, cellKey{}
+	}
 	type frame struct {
 		f    *formulaAt
 		refs []formula.Ref

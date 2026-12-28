@@ -290,6 +290,9 @@ loop:
 	case "array":
 		return c, fRef, "", nil
 	case "dataTable":
+		if fRef == "" {
+			fRef = grid.CellName(row, col)
+		}
 		return c, "", fRef, nil
 	}
 	return c, "", "", nil

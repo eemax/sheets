@@ -47,6 +47,9 @@ func (b *gridBook) Cell(sheet string, row, col int) (engine.Value, string) {
 	}
 	if c.Pending {
 		if f == "" { // who reads it cannot be told either
+			if _, in := s.WhatIfAt(row, col); in {
+				return engine.Unknown(tableRead(s.Name, row, col)), ""
+			}
 			return cellToCalc(c), ""
 		}
 		return engine.Value{}, f

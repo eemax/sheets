@@ -88,6 +88,8 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "a part of the file is broken"
 	case wb.Respelled:
 		f.slow = "its sheets are not written as Excel writes them"
+	case wb.Iterate || wb.PrecisionAsDisplayed:
+		f.slow = "it uses Excel calculation settings"
 	case wb.Linked != nil:
 		f.slow = "it links to another workbook"
 	case !s.spillsRest() || s.anyLegacy() || s.anyWhatIf():
@@ -462,6 +464,9 @@ func (st *State) Reads(sheet string, row, col int) (refs []formula.Ref, whole bo
 	if sh == nil {
 		return nil, true
 	}
+	if _, ok := sh.WhatIfAt(row, col); ok {
+		return nil, false
+	} // the model can read anything
 	c := sh.At(row, col)
 	if c == nil || c.Formula == "" {
 		return nil, true

@@ -617,6 +617,8 @@ func (e *Editor) Clear(sheet string) error {
 // link to another workbook only once that workbook is at hand.
 func whenExcel(note string) string {
 	switch {
+	case note == iterateNote || strings.Contains(note, whatIfNote):
+		return note
 	case strings.HasPrefix(note, "circular reference") || strings.Contains(note, "Excel computes it") || strings.Contains(note, "Excel updates it") || strings.Contains(note, "#NAME?"):
 		return note
 	case strings.Contains(note, "another workbook"):
@@ -635,6 +637,9 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 	res, err := e.results()
 	if err != nil {
 		return grid.Cell{}, err.Error(), false
+	}
+	if _, in := e.whatIfIn(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); in {
+		return grid.Cell{}, whatIfNote, false
 	}
 	if res.unsure[keyOf(sheet, row, col)] {
 		return grid.Cell{}, whenExcel(res.dropped[keyOf(sheet, row, col)]), false

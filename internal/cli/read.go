@@ -160,7 +160,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 			row := readRow{Row: r, Values: make([]any, shown.Cols())}
 			for c := shown.C1; c <= shown.C2; c++ {
 				row.Values[c-shown.C1] = jsonValue(wb, s, r, c, o.formulas)
-				if cell := s.At(r, c); cell != nil && (cell.Pending || cell.Kind == grid.Error) && !(o.formulas && cell.Formula != "") {
+				if cell := s.At(r, c); cell != nil && (cell.Pending || cell.Kind == grid.Error) && !(o.formulas && (cell.Formula != "" || dataTableText(s, r, c) != "")) {
 					lacks.cell(wb, s, r, c, "")
 				}
 			}
@@ -178,7 +178,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 			fields := make([]string, shown.Cols())
 			for c := shown.C1; c <= shown.C2; c++ {
 				fields[c-shown.C1] = cellText(wb, s, r, c, o.formulas, 0, cw == nil, true)
-				if cell := s.At(r, c); cell != nil && !(o.formulas && cell.Formula != "") {
+				if cell := s.At(r, c); cell != nil && !(o.formulas && (cell.Formula != "" || dataTableText(s, r, c) != "")) {
 					lacks.cell(wb, s, r, c, fields[c-shown.C1])
 				}
 			}
@@ -261,9 +261,23 @@ func (a *app) printGrid(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, formula
 	}
 }
 
+// dataTableText describes the formula that fills a what-if data table.
+// Excel stores no text to show or re-enter for it, even at the anchor.
+func dataTableText(s *grid.Sheet, row, col int) string {
+	if r, ok := s.WhatIfAt(row, col); ok {
+		return "[what-if data table " + r.String() + "]"
+	}
+	return ""
+}
+
 // cellText renders one cell for text output; exact, as other programs are to read it: a number
 // typed there keeps every digit, as in a CSV file sheets writes.
 func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, width int, escape, exact bool) string {
+	if formulas && len(s.WhatIf) > 0 {
+		if text := dataTableText(s, row, col); text != "" {
+			return text
+		}
+	}
 	c := s.At(row, col)
 	if c == nil || c.IsEmpty() {
 		return ""
@@ -289,6 +303,11 @@ func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, wid
 
 // jsonValue renders one cell as a typed JSON value.
 func jsonValue(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool) any {
+	if formulas && len(s.WhatIf) > 0 {
+		if text := dataTableText(s, row, col); text != "" {
+			return text
+		}
+	}
 	c := s.At(row, col)
 	if c == nil || c.IsEmpty() {
 		return nil
@@ -297,6 +316,9 @@ func jsonValue(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool) an
 		return "=" + engine.Shown(wb, s, row, col)
 	}
 	c = wb.Value(s, row, col)
+	if c.Pending {
+		return nil
+	}
 	switch c.Kind {
 	case grid.Number:
 		f := wb.FormatOf(c)

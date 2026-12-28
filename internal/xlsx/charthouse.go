@@ -992,7 +992,9 @@ func (o *openedCharts) book() (*grid.Workbook, error) {
 	}
 	if o.wb == nil {
 		wb, _, _, err := parseSheets(o.data, false, o.reads())
-		if err == nil && wb.Resolver != nil {
+		// Even a cached formula can read a what-if table or an
+		// iterative formula outside the part read for the chart.
+		if err == nil && (wb.Resolver != nil || slices.ContainsFunc(wb.Sheets, func(sh *grid.Sheet) bool { return len(sh.Formulas(lots)) > 0 })) {
 			wb, err = ReadBytes(o.data)
 		}
 		if err != nil {
