@@ -303,7 +303,7 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		return res, err
 	}
 	// A formula that named it before it was there has something to read.
-	if err := e.rereads(o.Name); err != nil {
+	if err := e.rereads(len(e.patches.tables) - 1); err != nil {
 		return res, err
 	}
 	if o.Total {
@@ -314,21 +314,26 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 	return res, e.told(len(e.patches.tables)-1, &res)
 }
 
-// rereads has the formulas that name a table computed again: what it covers
-// changed.
-func (e *Editor) rereads(name string) error {
+// rereads has the formulas that read a table computed again: what it covers
+// changed. Within the table, [Net] reads it just as Sales[Net] does.
+func (e *Editor) rereads(i int) error {
+	t, err := e.tableAt(i)
+	if err != nil {
+		return err
+	}
 	now, err := e.formulasNow()
 	if err != nil {
 		return err
 	}
 	for _, f := range now {
-		if formula.NamesTable(f.text, name) {
+		inside := t.ref.Contains(f.row, f.col) && strings.EqualFold(f.sheet, t.sheet)
+		if formula.NamesTable(f.text, t.name) || inside && strings.Contains(f.text, "[") && slices.Contains(formula.DepsOf(f.text).Tables, "") {
 			e.mustRecompute(f.sheet, f.row, f.col)
 		}
 	}
 	names := e.namesList()
 	for _, n := range names { // and those that read it through a name
-		if formula.NamesTable(n.text, name) {
+		if formula.NamesTable(n.text, t.name) {
 			if _, err := e.recomputeUsers(names, n.name, n.sheet); err != nil {
 				return err
 			}
@@ -341,11 +346,19 @@ const (
 	mainNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 )
 
-// told fills in what a table is now.
-func (e *Editor) told(i int, res *TableChange) error {
+func (e *Editor) tableAt(i int) (tableNow, error) {
 	t, ok := e.patches.tables[i].now(e.patches.rangeRewrites)
 	if !ok {
-		return fmt.Errorf("internal error: Excel table %s lost its place", e.patches.tables[i].name)
+		return t, fmt.Errorf("internal error: Excel table %s lost its place", e.patches.tables[i].name)
+	}
+	return t, nil
+}
+
+// told fills in what a table is now.
+func (e *Editor) told(i int, res *TableChange) error {
+	t, err := e.tableAt(i)
+	if err != nil {
+		return err
 	}
 	res.Table, res.Range = t.name, grid.FormatRef(t.sheet, t.ref)
 	e.edits++
@@ -588,9 +601,9 @@ func (e *Editor) filledAlike(sheet string, r grid.Range) ([]string, error) {
 // settle takes a table's part up to now: later changes go on from it.
 func (e *Editor) settle(i int) (*tableSource, tableNow, error) {
 	t := &e.patches.tables[i]
-	tn, ok := t.now(e.patches.rangeRewrites)
-	if !ok {
-		return nil, tn, fmt.Errorf("internal error: Excel table %s lost its place", t.name)
+	tn, err := e.tableAt(i)
+	if err != nil {
+		return nil, tn, err
 	}
 	if b, ok := tablePartNow(*t, e.patches.rangeRewrites); ok {
 		t.xml = b
@@ -1017,7 +1030,7 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 			}
 		}
 	}
-	if err := e.rereads(t.name); err != nil {
+	if err := e.rereads(i); err != nil {
 		return res, err
 	}
 	return res, e.told(i, &res)
@@ -1531,7 +1544,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		res.note("%s out of it, %s cells as they were: %s", map[bool]string{true: "a column is", false: countOf(len(dropped), "column") + " are"}[len(dropped) == 1],
 			map[bool]string{true: "its", false: "their"}[len(dropped) == 1], strings.Join(dropped, ", "))
 	}
-	if err := e.rereads(t.name); err != nil {
+	if err := e.rereads(i); err != nil {
 		return res, err
 	}
 	return res, e.told(i, &res)

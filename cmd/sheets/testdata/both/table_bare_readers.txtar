@@ -1,0 +1,34 @@
+# A calculated column as XlsxWriter writes it, without the table name.
+# Put the formulas in first so sheets does not add the name on entry.
+exec sheets set b.xlsx Data!A1 Net Data!B1 Share Data!A2 1 Data!A3 3 Data!A4 4
+exec sheets set b.xlsx Data!B2:B4 '=[[#This Row],Net]/SUM([Net])'
+exec sheets table add b.xlsx Data!A1:B4 --name Sales
+exec sheets check b.xlsx --fix
+exec sheets read b.xlsx Data!B2:B3 --formulas
+stdout '/SUM\(\[Net\]\)'
+exec sheets set b.xlsx Data!D1 '=B2*100'
+exec sheets table resize b.xlsx Sales A1:B3
+stdout '3 values moved'
+stdout 'Data!B2 0\.125 → 0\.25, Data!B3 0\.375 → 0\.75'
+stdout 'Data!D1 12\.5 → 25'
+stdout 'Data!B4 #VALUE!'
+exec sheets read b.xlsx Data!B4 --formulas
+stdout '/SUM\(Sales\[Net\]\)'
+exec sheets read b.xlsx Data!D1 --format csv
+stdout '^25$'
+! exec sheets check b.xlsx
+stdout '4 agree, 0 differ'
+exec sheets table resize b.xlsx Sales A1:B4
+stdout 'Data!B2 0\.25 → 0\.125'
+stdout 'Data!D1 25 → 12\.5'
+exec sheets check b.xlsx
+stdout '4 agree, 0 differ'
+stdout 'no problems found'
+
+# A change in the table's shape need not change a single input cell.
+exec sheets set s.xlsx Data!A1 Net Data!A2 3 Data!B1 Size Data!B2 '=ROWS([[#All],[Net]])'
+exec sheets table add s.xlsx Data!A1:B2 --name Sales
+exec sheets table total s.xlsx Sales Net=sum
+stdout 'Data!B2 2 → 3'
+exec sheets table total s.xlsx Sales --off
+stdout 'Data!B2 3 → 2'
