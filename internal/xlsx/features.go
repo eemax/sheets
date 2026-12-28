@@ -136,7 +136,7 @@ func featuresWithin(u *Unpacked, maxRules int) ([]Feature, int, error) {
 func features(u *Unpacked, maxRules int) ([]Feature, int, error) {
 	data := u.data
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, 0, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, 0, errCompound
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {

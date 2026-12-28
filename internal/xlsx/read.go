@@ -251,6 +251,8 @@ func noHeight(ht string) bool {
 	return err == nil && h == 0
 }
 
+var errCompound = errors.New("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+
 // oleMagic starts Compound File Binary files: legacy .xls, and .xlsx files
 // encrypted with a password.
 var oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
@@ -280,7 +282,7 @@ func parseSheets(data []byte, editing bool, last func(sheet string) int) (wb *gr
 
 func packageOf(data []byte) (*pkg, error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, errCompound
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {

@@ -181,6 +181,9 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 // workbook, which is the editor's from then on, and its layouts, nil where it
 // must be read (again).
 func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[string]*layout)) (*Editor, error) {
+	if bytes.HasPrefix(data, oleMagic) {
+		return nil, errCompound
+	}
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	was := data
 	var err error

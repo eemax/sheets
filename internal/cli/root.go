@@ -162,6 +162,9 @@ func (a *app) finish(err error) int {
 func (a *app) tell(done bool) {
 	a.tellLeft(done)
 	if done && !a.json {
+		if a.claims != nil && a.claims.excel != "" {
+			fmt.Fprintln(a.stderr, "warning:", a.claims.excel)
+		}
 		for _, t := range a.damage {
 			fmt.Fprintln(a.stderr, "warning:", t)
 		}
@@ -323,6 +326,9 @@ func (a *app) writeJSON(v any) error {
 		v = withNotice(v, "damage_warning", strings.Join(a.damage, "\n"))
 	}
 	if a.claims != nil {
+		if a.claims.excel != "" {
+			v = withNotice(v, "excel_warning", a.claims.excel)
+		}
 		if err := a.claims.undoErr; err != nil {
 			v = withNotice(v, "undo_warning", err.Error())
 		} else if cmd := a.undoCommand(); cmd != "" {

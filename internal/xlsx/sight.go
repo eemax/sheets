@@ -172,7 +172,7 @@ func Sights(data []byte) (*Sight, error) { return sightsOf(data, nil, "", true) 
 // parts hold that lies on it is left out but for its tables.
 func sightsOf(data []byte, read map[string]*sightPart, only string, all bool) (*Sight, error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, errCompound
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {

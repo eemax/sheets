@@ -140,6 +140,9 @@ func (st *State) Warm() { _, _ = st.factsOf() }
 
 // openParts reads the parts of a package an edit looks at.
 func (s *StreamEditor) openParts(data []byte) (err error) {
+	if bytes.HasPrefix(data, oleMagic) {
+		return errCompound
+	}
 	if data, err = splitNotes(withStyles(data)); err != nil {
 		return err
 	}

@@ -224,3 +224,25 @@ func TestWithoutOSLocks(t *testing.T) {
 		t.Fatalf("ignored a lock failure: %v", err)
 	}
 }
+
+func TestIncompleteLock(t *testing.T) {
+	for _, data := range []string{"", "sheets", "someone else's"} {
+		p := filepath.Join(t.TempDir(), "draft")
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(data); err != nil {
+			t.Fatal(err)
+		}
+		ours := data != "someone else's"
+		n := len(data)
+		if !ours {
+			n = 0
+		}
+		discardIncomplete(f, n)
+		if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) != ours {
+			t.Errorf("%q: %v", data, err)
+		}
+	}
+}

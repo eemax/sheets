@@ -205,6 +205,8 @@ func ColorNames() []string { return xlsx.ColorNames() }
 // FormatOf names the format of a file by its extension: xlsx or csv.
 func FormatOf(path string) (string, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
+	case ".xls":
+		return "", fmt.Errorf("%s: legacy .xls file. Save it as an unencrypted .xlsx in Excel", path)
 	case ".xlsx", ".xlsm", ".xltx", ".xltm":
 		return "xlsx", nil
 	case ".csv", ".tsv":

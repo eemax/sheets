@@ -105,7 +105,7 @@ func (c *Claim) try() (bool, error) {
 		return err != nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("cannot claim %s: %w", c.path, err)
+		return false, fmt.Errorf("cannot lock %s for editing: %w", c.path, err)
 	}
 	switch free, err := takeLock(f); {
 	case errors.Is(err, errors.ErrUnsupported):

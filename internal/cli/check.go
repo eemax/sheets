@@ -551,7 +551,7 @@ func changeGroups(cs []xlsx.Change) []checkChange {
 		case "stored":
 			msg = fmt.Sprintf("stored %s where there %s none (%s = %s)", countOf(n, "computed result"), map[bool]string{true: "was", false: "were"}[n == 1], cellName(c), showCell(c.After))
 		case "replaced":
-			msg = fmt.Sprintf("replaced %s %s with the computed %s (%s: %s → %s)", countOf(n, "result"), map[bool]string{true: "an earlier sheets stored", false: "marked out of date"}[c.Own], map[bool]string{true: "one", false: "ones"}[n == 1], cellName(c), showCell(c.Before), showCell(c.After))
+			msg = fmt.Sprintf("replaced %s %s with the computed %s (%s: %s → %s)", countOf(n, "result"), map[bool]string{true: "an earlier sheets stored", false: "marked out of date"}[c.Own], map[bool]string{true: "one", false: "ones"}[n == 1], cellName(c), showBeside(c.Before, c.After), showBeside(c.After, c.Before))
 		case "dropped":
 			root, _ := rootReason(c.Why)
 			msg = fmt.Sprintf("removed %s marked out of date that sheets cannot compute (%s)", countOf(n, "result"), root) + whenExcel(root, n)
@@ -566,6 +566,27 @@ func changeGroups(cs []xlsx.Change) []checkChange {
 }
 
 func cellName(c xlsx.Change) string { return grid.CellName(c.Row, c.Col) }
+
+// Show all the digits only when rounding would hide the difference.
+func showBeside(c, other grid.Cell) string {
+	v := showCell(c)
+	if v == showCell(other) {
+		switch c.Kind {
+		case grid.Number:
+			return grid.WholeNumber(c.Num)
+		case grid.Text:
+			a, b := []rune(c.Text), []rune(other.Text)
+			i := 0
+			for i < min(len(a), len(b)) && a[i] == b[i] {
+				i++
+			}
+			if i >= 40 {
+				return fmt.Sprintf("from character %d: %q", i+1, grid.Truncate(string(a[i:]), 40))
+			}
+		}
+	}
+	return v
+}
 
 // fixable are the findings a report makes of what --fix would change.
 func fixable(cs []xlsx.Change) []checkFinding {
@@ -595,7 +616,7 @@ func fixable(cs []xlsx.Change) []checkFinding {
 			}
 			f = checkFinding{Rule: "stale-result", Severity: lint.Error,
 				Message: fmt.Sprintf("%s a result "+whose+" that differs from what sheets computes (%s holds %s, sheets gets %s): sheets check --fix replaces %s",
-					countOf(n, "formula")+map[bool]string{true: " holds", false: " hold"}[n == 1], cellName(c), showCell(c.Before), showCell(c.After),
+					countOf(n, "formula")+map[bool]string{true: " holds", false: " hold"}[n == 1], cellName(c), showBeside(c.Before, c.After), showBeside(c.After, c.Before),
 					map[bool]string{true: "it", false: "them"}[n == 1])}
 		}
 		f.Sheet, f.Cells, f.Count = x.sheet, capCells(x.cells), n
@@ -690,7 +711,7 @@ func differFindings(ds []xlsx.Difference, saved bool) []checkFinding {
 		for i, d := range list {
 			cells = append(cells, grid.CellName(d.Row, d.Col))
 			if i < 2 {
-				ex = append(ex, fmt.Sprintf("%s =%s: "+whose+" %s, sheets %s", grid.CellName(d.Row, d.Col), formula.ShowAt(d.Formula), showCell(d.Excel), showCell(d.Calc)))
+				ex = append(ex, fmt.Sprintf("%s =%s: "+whose+" %s, sheets %s", grid.CellName(d.Row, d.Col), formula.ShowAt(d.Formula), showBeside(d.Excel, d.Calc), showBeside(d.Calc, d.Excel)))
 			}
 		}
 		n := len(list)

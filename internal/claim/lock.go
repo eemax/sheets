@@ -13,12 +13,16 @@ import (
 // A lock needs neither rename nor links. A contender can already lock
 // the empty file before the mark arrives. It holds the same OS lock,
 // but writes nothing, just as for an empty lock from an older command.
+const lockHeader = "sheets lock v1 \n"
+
 func openLock(name string) (f *os.File, made, readOnly bool, err error) {
 	f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 	if err == nil {
-		if _, err = io.WriteString(f, "sheets lock v1 \n"); err != nil {
-			f.Close()
-			return nil, false, false, err
+		if n, writeErr := io.WriteString(f, lockHeader); writeErr != nil {
+			// A full disk can leave even a new lock empty. Another
+			// command may already hold it, so take the lock first.
+			discardIncomplete(f, n)
+			return nil, false, false, writeErr
 		}
 		return f, true, false, nil
 	}
@@ -39,6 +43,18 @@ func openLock(name string) (f *os.File, made, readOnly bool, err error) {
 		readOnly = true
 	}
 	return f, false, readOnly, err
+}
+
+func discardIncomplete(f *os.File, written int) {
+	if free, err := takeLock(f); err == nil && free {
+		if st, err := f.Stat(); err == nil && st.Size() == int64(written) && names(st) == 1 {
+			if b, err := io.ReadAll(io.NewSectionReader(f, 0, int64(written))); err == nil && string(b) == lockHeader[:written] {
+				drop(f)
+				return
+			}
+		}
+	}
+	f.Close()
 }
 
 // No ID until a draft is recorded (and none on some systems). Only this

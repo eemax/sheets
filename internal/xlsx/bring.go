@@ -578,7 +578,7 @@ type bookParts struct {
 // openParts opens a workbook with its parts named and written as Excel does.
 func openParts(data []byte) (*bookParts, error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, errCompound
 	}
 	data, err := normalizeNotes(usualSheets(withStyles(data)))
 	if err != nil {

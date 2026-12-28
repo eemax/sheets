@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/spf13/cobra"
@@ -113,8 +115,9 @@ func mayWrite(cmd *cobra.Command, args []string) bool {
 // claims are the files a run of the program holds.
 type claims struct {
 	held     []*claim.Claim
-	done     bool // the run is over
-	recorded bool // this command actually wrote an undo entry
+	excel    string // a workbook with an Excel owner file beside it
+	done     bool   // the run is over
+	recorded bool   // this command actually wrote an undo entry
 	undoErr  error
 }
 
@@ -157,6 +160,12 @@ func (a *app) claim(file string) error {
 	h, err := claim.Take(file, waitFor())
 	if err == nil {
 		a.claims.held = append(a.claims.held, h)
+		if kind, _ := book.FormatOf(file); kind == "xlsx" {
+			owner := filepath.Join(filepath.Dir(file), "~$"+filepath.Base(file))
+			if st, e := os.Stat(owner); e == nil && st.Mode().IsRegular() {
+				a.claims.excel = fmt.Sprintf("Excel may have %s open (%s is present). Saving there can overwrite these changes", file, filepath.Base(owner))
+			}
+		}
 	}
 	return err
 }

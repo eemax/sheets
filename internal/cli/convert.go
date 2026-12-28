@@ -85,7 +85,11 @@ encoding and line breaks; formatting needs .xlsx.`,
 					return err
 				}
 				if wb.Format == "xlsx" {
-					return fmt.Errorf("%s is already an xlsx workbook; copy it instead", from)
+					source, dest := filepath.Ext(from), filepath.Ext(to)
+					if !strings.EqualFold(source, dest) {
+						return fmt.Errorf("convert cannot change %s to %s. Use Save As in Excel. Changing the extension alone can make the file unreadable", source, dest)
+					}
+					return fmt.Errorf("%s is already a %s workbook. To duplicate it, keep the same extension", from, source)
 				}
 				for _, s := range wb.Sheets {
 					u := s.Used()

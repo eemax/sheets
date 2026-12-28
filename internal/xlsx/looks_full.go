@@ -560,6 +560,9 @@ func (e *Editor) moveLooks(target string, cols bool, move func(r, c int) (int, i
 
 // openPkg reads a package's parts: its sheets' parts by name.
 func openPkg(data []byte) (*pkg, map[string]string, error) {
+	if bytes.HasPrefix(data, oleMagic) {
+		return nil, nil, errCompound
+	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, nil, err
