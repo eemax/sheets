@@ -42,6 +42,11 @@ func TestUnknownCommands(t *testing.T) {
 	wantError([]string{"--json", "read", "--badflag"}, "badflag")
 	wantError([]string{"sheet", "rename", "a.xlsx", "Next", "--json"}, "sheet rename <file> <sheet> <new-name>")
 	wantError([]string{"fmt", "a.xlsx", "Next", "--json"}, "fmt a.xlsx --sheet Next")
+	wantError([]string{"do", "b.xlsx", "typo", "--json"}, "read", "sheet")
+	wantError([]string{"--json", "do", "b.xlsx", "sheet typo"}, "rename", "add")
+	if _, err := RunHeld("b.xlsx", nil, []HeldStep{{Args: []string{"typo"}}}); err == nil || !strings.Contains(err.Error(), "sheet") {
+		t.Fatalf("held command choices: %v", err)
+	}
 	if requestedJSON([]string{"set", "a.xlsx", "A1", "--", "--json"}) {
 		t.Error("a value after -- is no flag")
 	}

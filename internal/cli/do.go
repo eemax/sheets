@@ -280,7 +280,7 @@ func jsonOutput(b []byte) json.RawMessage {
 func batchArgs(root *cobra.Command, st step) (*cobra.Command, []string, error) {
 	cmd, rest, err := root.Find(st.args)
 	if err != nil || cmd == root {
-		return nil, nil, fmt.Errorf("unknown command %q", st.args[0])
+		return nil, nil, fmt.Errorf("unknown command %q. Choose one of %s", st.args[0], commandChoices(root, notInBatch))
 	}
 	top := cmd
 	for top.Parent() != root {
@@ -396,10 +396,12 @@ func (a *app) executeStep(file string, st step, line *lineOutput) error {
 	return err
 }
 
-func subNames(c *cobra.Command) string {
+func subNames(c *cobra.Command) string { return commandChoices(c, nil) }
+
+func commandChoices(c *cobra.Command, excluded map[string]string) string {
 	var names []string
 	for _, s := range c.Commands() {
-		if s.Hidden {
+		if s.Hidden || excluded[s.Name()] != "" {
 			continue
 		}
 		names = append(names, s.Name())

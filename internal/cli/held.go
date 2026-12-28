@@ -451,7 +451,7 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 	}
 	cmd, rest, err := root.Find(step.Args)
 	if err != nil || cmd == root {
-		return nil, nil, nil, fmt.Errorf("unknown command %q", step.Args[0])
+		return nil, nil, nil, fmt.Errorf("unknown command %q. Choose one of %s", step.Args[0], commandChoices(root, notHeld))
 	}
 	top := cmd
 	for top.Parent() != root {
