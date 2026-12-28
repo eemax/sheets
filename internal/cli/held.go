@@ -53,6 +53,9 @@ type HeldRun struct {
 	// Went is where they put the cells, in order; Effects, what they wrote and
 	// what was computed.
 	Went []xlsx.Went
+	// Applied includes structural edits that leave identical file parts
+	// (e.g. a blank row inserted below the last value). Exclude dry runs.
+	Applied bool
 
 	name string
 	// Starts are the workbook each command began on, and Upto how many of Went had
@@ -404,10 +407,10 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			return nil, by, err
 		}
 	}
-	changed := b.Changed()
+	r.Applied = b.Changed()
 	b.DiscardEmpty(&r.session.written)
 	r.saves = b.Saves()
-	if !b.Changed() && (changed || r.empty) {
+	if !b.Changed() && (r.Applied || r.empty) {
 		// This belongs to the command's answer. There is no new version,
 		// hence no change report for the caller to request later.
 		r.session.after, r.session.tried = nil, nil

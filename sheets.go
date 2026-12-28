@@ -382,6 +382,10 @@ func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, 
 		}
 		c.After.values.recent, c.After.values.marked = w.values.recent, w.values.marked
 		w.values.Unlock()
+	}
+	// A program can attach a place to an empty cell. The file may
+	// be unchanged even though later edits depend on its new row.
+	if r.Applied {
 		c.Way = wayOf(r.Went)
 	}
 	return c, nil

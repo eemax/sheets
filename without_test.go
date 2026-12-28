@@ -226,3 +226,38 @@ func looksOf(v *View) (out []string) {
 	}
 	return out
 }
+
+func TestBlankRowWay(t *testing.T) {
+	w, err := New("orders.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmds, err := Parse(orders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := w.Run(cmds...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = base.After
+	for _, dry := range []bool{false, true} {
+		args := []string{"rows", "insert", "Orders!7"}
+		if dry {
+			args = append(args, "--dry-run")
+		}
+		ch, err := w.Run(Cmd(args...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := Place{"Orders", 7, 1}
+		got, ok := ch.Way.To(at)
+		want := at
+		if !dry {
+			want.Row++
+		}
+		if !ok || got != want {
+			t.Errorf("dry=%v: row led to %v, %v, want %v", dry, got, ok, want)
+		}
+	}
+}
