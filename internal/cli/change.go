@@ -638,6 +638,13 @@ func (s *session) renamed() map[string]string {
 // report works out the short form.
 func (s *session) report() *changeReport {
 	r := &changeReport{sorted: s.sorted, ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: s.written.Len()}
+	defer func() {
+		for _, w := range s.went {
+			if msg := partialSort(w); msg != "" && !slices.Contains(r.ToCheck, msg) {
+				r.ToCheck = append(r.ToCheck, msg)
+			}
+		}
+	}()
 	if s.valuesOnly {
 		var cells xlsx.CellSet // s stays as it is: others may be reading it
 		cells.Join(&s.cells)

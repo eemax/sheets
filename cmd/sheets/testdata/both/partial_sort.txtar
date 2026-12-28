@@ -1,0 +1,18 @@
+stdin sample.tsv
+exec sheets write b.xlsx List
+exec sheets sort b.xlsx List!A1:B4 Name --dry-run
+stdout 'to check: sorting List!A2:B4 left C:D in place'
+exec sheets sort b.xlsx List!B1:C4 Name --dry-run --json
+stdout '"to_check":.*left A and D in place'
+exec sheets script b.xlsx -e 'workbook.getWorksheet("List").getRange("A2:B4").getSort().apply([{key:1}])' --dry-run
+stdout 'to check: sorting List!A2:B4 left C:D in place'
+exec sheets sort b.xlsx List!A1:D4 Name
+! stdout 'left .*in place'
+cp sample.tsv a.tsv
+exec sheets sort a.tsv A1:B4 Name
+stdout 'to check: sorting .* left C:D in place'
+-- sample.tsv --
+Id	Name	Qty	Price		Else
+1	c	5	3		8
+2	a	7	4		9
+3	b	6	5		2

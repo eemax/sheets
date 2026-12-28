@@ -233,3 +233,35 @@ func (a *app) printFinish(r *changeReport) bool {
 	}
 	return len(r.NotLookedAt)+len(r.ToCheck)+len(r.ToFinish) > 0
 }
+
+// partialSort checks the same record that leads cells through the sort.
+// Count adjacent columns with data in the sorted rows, stopping at a gap
+// (a separate table). The record names the range at the time of the sort.
+func partialSort(w xlsx.Went) string {
+	if !w.Sorted || len(w.Held) == 0 {
+		return ""
+	}
+	r := w.Src
+	first, last := r.C1, r.C2
+	for i := len(w.Held) - 1; i >= 0; i-- {
+		if w.Held[i][0] == first-1 {
+			first--
+		}
+	}
+	for _, run := range w.Held {
+		if run[0] == last+1 {
+			last++
+		}
+	}
+	var cols []string
+	if first < r.C1 {
+		cols = append(cols, grid.LineText(true, first, r.C1-1))
+	}
+	if last > r.C2 {
+		cols = append(cols, grid.LineText(true, r.C2+1, last))
+	}
+	if len(cols) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("sorting %s left %s in place. If they belong to the same rows, undo and sort %s together", grid.FormatRef(w.Sheet, r), strings.Join(cols, " and "), grid.LineText(true, first, last))
+}
