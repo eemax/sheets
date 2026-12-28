@@ -546,7 +546,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 	}
 	wb.Linked = p.linked()
-	wb.PartDamage = p.broken.told()
+	p.broken.tell(wb)
 	return wb, layouts, stamped, nil
 }
 
@@ -608,17 +608,34 @@ func (p *pkg) open(name string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wholePart{r, p.broken, f.Name}, nil
+	part := wholePart{r, p.broken, f.Name}
+	if !workbookXML(strings.ToLower(name)) {
+		return part, nil
+	}
+	text, changed, err := xmlText(part)
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	if changed && p.broken != nil {
+		p.broken.mu.Lock()
+		p.broken.transcoded = true
+		p.broken.mu.Unlock()
+	}
+	return xmlPart{text, r, changed}, nil
 }
 
 // brokenParts are the parts that could not be read to their end: what asks for one may do
 // without it, and would say nothing.
 type brokenParts struct {
-	mu  sync.Mutex
-	all map[string]string
+	transcoded bool // the editors need the decoded spelling too
+	mu         sync.Mutex
+	all        map[string]string
 }
 
-func (b *brokenParts) note(e *partError) {
+const repairCopy = ". Repair a copy in Excel first and check what it kept"
+
+func (b *brokenParts) note(name, why string) {
 	if b == nil {
 		return
 	}
@@ -627,7 +644,7 @@ func (b *brokenParts) note(e *partError) {
 	if b.all == nil {
 		b.all = map[string]string{}
 	}
-	b.all[e.name] = e.why
+	b.all[name] = why
 }
 
 // A checksum or length error from the ZIP reader also breaks the XML
@@ -639,18 +656,19 @@ func (b *brokenParts) malformed(name string) {
 		b.all = map[string]string{}
 	}
 	if b.all[name] == "" {
-		b.all[name] = "is damaged: its XML is incomplete or malformed"
+		b.all[name] = "is damaged: its XML is incomplete or malformed" + repairCopy
 	}
 }
 
-// told says which they are, for people.
-func (b *brokenParts) told() (out []string) {
+// Report any damage and send parts read in another encoding through
+// the full editor, which writes their decoded text before editing.
+func (b *brokenParts) tell(wb *grid.Workbook) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	wb.Respelled = wb.Respelled || b.transcoded
 	for _, name := range slices.Sorted(maps.Keys(b.all)) {
-		out = append(out, fmt.Sprintf("%s %s. Repair a copy in Excel first and check what it kept", name, b.all[name]))
+		wb.PartDamage = append(wb.PartDamage, name+" "+b.all[name])
 	}
-	return out
 }
 
 // wholePart is a part of the file. Where it holds less than the file says, the zip
@@ -676,7 +694,7 @@ func (r wholePart) Read(b []byte) (int, error) {
 		return n, err
 	}
 	bad := &partError{r.name, why}
-	r.broken.note(bad)
+	r.broken.note(r.name, why+repairCopy)
 	return n, bad
 }
 

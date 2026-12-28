@@ -211,7 +211,7 @@ func usualSheets(data []byte) []byte {
 	}
 	changed := map[string][]byte{}
 	for _, part := range sheets {
-		b, err := p.readSized(part)
+		b, decoded, err := p.editorXML(part, true)
 		if err != nil {
 			continue
 		}
@@ -224,7 +224,7 @@ func usualSheets(data []byte) []byte {
 		if now := usualPrefixes(startOf(head), tail); !bytes.Equal(now, tail) {
 			b = append(bytes.Clone(b[:len(b)-len(tail)]), now...)
 		}
-		if !sameBytes(was, b) {
+		if decoded || !sameBytes(was, b) {
 			changed[strings.ToLower(part)] = b
 		}
 	}
@@ -233,11 +233,16 @@ func usualSheets(data []byte) []byte {
 		isSheet[strings.ToLower(strings.TrimPrefix(part, "/"))] = true
 	}
 	for name := range p.files {
-		if isSheet[name] || !strings.HasSuffix(name, ".xml") || name == "xl/sharedstrings.xml" {
+		if isSheet[name] || !workbookXML(name) {
 			continue
 		}
-		if b, err := p.raw(name); err == nil {
-			if now := plainTags(b); !bytes.Equal(now, b) {
+		plain := strings.HasSuffix(name, ".xml") && name != "xl/sharedstrings.xml"
+		if b, decoded, err := p.editorXML(name, plain); err == nil {
+			now := b
+			if plain {
+				now = plainTags(b)
+			}
+			if decoded || !bytes.Equal(now, b) {
 				changed[name] = now
 			}
 		}

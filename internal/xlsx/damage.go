@@ -13,18 +13,23 @@ import (
 // Validate their structure here so a read and an edit see the same file.
 func (p *pkg) checkParts(checked map[string]bool) {
 	for name, f := range p.files {
-		if checked[name] || !(strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".rels") || strings.HasSuffix(name, ".vml")) {
+		if checked[name] || !workbookXML(name) {
 			continue
 		}
 		work.Poll()
-		if err := p.readPart(name, checkPart); err != nil {
-			p.broken.malformed(f.Name)
+		vml := strings.HasSuffix(name, ".vml")
+		if err := p.readPart(name, func(x *scanner) error { return checkPart(x, vml) }); err != nil {
+			if _, ok := err.(unsupportedEncoding); ok {
+				p.broken.note(f.Name, err.Error()+". Save a copy with UTF-8 XML first")
+			} else {
+				p.broken.malformed(f.Name)
+			}
 		}
 	}
 }
 
-func checkPart(x *scanner) error {
-	if x.dec == nil {
+func checkPart(x *scanner, vml bool) error {
+	if x.dec == nil && x.buf == nil {
 		x.buf = make([]byte, 4096)
 	}
 	for {
@@ -37,6 +42,13 @@ func checkPart(x *scanner) error {
 		}
 		if err != nil {
 			return err
+		}
+		// Excel writes HTML line breaks in VML labels, sometimes
+		// without an end tag. Keep checking the containing drawing.
+		if vml && x.kind == endToken {
+			for x.depth > 1 && strings.EqualFold(x.tags[x.depth-1], "br") && x.tags[x.depth-1] != string(x.qualified) {
+				x.depth--
+			}
 		}
 		x.match()
 		if x.torn {
