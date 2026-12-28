@@ -24,7 +24,8 @@ import (
 // Dialect is how a file writes its rows.
 type Dialect struct {
 	Comma        rune
-	Tabs         bool // its name (.tsv) says that tabs stand between its fields
+	guess        string // how an uncertain separator was read
+	Tabs         bool   // its name (.tsv) says that tabs stand between its fields
 	CRLF         bool
 	CR           bool // lines end with a carriage return alone, as on old Macs
 	BOM          bool
@@ -51,7 +52,6 @@ type File struct {
 	// Odd is the line of the first byte that is no character of the file's encoding, else 0.
 	// Such bytes stay as they are.
 	Odd   int
-	guess string // how an uncertain separator was read
 	text  string
 	in    input.Fields
 	rows  []span
@@ -71,8 +71,8 @@ type span struct{ from, to, fields int }
 
 // Told is what is uncertain or wrong with the file, for people.
 func (f *File) Told() (out []string) {
-	if f.guess != "" {
-		out = append(out, f.guess)
+	if f.Dialect.guess != "" {
+		out = append(out, f.Dialect.guess)
 	}
 	if f.Open > 0 {
 		out = append(out, fmt.Sprintf("a quote opens on line %d and is never closed: all after it is read as one value, as in Excel. Close it before the file is edited or counted on", f.Open))
@@ -158,7 +158,11 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 		f.Dialect.Encoding, f.Dialect.BOM = enc, bom
 	} else {
 		f.Dialect.Tabs = strings.EqualFold(filepath.Ext(path), ".tsv")
-		f.Dialect.Comma, f.guess = sniff(text, f.Dialect.Tabs)
+	}
+	// An edit does not turn a guess into knowledge. The next version
+	// may still be ambiguous, or its new rows may settle the question.
+	if known == nil || known.guess != "" {
+		f.Dialect.Comma, f.Dialect.guess = sniff(text, f.Dialect.Tabs)
 	}
 	f.in.Sep = string(f.Dialect.Comma)
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
@@ -202,7 +206,7 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 		end = end[:f.in.Break(end)]
 		f.Dialect.CRLF, f.Dialect.CR = end == "\r\n", end == "\r"
 	}
-	if known == nil {
+	if known == nil || known.Comma != f.Dialect.Comma {
 		f.Dialect.DecimalComma = f.Dialect.Comma == ';' && f.decimalComma()
 	}
 	for w, n := range widths {
@@ -354,7 +358,8 @@ var separators = []rune{',', ';', '\t', '|'}
 // sniff favours a separator that gives the same number of fields on many
 // rows. A header without it counts against it (think of decimal commas
 // under a header with semicolons). Commas are the .csv default; it takes
-// more than punctuation in one value below the header to change that.
+// more than a lone mark below the header to change that. Two marks
+// in the same row can be a header below a title, even without data.
 func sniff(text string, tabs bool) (rune, string) {
 	if tabs {
 		return '\t', ""
@@ -366,9 +371,9 @@ func sniff(text string, tabs bool) (rune, string) {
 	switch {
 	case best.split == 0:
 		return ',', ""
-	case best.sep != ',' && !best.first && best.split == 1 && best.quoted == 0:
-		return ',', fmt.Sprintf("assumed one column: %q occurs outside quotes in only one row; to separate fields with it, use it in the header too", best.sep)
-	case tied || !best.first || best.split == 1 && (best.rows > 1 || best.sep != ','):
+	case best.sep != ',' && !best.first && best.marks == 1 && best.quoted == 0:
+		return ',', fmt.Sprintf("assumed one column: %q occurs outside quotes in only one row; quote the value if it is text, or use the separator in another row too", best.sep)
+	case tied || !best.first && !best.titled || best.split == 1 && (best.rows > 1 || best.sep != ','):
 		return best.sep, fmt.Sprintf("assumed %q separates fields; quote any value that contains it", best.sep)
 	}
 	return best.sep, ""
@@ -382,8 +387,8 @@ func candidates(text string, further bool) (best sample, tied bool) {
 			best, tied = s, false
 		} else if s.score == best.score && s.quoted == best.quoted && s.score > 0 {
 			tied = true
-			// Two varying widths beat one stray mark under a title.
-			if !s.first && !best.first && s.split > best.split {
+			// Two rows or two marks beat one stray mark under a title.
+			if !s.first && !best.first && (s.split > best.split || best.marks == 1 && s.marks > 1) {
 				best = s
 			}
 		}
@@ -399,7 +404,9 @@ type sample struct {
 	sep                rune
 	rows, split, score int
 	first              bool
-	quoted             int // split rows with a quote next to a separator
+	marks              int  // separators outside quotes
+	titled             bool // rows of equal width below a title
+	quoted             int  // split rows with a quote next to a separator
 }
 
 func (s *sample) look(text string, further bool) {
@@ -429,6 +436,7 @@ func (s *sample) look(text string, further bool) {
 		s.rows++
 		if n > 1 {
 			s.first = s.first || s.rows == 1
+			s.marks += n - 1
 			if quoted {
 				s.quoted++
 			}
@@ -441,6 +449,7 @@ func (s *sample) look(text string, further bool) {
 	}
 	s.score = s.score * 100 / max(1, min(10, s.rows))
 	if !s.first {
+		s.titled = s.split > 1 && s.split == s.rows-1 && len(counts) == 1
 		s.score /= 2
 	}
 }

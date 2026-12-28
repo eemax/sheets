@@ -293,6 +293,15 @@ func (w *writer) checked(rows int) ([]byte, *loss, error) {
 	if !w.d.Plain && f.text != string(w.out) {
 		return nil, nil, fmt.Errorf("the file's encoding or byte order mark would change its text on reading it back; nothing was saved. Convert the file to .xlsx to keep the text")
 	}
+	// A repair (such as a final separator) must not add a column
+	// that an edit could not add, even an empty one.
+	if w.limit > 0 {
+		for r, row := range f.rows {
+			if row.fields > w.limit {
+				return b, &loss{row: r + 1, col: w.limit + 1, was: "the end of the row", reads: "another field"}, nil
+			}
+		}
+	}
 	if w.d.Plain && f.text == string(w.out) && f.Dialect.Comma == w.d.Comma && f.Dialect.DecimalComma == w.d.DecimalComma {
 		return b, nil, nil // export for another program: each field was tried by itself
 	}

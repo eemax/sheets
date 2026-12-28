@@ -14,6 +14,44 @@ import (
 	"github.com/eemax/sheets/internal/testwork"
 )
 
+// A trailing empty field is a column already. Filling it is safe,
+// inserting a column before it is not, even if the last value stays put.
+func TestUncertainCSVWidth(t *testing.T) {
+	const text = "Stock\nItem;Qty;\n"
+	file := filepath.Join(t.TempDir(), "stock.csv")
+	for _, insert := range []bool{false, true} {
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ed, err := Edit(file, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if insert {
+			err = ed.InsertCols("stock", 3, 1)
+		} else {
+			err = ed.Set("stock", 2, 3, input.Parse("Colour", false))
+		}
+		if err != nil {
+			ed.Close()
+			t.Fatal(err)
+		}
+		err = ed.Save(false)
+		ed.Close()
+		got, readErr := os.ReadFile(file)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if insert {
+			if err == nil || !strings.Contains(err.Error(), "cannot add a column") || string(got) != text {
+				t.Errorf("insert: %q (%v)", got, err)
+			}
+		} else if err != nil || string(got) != "Stock\nItem;Qty;Colour\n" {
+			t.Errorf("fill: %q (%v)", got, err)
+		}
+	}
+}
+
 // One edit of a CSV file changes nothing of how the rest is read by who knows nothing of it:
 // made-up files of every kind get a cell, a row or a column more or less, and every value is
 // where it was, and what it was. The edited cell is what it was given. An edit that could not

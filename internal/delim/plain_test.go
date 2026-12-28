@@ -30,7 +30,7 @@ func plainParse(data []byte, path string) (*plainFile, error) {
 	}
 	f := &plainFile{Dialect: Dialect{Encoding: enc, BOM: bom}}
 	f.Dialect.Tabs = strings.HasSuffix(path, ".tsv")
-	f.Dialect.Comma, _ = sniff(text, f.Dialect.Tabs)
+	f.Dialect.Comma, f.Dialect.guess = sniff(text, f.Dialect.Tabs)
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
 	var row []string
 	var field []rune
@@ -184,10 +184,11 @@ func TestAgainstPlain(t *testing.T) {
 		rounds = 6000
 	}
 	rnd := rand.New(rand.NewSource(3))
-	refused := 0
+	refused, uncertain := 0, 0
 	defer func() {
-		if t.Logf("%d of %d refused", refused, rounds); refused > rounds/50 {
-			t.Errorf("%d of %d edits are refused", refused, rounds)
+		t.Logf("%d of %d refused for an uncertain separator, %d for other reasons", uncertain, rounds, refused)
+		if refused > (rounds-uncertain)/50 {
+			t.Errorf("%d of %d other edits are refused", refused, rounds-uncertain)
 		}
 	}()
 	for i := range rounds {
@@ -201,7 +202,9 @@ func TestAgainstPlain(t *testing.T) {
 		if want.Dialect != got.Dialect || want.width != got.width || string(want.tail) != got.tail || len(want.Rows) != got.Len() {
 			t.Fatalf("%q:\nplain %+v\ngot   %+v", text, want, got)
 		}
+		widest := 0
 		for r, row := range want.Rows {
+			widest = max(widest, len(row))
 			if string(want.raw[r]) != got.raw(r) || fmt.Sprintf("%q", row) != fmt.Sprintf("%q", got.Row(r)) && len(row)+len(got.Row(r)) > 0 {
 				t.Fatalf("%q, row %d:\nplain %q %q\ngot   %q %q", text, r+1, row, want.raw[r], got.Row(r), got.raw(r))
 			}
@@ -267,6 +270,15 @@ func TestAgainstPlain(t *testing.T) {
 			return cell, wb.FormatOf(&cell), nil
 		}
 		out, _, err := Encode(rows, cols, value, got.Dialect, &Origin{File: got}, false)
+		// Widening a file whose separator was a guess must be refused,
+		// even if the new fields would read back as intended.
+		if want.Dialect.guess != "" && cols > widest {
+			if err == nil || !strings.Contains(err.Error(), "cannot add a column") || out != nil {
+				t.Fatalf("%q widened from %d to %d fields: %q (%v)", text, widest, cols, out, err)
+			}
+			uncertain++
+			continue
+		}
 		if err != nil {
 			refused++
 			continue
@@ -275,6 +287,9 @@ func TestAgainstPlain(t *testing.T) {
 		back, err := Parse(out, name)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if want.Dialect.guess != "" && back.most() > widest {
+			t.Fatalf("round %d: %q gained a field: %q", i, text, out)
 		}
 		as := back.Workbook("a").Sheets[0]
 		for r := 1; r <= rows; r++ {

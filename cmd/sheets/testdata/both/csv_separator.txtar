@@ -36,9 +36,41 @@ stdout '"file_warning":"memo.csv: assumed one column'
 exec sheets read memo.xlsx
 stdout '^3\thi; you$'
 
+# A separator seen twice in a header under a title can take its
+# first row of data, but is not yet sure enough for a new column.
+cp stock.csv before.csv
+! exec sheets set stock.csv D2 Price
+stderr 'cannot add a column.*separator'
+stderr 'quote'
+cmp stock.csv before.csv
+stdin mug.tsv
+exec sheets write stock.csv stock --append
+stderr 'assumed '';'' separates fields'
+cmp stock.csv added.csv
+exec sheets set stock.csv D2 Price
+
+# A two-field header and punctuation in a single note look alike.
+# Do not add comma-separated fields to either interpretation.
+cp short.csv before.csv
+stdin count.tsv
+! exec sheets write short.csv short --append
+stderr 'cannot add a column.*assumed one column'
+stderr 'use the separator in another row'
+cmp short.csv before.csv
+cp notes.csv before.csv
+stdin mug.tsv
+! exec sheets write notes.csv notes --append
+stderr 'cannot add a column.*separator'
+stderr 'assumed one column'
+cmp notes.csv before.csv
+! exec sheets cols insert notes.csv A
+stderr 'cannot add a column.*separator'
+cmp notes.csv before.csv
+
 # An edit, too. A second pipe must not split either value on reopening.
 exec sheets set notes.csv A2 'new|text'
 stderr 'assumed one column'
+cmp notes.csv changed.csv
 exec sheets read notes.csv
 stdout '^2\tnew\|text$'
 stdout '^3\tleft\|right$'
@@ -60,7 +92,25 @@ left|right
 Memo
 plain
 hi; you
+-- changed.csv --
+Note
+"new|text"
+left|right
 -- items.csv --
 Title
 Pen|blue|3
 Bag|red
+-- stock.csv --
+Stock report
+Item;Qty;Colour
+-- mug.tsv --
+Mug	3	Blue
+-- short.csv --
+Stock report
+Item;Qty
+-- count.tsv --
+Mug	3
+-- added.csv --
+Stock report
+Item;Qty;Colour
+Mug;3;Blue

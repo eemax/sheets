@@ -253,6 +253,15 @@ func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, er
 		return nil, nil, input.OpenQuote(orig.File.Open)
 	}
 	w := &writer{d: d, sep: string(d.Comma), nl: "\n", date1904: date1904, value: value, cols: cols, width: cols}
+	// Reading back with our own choice of separator cannot tell us if
+	// it was right to put it at the end of every existing row. Count
+	// inserted columns too, even when they hold nothing.
+	if orig != nil && orig.File.Dialect.guess != "" {
+		w.limit = orig.File.most()
+		if max(cols, len(orig.Cols)) > w.limit {
+			return nil, nil, fmt.Errorf("cannot add a column while the CSV separator is uncertain (%s); nothing was saved. Check the columns and convert to .xlsx first", orig.File.Dialect.guess)
+		}
+	}
 	switch {
 	case d.CRLF:
 		w.nl = "\r\n"

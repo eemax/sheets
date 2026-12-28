@@ -332,13 +332,13 @@ func TestOneBadByte(t *testing.T) {
 	}
 }
 
-// It is rows that give evidence of a separator, not how many times one
-// value holds it, nor how many lines a quoted field runs to.
+// A lone mark below a heading can be text. Marks inside a quoted value
+// do not count, however many lines it runs to.
 func TestSeparatorEvidence(t *testing.T) {
 	for _, sep := range []string{";", "|", "\t"} {
 		for _, text := range []string{
 			"Note\nplain\nleft:right\n",
-			"Note\nleft:middle:right\n",
+			"Note\n\"left:middle:right\"\nleft:right\n",
 			"\rNote\r\"a:b\"\rleft:right",
 			"\r\nNote\r\n\"a:b\r\nc:d\"\r\nleft:right\r\n",
 			strings.Repeat("plain\n", 20) + "left:right\n",
@@ -370,6 +370,9 @@ func TestSeparatorEvidence(t *testing.T) {
 		{"Item|Cost\nPen\nBag\n", '|', true},
 		{"Item|Cost\n", '|', true},
 		{"Item\nPen,red\nBag\n", ',', true},
+		{"Title\nA;B;C\n", ';', true},
+		{"Title\nA;B;C\nx;y;z\n", ';', false},
+		{"Title\nA;B;C,D\n", ';', true},
 		{"Title\nA;B;C\nx;y\n", ';', true},
 		{"Title\nA;\"b\nc\"\n", ';', true},
 		{"Title\nA|B\n" + strings.Repeat("x\n", 12) + "C|D|E\n", '|', true},
@@ -391,6 +394,33 @@ func TestSeparatorEvidence(t *testing.T) {
 		f, err := ParseAs([]byte("Title\na\tb\n"), name, known)
 		if err != nil || f.Cols() != 2 || len(f.Told()) != 0 {
 			t.Errorf("known separator of %s: %+v, %v", name, f, err)
+		}
+	}
+}
+
+// A title with just a header below it has no second row of data to
+// confirm the separator. A first row of data must use the header's.
+func TestFirstRowBelowTitle(t *testing.T) {
+	for _, sep := range []string{",", ";", "|", "\t"} {
+		for _, title := range []string{"Report\r\n", strings.Repeat("Note\r\n", 15)} {
+			text := title + strings.Join([]string{"Item", "Qty", "Colour"}, sep) + "\r\n"
+			f, err := Parse([]byte(text), "items.csv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Cols() != 3 || string(f.Dialect.Comma) != sep || len(f.Told()) == 0 {
+				t.Errorf("%q: got %d columns with %q: %v", text, f.Cols(), f.Dialect.Comma, f.Told())
+				continue
+			}
+			row := []string{"Mug", "Two", "Blue"}
+			got := encodeSame(t, f, func(s *grid.Sheet) {
+				for c, v := range row {
+					s.Set(f.Len()+1, c+1, grid.Cell{Kind: grid.Text, Text: v})
+				}
+			})
+			if want := text + strings.Join(row, sep) + "\r\n"; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
 		}
 	}
 }

@@ -19,6 +19,7 @@ type writer struct {
 	value    func(row, col int) (grid.Cell, grid.Format, error)
 	cols     int // up to the last with a value
 	width    int // how many fields a new row has
+	limit    int // when the separator is uncertain, the widest original row
 	out      []byte
 
 	f       *File
@@ -63,7 +64,10 @@ func (w *writer) fresh(rows int) error {
 
 // field writes one, in quotes or as it is.
 func (w *writer) field(t string, quoted bool) {
-	if !quoted && !mustQuote(t, w.sep) && (!w.fix.quote || !strings.ContainsAny(t, ",;\t|")) {
+	// Another stray mark in a new value could make a one-column file
+	// look split. Quote that value, not the rows we left alone.
+	protect := w.fix.quote || w.limit == 1
+	if !quoted && !mustQuote(t, w.sep) && (!protect || !strings.ContainsAny(t, ",;\t|")) {
 		w.out = append(w.out, t...)
 		return
 	}

@@ -586,5 +586,9 @@ func TestCSVOneColumnHeld(t *testing.T) {
 		if x.Cell(Place{"Notes", 2, 1}).Text != "more|text" || x.Cell(Place{"Notes", 3, 1}).Text != "left|right" {
 			t.Fatalf("a note was split in %q", b)
 		}
+		// Editing one value did not settle what the unquoted pipe means.
+		if _, err := x.Run(Cmd("set", "B1", "Date")); err == nil || !strings.Contains(err.Error(), "assumed one column") {
+			t.Fatalf("added a column after editing %q: %v", b, err)
+		}
 	}
 }
