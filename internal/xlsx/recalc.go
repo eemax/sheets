@@ -695,7 +695,10 @@ func (e *Editor) recalc() error {
 		}
 	}
 	e.patches.results, e.dropped, e.patches.touched, e.patches.unsure = res.results, res.dropped, res.touched, unsureText(res.unsure)
-	e.keepEmptyText(res)
+	e.patches.blanks = nil
+	for _, f := range e.resFormulas {
+		e.patches.keepBlank(f)
+	}
 	if err := e.layLegacy(res); err != nil {
 		return err
 	}
@@ -1550,27 +1553,21 @@ func (b *atBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, boo
 	return b.gridBook.ArrayAt(sheet, row, col)
 }
 
-// keepEmptyText stores again the empty-text results (=IF(A1>0,A1,"")) of
-// formulas not recomputed: excelize writes a cell's empty <v></v> as no
-// value at all, which reads as a formula without its result.
-func (e *Editor) keepEmptyText(res calcResult) {
-	for _, f := range e.resFormulas {
-		if f.pending || f.stored.Kind != grid.Text || f.stored.Text != "" {
-			continue
-		}
-		s := strings.ToLower(f.sheet)
-		cell := grid.CellName(f.row, f.col)
-		if _, done := res.results[s][cell]; done {
-			continue
-		}
-		if e.patches.results == nil {
-			e.patches.results = map[string]map[string]grid.Cell{}
-		}
-		if e.patches.results[s] == nil {
-			e.patches.results[s] = map[string]grid.Cell{}
-		}
-		e.patches.results[s][cell] = grid.Cell{Kind: grid.Text, Computed: true} // as stored: an array keeps the rest of its result
+// An empty <v/> is a stored result, both with t="str" (Excel) and
+// without it (XlsxWriter). A missing <v> is pending. Restore blanks
+// before applying any new results, including explicit invalidations.
+func (pt *patches) keepBlank(f *formulaAt) {
+	if f.pending || f.written || !(f.stored.Kind == grid.Empty || f.stored.Kind == grid.Text && f.stored.Text == "") {
+		return
 	}
+	s := strings.ToLower(f.sheet)
+	if pt.blanks == nil {
+		pt.blanks = map[string]map[string]grid.Kind{}
+	}
+	if pt.blanks[s] == nil {
+		pt.blanks[s] = map[string]grid.Kind{}
+	}
+	pt.blanks[s][grid.CellName(f.row, f.col)] = f.stored.Kind
 }
 
 // linkNote says why a formula linking to another workbook has no result.

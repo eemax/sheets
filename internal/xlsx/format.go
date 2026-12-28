@@ -40,8 +40,9 @@ type FormatResult struct {
 	Sheets   []FormattedSheet `json:"sheets"`
 	// Before and After are the file before and as formatted, for the
 	// change report.
-	Before []byte `json:"-"`
-	After  []byte `json:"-"`
+	Before  []byte         `json:"-"`
+	After   []byte         `json:"-"`
+	Results []ResultChange `json:"-"`
 }
 
 // FormattedSheet is the outcome for one sheet.
@@ -91,10 +92,39 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 		return nil, err
 	}
 	res.Before, res.After = data, buf
+	if fm.hasStored {
+		saved, err := ReadBytes(buf)
+		if err != nil {
+			return nil, err
+		}
+		res.Results = lostResults(fm.wb, saved)
+	}
 	if opts.DryRun {
 		return res, wouldSave(path, buf, nil)
 	}
 	return res, writeAtomic(path, buf)
+}
+
+// Formatting does not recalculate. Report any previously known
+// formula whose stored result is no longer vouched for in the file.
+func lostResults(before, after *grid.Workbook) (lost []ResultChange) {
+	for _, s := range before.Sheets {
+		now := after.Sheet(s.Name)
+		for _, at := range s.Formulas(lots) {
+			r, c := at[0], at[1]
+			was := before.AsRead(s, r, c, s.At(r, c))
+			if was.Pending {
+				continue
+			}
+			if now != nil {
+				if v := now.At(r, c); v != nil && v.Formula != "" && !after.AsRead(now, r, c, v).Pending {
+					continue
+				}
+			}
+			lost = append(lost, ResultChange{Sheet: s.Name, Row: r, Col: c, Was: true, Before: valueOf(was), Why: "the formatted file has no current result for this formula"})
+		}
+	}
+	return lost
 }
 
 // Check reports whether Format would change nothing.
@@ -116,6 +146,7 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	// The stamp is renewed the same way on both sides, so that it alone
 	// is no difference.
 	bp := newPatches()
+	bp.blanks = fm.patches.blanks
 	bp.advanced = fm.patches.advanced
 	bp.opened = fm.patches.opened
 	bp.legacyModes = fm.patches.legacyModes
@@ -243,6 +274,14 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		styles: map[cellStyle]int{}, overrides: opts.Overrides, matched: make([]bool, len(opts.Overrides)),
 		st: newStyler(plainFile(f)),
 	}
+	for _, s := range wb.Sheets {
+		for _, at := range s.Formulas(lots) {
+			r, c := at[0], at[1]
+			f := formulaOf(wb, s, r, c, s.At(r, c))
+			fm.hasStored = fm.hasStored || !f.pending
+			fm.patches.keepBlank(f)
+		}
+	}
 	fm.patches.noteAdvanced(wb)
 	fm.patches.opened = data
 	// Formatting changes no results: ones the stamp vouched for still
@@ -303,6 +342,7 @@ func nameIn(name string, list []string) bool {
 }
 
 type formatter struct {
+	hasStored bool
 	f         *excelize.File
 	wb        *grid.Workbook
 	p         style.Preset

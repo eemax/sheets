@@ -140,7 +140,9 @@ func effectOf(f *formulaAt, written bool, carried carryKind, must bool, v grid.C
 	if !ok {
 		rc.After = grid.Cell{}
 	}
-	if !written && f.stored.Kind != grid.Empty && !f.pending {
+	// An untyped empty <v/> is current too. The absence of <v>
+	// makes a formula read from the file pending.
+	if !written && !f.written && !f.pending {
 		rc.Before, rc.Was = valueOnly(f.stored), true
 	}
 	if !written && f.pending && f.staleRes != nil {

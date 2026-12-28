@@ -49,6 +49,8 @@ type patches struct {
 	// results are formula results to store, by lower-cased sheet and
 	// cell; an Empty one removes the stored result (see recalc.go).
 	results map[string]map[string]grid.Cell
+	// Empty formula caches omitted by excelize, by original value kind.
+	blanks map[string]map[string]grid.Kind
 	// stamp vouches for the stored results (see stamp.go).
 	stamp       bool
 	legacyModes bool
@@ -603,7 +605,11 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 		if len(pt.columnRenames) > 0 {
 			b = renameColumnsIn(b, sheet, pt)
 		}
-		if res := pt.results[strings.ToLower(sheet)]; len(res) > 0 {
+		key := strings.ToLower(sheet)
+		if blanks := pt.blanks[key]; len(blanks) > 0 {
+			b = restoreBlanks(b, blanks)
+		}
+		if res := pt.results[key]; len(res) > 0 {
 			b = storeResults(b, res)
 		}
 		if errs := pt.errorCells[sheet]; len(errs) > 0 {

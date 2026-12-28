@@ -108,7 +108,7 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 			if err != nil {
 				return err
 			}
-			a.trackBytes(file, fr.Before, fr.After)
+			a.trackBytes(file, fr.Before, fr.After, fr.Results...)
 			for _, s := range fr.Sheets {
 				a.gave(s.Name, s.Used)
 				a.leaves = append(a.leaves, s.Outside...)

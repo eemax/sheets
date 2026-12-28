@@ -511,3 +511,17 @@ func TestCompareOnlyExcelsInputs(t *testing.T) {
 		t.Errorf("differences %+v, %d not compared", res.Differ, res.Uncomputable)
 	}
 }
+
+func TestFormatLostResults(t *testing.T) {
+	before, after := grid.NewSheet("Data"), grid.NewSheet("Data")
+	for i, kind := range []grid.Kind{grid.Empty, grid.Text, grid.Number, grid.Text} {
+		cell := grid.Cell{Formula: "A1", Kind: kind, Pending: i == 3}
+		before.Set(1, i+2, cell)
+		cell.Pending = i != 2
+		after.Set(1, i+2, cell)
+	}
+	lost := lostResults(&grid.Workbook{Sheets: []*grid.Sheet{before}}, &grid.Workbook{Sheets: []*grid.Sheet{after}})
+	if len(lost) != 2 || lost[0].Col != 2 || lost[1].Col != 3 || !lost[0].Was || lost[0].Now {
+		t.Fatal(lost)
+	}
+}

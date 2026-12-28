@@ -454,11 +454,30 @@ func clearResult(head, body []byte) []byte {
 	return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
 }
 
+// excelize omits empty values on serialization. Restore just the
+// cached value, leaving the formula, its metadata and any spill intact.
+func restoreBlanks(b []byte, blanks map[string]grid.Kind) []byte {
+	return rewriteAside(b, func(ref string) bool { _, ok := blanks[ref]; return ok }, func(m []byte, ref string) []byte {
+		loc := formulaEl.FindIndex(m)
+		if loc == nil || valueElem.Match(m) {
+			return m
+		}
+		head := m[:bytes.IndexByte(m, '>')]
+		out := typeAttr.ReplaceAll(head, nil)
+		if blanks[ref] == grid.Text {
+			out = append(out, ` t="str"`...)
+		}
+		out = append(out, m[len(head):loc[1]]...)
+		out = append(out, "<v></v>"...)
+		return append(out, m[loc[1]:]...)
+	})
+}
+
 // storeResults writes formula results into a worksheet part: res maps a
 // cell to its result, an Empty one meaning none. The other cells of an
 // array formula given a result (the rest of its spill range) hold values
 // of the old result, and lose them. A result marked Computed is the one
-// stored already, written again (see keepEmptyText): the rest of its
+// stored already, written again (see storeAgain): the rest of its
 // array holds.)
 func storeResults(b []byte, res map[string]grid.Cell) []byte {
 	var arrays []grid.Range

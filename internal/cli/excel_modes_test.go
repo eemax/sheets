@@ -308,3 +308,42 @@ func TestImportedWhatIf(t *testing.T) {
 		check(true)
 	}
 }
+
+func TestKeptBlankResults(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	const rows = `<row r="1"><c r="A1" t="str"><v>Name</v></c><c r="B1" t="str"><v>Excel</v></c><c r="C1" t="str"><v>Writer</v></c></row>
+<row r="2"><c r="A2" t="str"><v>Paper</v></c><c r="B2" t="str"><f>IF(D2>2,"big","")</f><v/></c><c r="C2"><f>IF(D2>2,"big","")</f><v></v></c><c r="D2"><v>1</v></c><c r="E2"><f>D2+1</f></c></row>`
+	data := modeBook(t, `fullPrecision="0"`, rows, "")
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		for _, cmd := range [][]string{{"fmt"}, {"style", "Sheet1!A2", "bold"}, {"replace", "Paper", "Card"}, {"do", "style Sheet1!B2 bold", "set Sheet1!D3 1"}} {
+			t.Run(mode+"/"+cmd[0], func(t *testing.T) {
+				p := filepath.Join(t.TempDir(), "blank.xlsx")
+				writeText(t, p, string(data))
+				run := func(args ...string) string {
+					t.Helper()
+					out, code := runCLI("", append([]string{args[0], p}, args[1:]...)...)
+					if code != 0 {
+						t.Fatal(out)
+					}
+					return out
+				}
+				if out := run(cmd...); !strings.Contains(out, "0 new unknowns") {
+					t.Fatal(out)
+				}
+				if out := run("check"); !strings.Contains(out, "2 stored and vouched for, 1 missing") {
+					t.Fatal(out)
+				}
+				if cmd[0] == "fmt" {
+					run("fmt", "--check")
+				}
+				if out := run("set", "Sheet1!D2", "3"); !strings.Contains(out, "2 new unknowns") {
+					t.Fatal(out)
+				}
+				if out := run("check"); !strings.Contains(out, "0 stored and vouched for, 3 missing") {
+					t.Fatal(out)
+				}
+			})
+		}
+	}
+}
