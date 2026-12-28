@@ -71,7 +71,7 @@ func TestMixedChoices(t *testing.T) {
 	wb := book()
 	wb.Sheets[0].Set(4, 4, grid.Cell{Kind: grid.Text, Text: "10"})
 	wb.Sheets[0].Set(5, 4, grid.Cell{})
-	checkComparison(t, wb, "CASE score WHEN 10 THEN 1 ELSE 0 END", "1 <nil> 1 0", true)
+	checkComparison(t, wb, "CASE score WHEN 10 THEN 1 ELSE 0 END", "1 <nil> <nil> 0", true)
 	for _, where := range []string{"a.score NOT IN (b.m)", "a.score <> b.m", "CASE a.score WHEN b.m THEN 0 ELSE 1 END"} {
 		r := ask(t, book(), "SELECT SUM(a.m) FROM T a JOIN T b ON "+where+" WHERE b.n = 2")
 		if r.Rows[0][0] != int64(10) || len(r.Notes) != 1 {

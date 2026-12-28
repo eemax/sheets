@@ -16,7 +16,9 @@ import (
 // compares. In a sheet a text among numbers is "n/a" or "tbd", which is neither. So a query
 // is given with these around what may be such a text; a person never sees them (unwrapped).
 const (
-	asNumber   = "sheets_num"      // a number, or a text that reads as one; else NULL
+	asKeyValue = "sheets_key"      // compare without converting either side
+	asNumber   = "sheets_num"      // an actual number; else NULL
+	asLiteral  = "sheets_literal"  // quoted number in a numeric test, not a cell
 	asSelector = "sheets_selector" // like asNumber but words have a CASE arm of their own
 	wordBranch = " WHEN " + asSelector + "('') THEN NULL "
 	asElse     = "sheets_else" // no numeric match, and no word in a WHEN
@@ -33,17 +35,21 @@ func init() {
 			return fn(args[0]), nil
 		})
 	}
+	one(asKeyValue, func(v driver.Value) driver.Value { return v })
 	one(asNumber, func(v driver.Value) driver.Value {
+		if _, ok := v.(string); ok {
+			return nil
+		}
+		return noBlob(v)
+	})
+	one(asLiteral, func(v driver.Value) driver.Value {
 		if s, ok := v.(string); ok {
 			return numberIn(s)
 		}
 		return noBlob(v)
 	})
 	one(asSelector, func(v driver.Value) driver.Value {
-		if s, ok := v.(string); ok {
-			if n := numberIn(s); n != nil {
-				return n
-			}
+		if _, ok := v.(string); ok {
 			return ""
 		}
 		return noBlob(v)
@@ -53,7 +59,7 @@ func init() {
 			if i == len(args)-1 {
 				return v, nil
 			}
-			if s, ok := v.(string); ok && numberIn(s) == nil {
+			if _, ok := v.(string); ok {
 				break
 			}
 		}
@@ -86,9 +92,6 @@ func init() {
 		return int64(0), nil
 	})
 	one("abs", func(v driver.Value) driver.Value {
-		if s, ok := v.(string); ok {
-			v = numberIn(s)
-		}
 		switch x := v.(type) {
 		case int64:
 			if x == math.MinInt64 {
@@ -131,9 +134,6 @@ func noBlob(v driver.Value) driver.Value {
 }
 
 func asFloat(v driver.Value) (float64, bool) {
-	if s, ok := v.(string); ok {
-		v = numberIn(s)
-	}
 	switch x := v.(type) {
 	case int64:
 		return float64(x), true
@@ -164,7 +164,7 @@ var ourRound = regexp.MustCompile(`(?i)\b` + ours + `(round)\b`)
 func unwrapped(text string) string {
 	text = strings.ReplaceAll(text, wordBranch, "")
 	text = ourRound.ReplaceAllString(strings.ReplaceAll(text, divided, "/"), "$1")
-	for _, fn := range []string{wordsLast, asSelector, asElse, asNumber, asDay, asLeading} {
+	for _, fn := range []string{wordsLast, asSelector, asElse, asNumber, asLiteral, asKeyValue, asDay, asLeading} {
 		for from := 0; ; {
 			i := strings.Index(text[from:], fn+"(")
 			if i < 0 {

@@ -34,10 +34,13 @@ type source struct {
 	n    int  // its number among those of the query
 	used bool // whether the SQL may read it: others are not loaded
 
-	numbers, texts, moments int // moments: dates and times
-	elapsed                 int // of the numbers: time that counts on
-	fractions               int // of the numbers: those that are not whole
-	words                   int // of the texts: those that read as no number
+	numbers, texts, moments int  // moments: dates and times
+	elapsed                 int  // of the numbers: time that counts on
+	fractions               int  // of the numbers: those that are not whole
+	words                   int  // texts other than dates among dates
+	numericText             int  // texts that look like numbers
+	qualify                 bool // another table has the same column
+	keepTypes               bool // no SQLite affinity between join keys
 	dated                   bool
 	first                   []string // of the words, for a note
 	none                    []noneAt
@@ -62,8 +65,9 @@ type looked struct {
 	list    []*source
 	named   map[string][]*source // by the names of columns, and those the SQL gives them
 	columns map[string][]*source
-	decides map[*source]bool // more hangs on it than what one column of the result shows
-	several bool             // UNION and the like: a column of the result has more than one source
+	byTable map[string]*Table // names or aliases that stand for just one table
+	decides map[*source]bool  // more hangs on it than what one column of the result shows
+	several bool              // UNION and the like: a column of the result has more than one source
 	saidOf  []string
 	edits   []edit
 	wrapped map[span]bool
@@ -86,6 +90,7 @@ func (s *source) clean() bool { return s.texts == 0 && s.moments == 0 }
 func (s *source) declared() string {
 	kind := "BLOB" // as they come
 	switch {
+	case s.keepTypes:
 	case s.numbers == 0 && s.texts+s.moments > 0:
 		kind = "TEXT"
 	case s.numbers > 0 && s.texts+s.moments == 0:
@@ -172,6 +177,14 @@ func examine(ctx context.Context, q string, read []*Table) *looked {
 			return l
 		}
 	}
+	for _, of := range l.columns {
+		for _, c := range of {
+			c.qualify = len(of) > 1
+		}
+	}
+	if len(l.read) > 1 {
+		l.tableNames()
+	}
 	l.follow()
 	l.rewrite()
 	return l
@@ -185,7 +198,8 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 			continue
 		}
 		classes := map[class]bool{}
-		var days []string // texts that say a date
+		var days []string // examples of texts that say a date
+		nDays := 0
 		for _, p := range t.parts {
 			for r := p.body.R1; r <= p.body.R2; r++ {
 				if r%1024 == 0 && ctx.Err() != nil {
@@ -211,16 +225,21 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 						continue
 					}
 					s.texts++
-					s.dated = s.dated || isMoment(v)
-					if v != "" && numberIn(v) == nil {
-						word := fmt.Sprintf("%s %q", grid.CellName(r, s.c.col), grid.Truncate(v, 20))
-						if isMoment(v) {
-							days = append(days, word)
-							continue
+					example := func() string {
+						return fmt.Sprintf("%s %q", grid.CellName(r, s.c.col), grid.Truncate(v, 20))
+					}
+					if isMoment(v) {
+						s.dated = true
+						if nDays++; nDays <= 2 {
+							days = append(days, example())
 						}
-						if s.words++; s.words <= 2 {
-							s.first = append(s.first, word)
-						}
+						continue
+					}
+					if numberIn(v) != nil {
+						s.numericText++
+					}
+					if s.words++; s.words <= 2 {
+						s.first = append(s.first, example())
 					}
 				default:
 					s.numbers++
@@ -233,8 +252,8 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 				}
 			}
 		}
-		if s.numbers > 0 { // else a text that says a date is one, as the others are
-			s.words += len(days)
+		if s.numbers > 0 || s.moments == 0 {
+			s.words += nDays
 			s.first = append(s.first, days[:min(len(days), max(0, 2-len(s.first)))]...)
 		}
 		if len(classes) > 1 {
@@ -435,6 +454,41 @@ var numeric = map[string]bool{"sum": true, "avg": true, "total": true, "count": 
 	"unixepoch": true, "row_number": true, "rank": true, "dense_rank": true, "ntile": true, "instr": true, "cast": true, "sign": true, "sqrt": true, "power": true,
 	"pow": true, "ceil": true, "ceiling": true, "floor": true, "trunc": true, "mod": true, "random": true}
 
+// In a join, a heading may stand for a different kind on each
+// side. Use the qualifier where it tells which table a value is of.
+// Leave name() itself conservative when tracing missing cells.
+func (l *looked) tableNames() {
+	l.byTable = map[string]*Table{}
+	for i, t := range l.ts {
+		if !t.is("from", "join") || i+1 >= len(l.ts) {
+			continue
+		}
+		col := i + 1
+		book := ""
+		if col+2 < len(l.ts) && l.ts[col+1].is(".") {
+			book, col = l.ts[col].low, col+2
+		}
+		name := l.ts[col].low
+		next := col + 1
+		if next < len(l.ts) && l.ts[next].is("as") {
+			next++
+		}
+		if next < len(l.ts) && l.ts[next].isName() {
+			name = l.ts[next].low
+		}
+		for _, table := range l.read {
+			if !strings.EqualFold(table.Name, l.ts[col].low) || book != "" && !strings.EqualFold(table.Book, book) {
+				continue
+			}
+			if was, ok := l.byTable[name]; ok && was != table {
+				l.byTable[name] = nil
+			} else {
+				l.byTable[name] = table
+			}
+		}
+	}
+}
+
 // sortOf tells what stands in a span, and the columns where it is one.
 func (l *looked) sortOf(s span) (stands, []*source) {
 	switch t := l.ts[s.from]; {
@@ -455,6 +509,16 @@ func (l *looked) sortOf(s span) (stands, []*source) {
 		return isNumber, nil
 	}
 	of := l.name(s.to)
+	if len(of) > 1 && s.to >= s.from+2 && l.ts[s.to-1].is(".") {
+		if table := l.byTable[l.ts[s.to-2].low]; table != nil {
+			for _, c := range of {
+				if c.t == table && strings.EqualFold(c.c.Name, l.ts[s.to].low) {
+					of = []*source{c}
+					break
+				}
+			}
+		}
+	}
 	if len(of) == 0 {
 		return unsure, nil
 	}
@@ -508,23 +572,38 @@ func (l *looked) note(format string, args ...any) {
 // passes says of columns that their texts have no part in what is calculated.
 func (l *looked) passes(of []*source) {
 	for _, s := range of {
-		if s.words == 0 || s.numbers+s.moments == 0 {
-			continue
+		if s.numericText > 0 {
+			l.note("%s: numeric calculations and comparisons leave text out%s", s.aboutText(), s.castHint())
+		} else if s.words > 0 && s.numbers+s.moments > 0 {
+			l.note("%s: calculations and comparisons with them leave it out, a sort puts it after them", s.aboutText())
 		}
-		more := ""
-		if n := s.words - len(s.first); n > 0 {
-			more = fmt.Sprintf(" and %d more", n)
-		}
-		what := "numbers"
-		if s.numbers == 0 {
-			what = "dates"
-		}
-		l.note("%s holds text among its %s (%s%s): calculations and comparisons with them leave it out, a sort puts it after them", s.said(), what, strings.Join(s.first, ", "), more)
 	}
 }
 
+func (s *source) aboutText() string {
+	what := s.said() + " holds text"
+	if s.numbers+s.moments > 0 {
+		what += " among its " + s.among()
+	}
+	examples := strings.Join(s.first, ", ")
+	if n := s.words - len(s.first); n > 0 {
+		examples += fmt.Sprintf(" and %d more", n)
+	}
+	if s.numericText > 0 {
+		examples += fmt.Sprintf("; text cells: %d, numeric-looking: %d", s.words, s.numericText)
+	}
+	return what + " (" + examples + ")"
+}
+
+func (s *source) castHint() string {
+	if s.numericText == 0 {
+		return ""
+	}
+	return "; CAST(" + s.said() + " AS REAL) includes numeric text (also reads numeric prefixes)"
+}
+
 func (s *source) said() string {
-	if s.t.Book != "" {
+	if s.t.Book != "" || s.qualify {
 		return s.t.Said() + "." + Quote(s.c.Name)
 	}
 	return Quote(s.c.Name)
@@ -571,10 +650,18 @@ func (l *looked) rewrite() {
 			}
 		case t.is("in"):
 			l.in(i)
+		case t.is("using") && i+1 < len(l.ts) && l.ts[i+1].is("("):
+			for _, col := range l.split(i+2, l.pair[i+1]) {
+				l.matchKeys(l.name(col.from))
+			}
+		case t.is("natural"):
+			for _, c := range l.list {
+				l.matchKeys(l.columns[strings.ToLower(c.c.Name)])
+			}
 		case t.is("case"):
 			l.simpleCase(i)
 		case t.is("is"):
-			l.isNot(i)
+			l.isTest(i)
 		case t.is("between"):
 			end := i - 1
 			if end >= 0 && l.ts[end].is("not") {
@@ -644,7 +731,7 @@ func (l *looked) called(open int) {
 		from++
 	}
 	depth := 0
-	args := map[int]bool{from - 1: true, to: true} // what stands before and after each
+	several := false
 	end := to - 1
 	for i := from; i < to; i++ {
 		switch t := l.ts[i]; {
@@ -653,12 +740,14 @@ func (l *looked) called(open int) {
 		case t.is(")", "end"):
 			depth--
 		case t.is(",") && depth == 0:
-			args[i] = true
+			several = true
+		case t.is("order") && depth == 0:
+			to, end = i, i-1
 		case t.is("as") && depth == 0 && fn.low == "cast":
 			end = i - 1
 		}
 	}
-	if end < from || len(args) > 2 && fn.low != "max" && fn.low != "min" {
+	if end < from || several && fn.low != "max" && fn.low != "min" && fn.low != "round" {
 		return
 	}
 	whole := span{from, end}
@@ -666,10 +755,9 @@ func (l *looked) called(open int) {
 	switch fn.low {
 	case "sum", "avg", "total":
 		if kind != isNumber && !l.ts[from].is("*") {
-			l.wrap(whole, asNumber)
-			for i := from; i <= end; i++ {
-				l.passes(l.name(i))
-			}
+			a := l.operand(whole)
+			a.quoted = false // a quoted number is not a number in a sum
+			l.number(a)
 			for _, c := range of {
 				if c.moments > 0 {
 					l.note("%s holds dates, which are texts in SQL and not calculated with: julianday(%s) is a number of days", c.said(), Quote(c.c.Name))
@@ -678,14 +766,15 @@ func (l *looked) called(open int) {
 		}
 	case "cast":
 		if castsToNumber(l.ts[end+2].low) && kind != isNumber {
-			l.passes(of)
 			l.wrap(whole, asLeading)
 		}
 	case "abs", "round":
-		l.passes(of)
+		for _, arg := range l.split(from, to) {
+			l.passes(l.operand(arg).of)
+		}
 	case "count":
 		for _, c := range of {
-			if kind != isMixed && kind != isDays || c.words == 0 || c.numbers+c.moments == 0 {
+			if c.numericText == 0 && (kind != isMixed && kind != isDays || c.words == 0 || c.numbers+c.moments == 0) {
 				continue
 			}
 			alone := l.text(whole) + "+0"
@@ -696,47 +785,22 @@ func (l *looked) called(open int) {
 				alone = l.ts[open+1].low + " " + alone
 			}
 			said := l.text(span{open - 1, to})
-			l.note("%s holds text among its %s (%s), and %s counts it too: COUNT(%s) counts the %s alone", c.said(), c.among(), strings.Join(c.first, ", "), said, alone, c.among())
+			l.note("%s, and %s counts it too: COUNT(%s) counts the %s alone%s", c.aboutText(), said, alone, c.among(), c.castHint())
 		}
 	case "max", "min":
-		for i := from; i <= end; i++ {
-			if len(l.name(i)) == 0 {
-				continue
-			}
-			first := i
-			for first-2 >= from && l.ts[first-1].is(".") {
-				first -= 2
-			}
-			if !(args[first-1] || l.ts[first-1].is("then", "else") || l.ts[first-1].is("(", ",") && l.among(first)) ||
-				!(args[i+1] || l.ts[i+1].is("when", "else", "end") || l.ts[i+1].is(")", ",") && l.among(first)) {
-				continue
-			}
-			switch kind, of := l.sortOf(span{first, i}); kind {
-			case isMixed:
-				l.passes(of)
-				l.wrap(span{first, i}, asNumber)
-			case isDays:
-				l.passes(of)
-				l.wrap(span{first, i}, asDay)
+		// Judge a choice by its result, not the columns tested to
+		// choose it. In particular COALESCE(text, 0) is text, not 0.
+		for _, arg := range l.split(from, to) {
+			a := l.operand(arg)
+			switch {
+			case a.kind == isMixed || a.textNumbers():
+				l.number(a)
+			case a.kind == isDays:
+				l.passes(a.of)
+				l.wrap(arg, asDay)
 			}
 		}
 	}
-}
-
-// among tells whether a value stands among those a function chooses from.
-func (l *looked) among(i int) bool {
-	depth := 0
-	for i--; i > 0; i-- {
-		switch t := l.ts[i]; {
-		case t.is(")"):
-			depth++
-		case t.is("(") && depth > 0:
-			depth--
-		case t.is("("):
-			return l.ts[i-1].is("coalesce", "ifnull", "iif", "nullif")
-		}
-	}
-	return false
 }
 
 // asked is the SQL as SQLite gets it.

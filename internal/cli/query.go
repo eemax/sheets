@@ -53,9 +53,11 @@ Excel table name. Columns are the header labels; quote names with spaces:
 Values: numbers are numbers (percentages as fractions: 12.5% is 0.125; time that
 counts past a day, 36:00, as days), dates are ISO text ('2026-07-01', so date(),
 strftime() and comparisons work), TRUE is 1 and blanks are NULL. As in Excel, 1/2 is
-0.5, and what calculates or compares leaves out a text among numbers (n/a). Total rows are left out, and named. Each table has
-a _row column holding the sheet row of the record, given where the SQL names it:
-* leaves it out.
+0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text, even "007".
+CAST(Units AS REAL) includes numeric text (and numeric prefixes). COUNT includes
+text; COUNT(Units+0) skips it. Join keys and mixed CASE or IN lists can match
+text to text, not to numbers. Total rows are left out and named. _row is the
+sheet row of a record; * leaves it out.
 
 A cell without a value (a result nobody knows, an error) is NULL to the SQL, so a sum
 leaves it out: the cells are named, and shown as ? or their error. --into refuses a

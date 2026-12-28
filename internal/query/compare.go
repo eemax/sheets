@@ -9,9 +9,10 @@ import (
 // inside brackets or a SELECT.
 type operand struct {
 	span
-	kind   stands
-	of     []*source
-	quoted bool // a text literal that reads as a number
+	kind     stands
+	of       []*source
+	branches bool // chooses between numbers and text
+	quoted   bool // a text literal that reads as a number
 }
 
 func (l *looked) leftOperand(i int) (span, bool) {
@@ -60,20 +61,29 @@ func (l *looked) operand(s span) operand {
 	}
 	// Only a value that can come out of a CASE matters here, not a
 	// column it tests on the way to choosing it.
-	var mixed []*source
-	text := false
+	var sources []*source
+	var text, number, mixed, dates bool
 	for _, r := range results {
-		b := l.operand(r)
-		if b.kind == isMixed {
-			mixed = append(mixed, b.of...)
+		if r.from == r.to && l.ts[r.from].is("null") {
+			continue
 		}
-		text = text || b.kind == isText && !b.quoted
+		b := l.operand(r)
+		sources = append(sources, b.of...)
+		mixed = mixed || b.kind == isMixed
+		text = text || b.kind == isText
+		number = number || b.kind == isNumber
+		dates = dates || b.kind == isDays
 	}
-	if len(mixed) > 0 && l.chooses(v) {
-		return operand{span: s, kind: isMixed, of: mixed}
+	if l.chooses(v) {
+		switch {
+		case mixed || text && number:
+			return operand{span: s, kind: isMixed, of: sources, branches: text && number}
+		case dates:
+			return operand{span: s, kind: isDays, of: sources}
+		}
 	}
 	if text {
-		return operand{span: s, kind: isText}
+		return operand{span: s, kind: isText, of: sources}
 	}
 	k, of := l.sortOf(v)
 	if k == unsure && len(of) > 0 && !slices.ContainsFunc(of, func(c *source) bool { return c.numbers > 0 }) {
@@ -86,7 +96,28 @@ func (l *looked) operand(s span) operand {
 // comparisons as written. An expression of uncertain kind beside a mixed
 // column (e.g. MAX(n, 1)) counts as numeric, just as for < and >.
 func (a operand) numericWith(b operand) bool {
-	return a.kind == isMixed && (b.kind == isNumber || b.quoted || b.kind == unsure)
+	return a.kind == isMixed && (b.kind == isNumber || b.quoted || b.kind == unsure) ||
+		a.textNumbers() && b.kind == isNumber
+}
+
+func (a operand) textNumbers() bool {
+	return a.kind == isText && slices.ContainsFunc(a.of, func(c *source) bool { return c.numericText > 0 })
+}
+
+// A NUMERIC column tells SQLite to convert the other side of an
+// equality, even across a JOIN USING, where there is no expression
+// to wrap. Keep both keys as stored: text can still match text.
+func (l *looked) matchKeys(of []*source) {
+	if len(of) < 2 || !slices.ContainsFunc(of, func(c *source) bool { return c.numbers > 0 }) ||
+		!slices.ContainsFunc(of, func(c *source) bool { return c.numericText > 0 }) {
+		return
+	}
+	for _, c := range of {
+		c.keepTypes = true
+		if c.numericText > 0 {
+			l.note("%s: text matches text, not numbers%s", c.aboutText(), c.castHint())
+		}
+	}
 }
 
 func (l *looked) compared(a, b operand, equality bool) {
@@ -94,6 +125,9 @@ func (l *looked) compared(a, b operand, equality bool) {
 		l.number(a)
 		l.number(b)
 		return
+	}
+	if equality && (a.kind == isMixed || b.kind == isMixed) {
+		l.matchKeys(slices.Concat(a.of, b.of))
 	}
 	if equality || a.kind == isMixed && b.kind == isText || b.kind == isMixed && a.kind == isText {
 		return
@@ -114,8 +148,13 @@ func (l *looked) compared(a, b operand, equality bool) {
 }
 
 func (l *looked) number(a operand) {
-	if a.kind != isNumber {
+	if a.quoted {
+		l.wrap(a.span, asLiteral)
+	} else if a.kind != isNumber {
 		l.passes(a.of)
+		if a.branches {
+			l.note("mixed results can give numbers and text: numeric calculations and comparisons leave text out; CAST the result AS REAL to include numeric text")
+		}
 		l.wrap(a.span, asNumber)
 	}
 }
@@ -127,25 +166,36 @@ func (l *looked) choices(a operand, choices []span, simpleCase bool) (whenColumn
 		return
 	}
 	var bs []operand
-	numeric := 0
+	var numbers, words, compareNumbers bool
 	for _, s := range choices {
 		b := l.operand(s)
-		if a.numericWith(b) {
-			numeric++
-		}
+		compareNumbers = compareNumbers || a.numericWith(b)
+		numbers = numbers || b.kind == isNumber || b.quoted || b.kind == unsure || b.kind == isMixed || b.numericWith(a)
+		words = words || (b.kind == isText && !b.quoted || b.kind == isMixed) && !b.numericWith(a)
 		bs = append(bs, b)
 	}
-	if a.kind == isMixed && numeric != len(bs) {
-		if numeric > 0 {
-			for _, c := range a.of {
-				if c.mixed() {
-					l.note("%s holds text among its numbers: mixed choices compare text too, including words outside the list", c.said())
+	if numbers && words {
+		// A word may itself be a wanted key. Do not let a column's
+		// affinity convert a text to a number on either side.
+		const why = "mixed choices compare text too, including words outside the list; text does not match numbers"
+		noted := false
+		for _, key := range append(bs, a) {
+			if len(key.of) > 0 || l.ts[l.bare(key.span).from].is("cast") {
+				l.wrap(key.span, asKeyValue)
+			}
+			for _, c := range key.of {
+				if c.mixed() || c.numericText > 0 {
+					l.note("%s: %s%s", c.aboutText(), why, c.castHint())
+					noted = true
 				}
 			}
 		}
+		if !noted {
+			l.note(why)
+		}
 		return
 	}
-	if simpleCase && a.kind == isMixed {
+	if simpleCase && compareNumbers {
 		// A NULL selector still takes the ELSE arm. Give a word a
 		// branch of its own instead, without evaluating the selector twice.
 		l.passes(a.of)
@@ -249,18 +299,18 @@ func (l *looked) simpleCase(i int) {
 
 // IS NOT is SQLite's null-safe inequality. Turning words into NULL here
 // would still count them, and would also change what IS NULL finds.
-func (l *looked) isNot(i int) {
+func (l *looked) isTest(i int) {
 	if i+1 >= len(l.ts) {
 		return
 	}
 	j := i + 1
-	switch {
-	case l.ts[j].is("not"):
+	not := l.ts[j].is("not")
+	if not {
 		j++
-	case l.ts[j].is("distinct") && j+1 < len(l.ts) && l.ts[j+1].is("from"):
+	}
+	if j+1 < len(l.ts) && l.ts[j].is("distinct") && l.ts[j+1].is("from") {
+		not = !not
 		j += 2
-	default:
-		return
 	}
 	left, ok := l.leftOperand(i - 1)
 	right, ok2 := l.after(l.unsigned(j))
@@ -272,9 +322,19 @@ func (l *looked) isNot(i int) {
 		a, b = b, a
 	}
 	if a.numericWith(b) {
+		l.wrap(a.span, asKeyValue)
+		if b.quoted {
+			l.wrap(b.span, asLiteral)
+		} else {
+			l.wrap(b.span, asKeyValue)
+		}
+		if !not {
+			l.passes(a.of)
+			return
+		}
 		for _, c := range a.of {
-			if c.mixed() {
-				l.note("%s holds text among its numbers: %s counts it too; <> leaves it out", c.said(), l.text(span{i, j - 1}))
+			if c.mixed() || c.numericText > 0 {
+				l.note("%s: %s counts it too; <> leaves it out%s", c.aboutText(), l.text(span{i, j - 1}), c.castHint())
 			}
 		}
 	}

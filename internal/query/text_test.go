@@ -1,0 +1,109 @@
+package query
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+func withCodes() *grid.Workbook {
+	wb := book()
+	s := wb.Sheets[0]
+	for i, text := range []string{"7", "007", "12E5", "n/a"} {
+		s.Set(i+3, 4, grid.Cell{Kind: grid.Text, Text: text})
+		s.Set(i+2, 1, grid.Cell{Kind: grid.Text, Text: text})
+	}
+	s.Set(7, 4, grid.Cell{Kind: grid.Number, Num: 2})
+	for i := 2; i <= 7; i++ {
+		s.Set(i, 3, grid.Cell{Kind: grid.Number, Num: 7})
+	}
+	return wb
+}
+
+func TestNumericText(t *testing.T) {
+	wb := withCodes()
+	for expr, want := range map[string]string{
+		"sum(score), avg(score), min(score), max(score), total(score)":                            "12 6 2 10 12",
+		"sum(distinct score), max((score)), max(score collate nocase)":                            "12 10 10",
+		"sum(round(score,2)), sum(abs(score)), sum(score+0), sum(score*2)":                        "12 12 12 24",
+		"sum(score order by name), count(score), count(score+0)":                                  "12 6 2",
+		"sum(case when 1 then score end), max(case when 1 then score end)":                        "12 10",
+		"max(coalesce(score,99)), max(ifnull(score,9))":                                           "10 10",
+		"sum(score=7), sum(7=score), sum(score<>7), sum(score<>m)":                                "0 0 2 2",
+		"sum(score='7'), sum(score > 1), sum(7 < score), sum(score between 1 and 7)":              "0 2 1 1",
+		"sum(m in (name)), sum(name in (m)), sum(m is name), sum(name is m)":                      "<nil> <nil> 0 0",
+		"sum(score in (7)), sum(7 in (score)), sum(score not in(7,10))":                           "0 0 1",
+		"sum(case score when 7 then 1 else 0 end), sum(case 7 when score then 1 else 0 end)":      "0 0",
+		"sum(case score when 7 then 1 when 'n/a' then 2 else 0 end)":                              "2",
+		"sum(case 7 when score then 1 when 'x' then 2 else 0 end)":                                "0",
+		"sum(score in (7, 'n/a')), sum(7 in (score, 'x'))":                                        "1 0",
+		"sum(score in (cast(7 as real),'n/a')), sum(cast(7 as real) in (score,'x'))":              "1 0",
+		"sum(score in (select 7 union all select 'n/a'))":                                         "1",
+		"sum(score in (values(7),('n/a')))":                                                       "1",
+		"sum(score in (select m from T)), sum(score in (select m from T union all select 'n/a'))": "0 1",
+	} {
+		r := ask(t, wb, "SELECT "+expr+" FROM T")
+		got, note := fmt.Sprint(r.Rows), strings.Join(r.Notes, "; ")
+		if got != "[["+want+"]]" || !strings.Contains(note, "text cells: 4, numeric-looking: 3") || !strings.Contains(note, "CAST(") {
+			t.Errorf("%s: %s, want %s; %s", expr, got, want, note)
+		}
+	}
+}
+
+func TestCastCountsText(t *testing.T) {
+	for expr, want := range map[string]string{
+		"sum(cast(score as real)), max(cast(score as numeric)), avg(cast(score as real))":  "1.200026e+06 1200000 240005.2",
+		"sum(cast(score as real)=7), sum(7=cast(score as real))":                           "2 2",
+		"sum(cast(score as real) in (7)), sum(case cast(score as real) when 7 then 1 end)": "2 2",
+		"sum(cast(score as text)='007'), sum(case when 1 then cast(score as real) end)":    "1 1.200026e+06",
+		"sum(cast(score as real) + 0), sum(round(cast(score as real),2))":                  "1.200026e+06 1.200026e+06",
+	} {
+		r := ask(t, withCodes(), "SELECT "+expr+" FROM T")
+		if got := fmt.Sprint(r.Rows); got != "[["+want+"]]" || len(r.Notes) > 0 {
+			t.Errorf("%s: %s, want %s; %v", expr, got, want, r.Notes)
+		}
+	}
+}
+
+func TestMixedResults(t *testing.T) {
+	for expr, want := range map[string]string{
+		"max(case when n=1 then n else '007' end)":     "1",
+		"sum(case when n=1 then '007' else n end)":     "9",
+		"sum(iif(n=1,'007',n))":                        "9",
+		"sum((case when n=1 then '007' else n end)=7)": "0",
+		"sum(7=(case when n=1 then '007' else n end))": "0",
+	} {
+		r := ask(t, book(), "SELECT "+expr+" FROM T")
+		if got := fmt.Sprint(r.Rows); got != "[["+want+"]]" || len(r.Notes) == 0 {
+			t.Errorf("%s: %s, want %s; %v", expr, got, want, r.Notes)
+		}
+	}
+}
+
+func TestNumericTextJoins(t *testing.T) {
+	wb := withCodes()
+	keys := grid.NewSheet("K")
+	wb.Sheets = append(wb.Sheets, keys)
+	keys.Set(1, 1, grid.Cell{Kind: grid.Text, Text: "score"})
+	keys.Set(2, 1, grid.Cell{Kind: grid.Number, Num: 7})
+	keys.Set(3, 1, grid.Cell{Kind: grid.Number, Num: 10})
+	for from, want := range map[string]int64{
+		"T join K using(score)":                     1,
+		"K join T using(score)":                     1,
+		"K natural join T":                          1,
+		"T join K on T.score=K.score":               1,
+		"K k join T t on t.score=k.score":           1,
+		"K join T on K.score=T.name":                0,
+		"T join K on cast(T.score as real)=K.score": 3,
+		"T join K on T.score=cast(K.score as text)": 1,
+		"T join T b on b.m=T.score":                 0,
+		"T join T b on b.m=T.name":                  0,
+	} {
+		r := ask(t, wb, "SELECT count(*) FROM "+from)
+		if got := r.Rows[0][0]; got != want || (len(r.Notes) == 0) != strings.Contains(from, "cast") {
+			t.Errorf("%s: %v, want %d; %v", from, got, want, r.Notes)
+		}
+	}
+}

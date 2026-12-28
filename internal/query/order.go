@@ -481,7 +481,7 @@ func (l *looked) spelled(low string) string {
 
 // among is what the texts of a column stand among.
 func (s *source) among() string {
-	if s.numbers == 0 {
+	if s.numbers == 0 && s.moments > 0 {
 		return "dates"
 	}
 	return "numbers"
