@@ -4150,7 +4150,7 @@ func (r *report) lined(f, home string, sure bool, skip string) string {
 		if sure {
 			removed, added = outside(removed, e.movedOld), outside(added, e.movedNew)
 		}
-		f = shiftLines(f, home, e.sheet, false, removed, added)
+		f = diff.ShiftLines(f, home, e.sheet, false, removed, added)
 	}
 	return r.colsLined(f, home, skip)
 }
@@ -4162,15 +4162,15 @@ func (r *report) colsLined(f, home, skip string) string {
 		if skip != "" && strings.EqualFold(e.sheet, skip) {
 			continue
 		}
-		if len(e.colsMoved) == 0 || !mentions(f, home, e.sheet) {
-			f = shiftLines(f, home, e.sheet, true, e.colsRemoved, e.colsAdded)
+		if len(e.colsMoved) == 0 || !diff.Mentions(f, home, e.sheet) {
+			f = diff.ShiftLines(f, home, e.sheet, true, e.colsRemoved, e.colsAdded)
 			continue
 		}
-		f = shiftLines(f, home, e.sheet, true, e.colsRemoved, nil)
+		f = diff.ShiftLines(f, home, e.sheet, true, e.colsRemoved, nil)
 		for _, m := range e.colsMoved {
 			f = moveColumn(f, home, e.sheet, m[0], m[1])
 		}
-		f = shiftLines(f, home, e.sheet, true, nil, e.colsAdded)
+		f = diff.ShiftLines(f, home, e.sheet, true, nil, e.colsAdded)
 	}
 	return f
 }
@@ -4224,7 +4224,7 @@ func (r *report) rewrites(old, home string) []string {
 	out := []string{f}
 	lost, excel := f, f
 	for i, name := range r.removedSheets {
-		if !mentions(f, "", name) {
+		if !diff.Mentions(f, "", name) {
 			continue
 		}
 		if r.removedRefs == nil {

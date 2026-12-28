@@ -395,18 +395,27 @@ func colRuns(moved [][2]int) []ColsMoved {
 func Workbooks(a, b *grid.Workbook, opts Options) Result {
 	res := Result{}
 	matchA, oneSheet := matchSheets(a, b)
-	for _, sb := range b.Sheets {
-		var sa *grid.Sheet
-		for k, v := range matchA {
-			if v == sb {
-				sa = k
+	// Pair all sheets first. A formula may read a column on a sheet
+	// that comes after its own.
+	paired := make(map[*grid.Sheet]comparison)
+	var shifts []columnShift
+	for _, sa := range a.Sheets {
+		if sb := matchA[sa]; sb != nil {
+			c := pairSheet(a, sa, b, sb, opts)
+			paired[sb] = c
+			if len(c.lines.colsMoved) == 0 && len(c.diff.ColsRemoved)+len(c.diff.ColsAdded) != 0 {
+				shifts = append(shifts, columnShift{sa.Name, runs(c.diff.ColsRemoved), runs(c.diff.ColsAdded)})
 			}
 		}
-		if sa == nil {
+	}
+	for _, sb := range b.Sheets {
+		c, ok := paired[sb]
+		if !ok {
 			res.Sheets = append(res.Sheets, Sheet{Name: sb.Name, Status: "added", Used: usedString(sb)})
 			continue
 		}
-		d, rounded := sheet(a, sa, b, sb, opts)
+		sa := c.old.s
+		d, rounded := c.compare(opts, shifts)
 		if rounded.Cells > 0 {
 			res.Rounded = append(res.Rounded, rounded)
 		}
@@ -1151,12 +1160,28 @@ const (
 	changeKinds
 )
 
-func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet, opts Options) (Sheet, Rounded) {
-	d, rounded := Sheet{Name: sb.Name}, Rounded{Sheet: sb.Name}
+type comparison struct {
+	old, new side
+	lines    sheetAlign
+	diff     Sheet
+}
+
+type columnShift struct {
+	sheet          string
+	removed, added [][2]int
+}
+
+func runs(lines []Lines) (out [][2]int) {
+	for _, l := range lines {
+		out = append(out, [2]int{l.From, l.To})
+	}
+	return out
+}
+
+func pairSheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet, opts Options) comparison {
 	A, B := prepare(side{wb: wa, s: sa}, side{wb: wb, s: sb}, opts)
-	ua, ub := sa.Used(), sb.Used()
-	ca, cb := max(ua.C2, 0), max(ub.C2, 0)
 	al := pairLines(A, B, opts)
+	d := Sheet{Name: sb.Name}
 	for _, st := range al.cols {
 		switch {
 		case st.a >= 0 && st.b >= 0:
@@ -1167,6 +1192,18 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 		}
 	}
 	d.ColsMoved = colRuns(al.colsMoved)
+	return comparison{A, B, al, d}
+}
+
+func (c comparison) compare(opts Options, shifts []columnShift) (Sheet, Rounded) {
+	A, B, al, d := c.old, c.new, c.lines, c.diff
+	wa, wb, sa, sb := A.wb, B.wb, A.s, B.s
+	rounded := Rounded{Sheet: sb.Name}
+	ua, ub := sa.Used(), sb.Used()
+	ca, cb := max(ua.C2, 0), max(ub.C2, 0)
+	if len(al.colsMoved) != 0 {
+		shifts = nil // a column taken elsewhere is not an insertion or deletion
+	}
 	pairs := held(sa, sb, matched(al.cols))
 	inBlock := map[int]bool{}
 	for _, bl := range al.blocks {
@@ -1188,7 +1225,7 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 	var cells [changeKinds][]found
 	total := 0
 	check := func(oldRow, newRow int, p [2]int) (string, string) {
-		ch, fmtOld, fmtNew, how := compare(A, oldRow, p[0], B, newRow, p[1])
+		ch, fmtOld, fmtNew, how := compare(A, oldRow, p[0], B, newRow, p[1], shifts)
 		switch how.is {
 		case changed:
 			total++
@@ -1526,7 +1563,7 @@ const (
 
 // compare tells whether a cell changed, and the number formats on both
 // sides (compared separately: a cell can keep its value and change format).
-func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, verdict) {
+func compare(A side, ra, ca int, B side, rb, cb int, shifts []columnShift) (Change, string, string, verdict) {
 	ch := Change{Cell: grid.CellName(rb, cb)}
 	if ra != rb || ca != cb {
 		ch.OldCell = grid.CellName(ra, ca)
@@ -1548,14 +1585,34 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, ve
 		}
 		return ch, fa, fb, verdict{changed, kind}
 	case x.Formula != "":
-		ka := formula.PatternKey(x.Formula, ra, ca)
-		kb := formula.PatternKey(y.Formula, rb, cb)
-		if ka != kb && strings.Contains(x.Formula+y.Formula, "SINGLE(") {
-			// An @ goes without saying in a plain formula: as they are shown.
-			ka = formula.PatternKey(engine.Shown(A.wb, A.s, ra, ca), ra, ca)
-			kb = formula.PatternKey(engine.Shown(B.wb, B.s, rb, cb), rb, cb)
+		// Replay the columns as check --against does, then allow a sort
+		// to have copied the formula to another row. Its old relative
+		// column offsets are not evidence: deleting C takes =B2*D2 in
+		// E2 to =B2*C2 in D2, not =A2*C2.
+		same := func(old, now string) bool {
+			if ra == rb && ca == cb && old == now {
+				// A column appearing at the edge can just be new inputs
+				// to a formula already reading it. Compare its result.
+				return true
+			}
+			col := ca
+			if len(shifts) > 0 {
+				for _, e := range shifts {
+					old = ShiftLines(old, A.s.Name, e.sheet, true, e.removed, e.added)
+				}
+				col = cb
+				if ra == rb {
+					return old == now
+				}
+			}
+			return formula.PatternKey(old, ra, col) == formula.PatternKey(now, rb, cb)
 		}
-		if ka != kb || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
+		held := same(x.Formula, y.Formula)
+		if !held && (strings.Contains(x.Formula, "SINGLE(") || strings.Contains(y.Formula, "SINGLE(")) {
+			// An @ goes without saying in a plain formula: as they are shown.
+			held = same(engine.Shown(A.wb, A.s, ra, ca), engine.Shown(B.wb, B.s, rb, cb))
+		}
+		if !held || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
 			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
 			return ch, fa, fb, verdict{changed, formulaChanged}
 		}

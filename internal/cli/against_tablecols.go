@@ -648,7 +648,7 @@ func (v *evidence) aligned(st *story) map[int]int {
 func (v *evidence) since(st *story, f, home string) string {
 	v.aligned(st)
 	if len(st.added)+len(st.removed) > 0 {
-		f = shiftLines(f, home, st.s.Name, false, runs(st.removed), runs(st.added))
+		f = diff.ShiftLines(f, home, st.s.Name, false, runs(st.removed), runs(st.added))
 	}
 	if v.dc > 0 {
 		f = formula.InsertLines(f, home, st.s.Name, true, 1, v.dc)

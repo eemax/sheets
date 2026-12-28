@@ -58,3 +58,34 @@ func TestColumnShifts(t *testing.T) {
 		t.Errorf("a column of another formula and heading paired as the same: %v", got)
 	}
 }
+
+// A relative pattern that stayed the same can be an edit: copying E3
+// one column left is not how Excel rewrites it for the deletion of C.
+// A formula left of the deletion and one on an earlier sheet follow it too.
+func TestDiffColumnReferences(t *testing.T) {
+	before := book("First", [][]any{{"Cost", "=Data!$D$2"}},
+		"Data", [][]any{
+			{"Code", "Units", "Fee", "Price", "Product", "Label"},
+			{"=D2", 4, 2, 6, "=B2*D2", `="D2"&D2`},
+			{6, 6, 3, 8, "=B3*D3", `="D3"&D3`},
+		})
+	after := book("First", [][]any{{"Cost", "=Data!$C$2"}},
+		"Data", [][]any{
+			{"Code", "Units", "Price", "Product", "Label"},
+			{"=C2", 4, 6, "=B2*C2", `="D2"&C2`},
+			{6, 6, 8, "=A3*C3", `="C3"&C3`},
+		})
+	opts := Options{Moves: true, ColumnShifts: true, LostRefs: true}
+	check := func(got Result, want ...Change) {
+		t.Helper()
+		if len(got.Sheets) != 1 || got.Sheets[0].Name != "Data" || !reflect.DeepEqual(got.Sheets[0].Cells, want) {
+			t.Errorf("%+v, want %v", got.Sheets, want)
+		}
+	}
+	check(Workbooks(before, after, opts),
+		Change{Cell: "D3", OldCell: "E3", Old: "=B3*D3", New: "=A3*C3"},
+		Change{Cell: "E3", OldCell: "F3", Old: `="D3"&D3`, New: `="C3"&C3`})
+	check(Workbooks(after, before, opts),
+		Change{Cell: "E3", OldCell: "D3", Old: "=A3*C3", New: "=B3*D3"},
+		Change{Cell: "F3", OldCell: "E3", Old: `="C3"&C3`, New: `="D3"&D3`})
+}

@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/diff"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// naiveShift is what shiftLines does, run by run: the runs removed bottom up,
+// naiveShift is what diff.ShiftLines does, run by run: the runs removed bottom up,
 // then those added top down.
 func naiveShift(f, home, sheet string, cols bool, removed, added [][2]int) string {
 	for i := len(removed) - 1; i >= 0; i-- {
@@ -74,7 +75,7 @@ func TestShiftLines(t *testing.T) {
 		if rng.Intn(4) == 0 {
 			added = nil
 		}
-		got := shiftLines(f, home, sheet, cols, removed, added)
+		got := diff.ShiftLines(f, home, sheet, cols, removed, added)
 		want := naiveShift(f, home, sheet, cols, removed, added)
 		if got != want {
 			t.Fatalf("%s on %q, lines of %s (cols %v) removed %v, added %v:\n got %s\nwant %s", f, home, sheet, cols, removed, added, got, want)
@@ -91,7 +92,7 @@ func TestShiftLinesMany(t *testing.T) {
 	}
 	for row := 2; row <= 20000; row++ {
 		f := fmt.Sprintf("B%d/$B$150002", row)
-		got := shiftLines(f, "Data", "Data", false, removed, nil)
+		got := diff.ShiftLines(f, "Data", "Data", false, removed, nil)
 		if want := fmt.Sprintf("B%d/$B$135002", row-row/10); row%10 != 0 && got != want {
 			t.Fatalf("%s: %s, want %s", f, got, want)
 		}

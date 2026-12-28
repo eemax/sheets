@@ -1,0 +1,47 @@
+# Removing a column changes relative distances, not the work those
+# formulas do. The range that shrank gives another answer, though.
+stdin data.tsv
+exec sheets write before.xlsx Data!A1
+exec sheets set before.xlsx Summary!A1 '=$A$2+Data!$D$2' Summary!A2 1
+cp before.xlsx after.xlsx
+exec sheets cols delete after.xlsx Data!C
+exec sheets diff before.xlsx after.xlsx
+stdout '^Data: 1 column removed, 2 cells changed$'
+stdout '^  E2 \(was F2\)  12 → 10  \(result of =SUM\(B2:C2\)\)$'
+stdout '^  E3 \(was F3\)  17 → 14  \(result of =SUM\(B3:C3\)\)$'
+! stdout 'Summary:'
+exec sheets check after.xlsx --against before.xlsx
+stdout '0 inputs changed, 0 formulas changed, 2 computed values moved'
+
+# One input, the results it changes, and a different formula that gives
+# the same result. The real edits must not be lost among the rewrites.
+exec sheets set after.xlsx Data!B2 5 Data!D3 '=B3*C3+0'
+exec sheets diff before.xlsx after.xlsx
+stdout '^Data: 1 column removed, 5 cells changed$'
+stdout '^  B2  4 → 5$'
+stdout '^  D2 \(was E2\)  24 → 30  \(result of =B2\*C2\)$'
+stdout '^  D3 \(was E3\)  =B3\*D3 → =B3\*C3\+0$'
+exec sheets diff before.xlsx after.xlsx --limit 2 --json
+stdout '"cell":"B2","old":"4","new":"5"'
+stdout '"cell":"D3","old_cell":"E3","old":"=B3\*D3","new":"=B3\*C3\+0"'
+stdout '"more_cells":3'
+
+# A direct read of the deleted column breaks. Its new error is a result
+# change, not an edit of the formula.
+exec sheets set before.xlsx Summary!A2 '=Data!C2'
+cp before.xlsx broken.xlsx
+exec sheets cols delete broken.xlsx Data!C
+exec sheets diff before.xlsx broken.xlsx
+stdout '^  A2  2 → #REF!  \(result of =Data!#REF!\)$'
+
+# A new last column can just be cells filled in where a formula reads.
+exec sheets set empty.xlsx A1 Total A2 '=B2+1'
+cp empty.xlsx filled.xlsx
+exec sheets set filled.xlsx B1 Extra B2 8
+exec sheets diff empty.xlsx filled.xlsx
+stdout '^  A2  1 → 9  \(result of =B2\+1\)$'
+
+-- data.tsv --
+Item	Units	Fee	Price	Product	Sum
+a	4	2	6	=B2*D2	=SUM(B2:D2)
+b	6	3	8	=B3*D3	=SUM(B3:D3)
