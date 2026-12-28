@@ -1,6 +1,7 @@
 package claim
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -14,12 +15,17 @@ import (
 
 const lockHeader = "sheets lock v1 \n"
 
-// Publish a complete mark at once if the temporary directory is on
-// this disk and the disk supports exclusive rename. Otherwise a kill
+// Publish a complete mark at once if inheritance permits staging
+// and the disk supports exclusive rename. Otherwise a kill
 // between create and write can leave an empty file beside the book,
 // which a later writer cannot distinguish from someone else's file.
 func publishLock(name string) bool {
-	f, err := os.CreateTemp("", ".sheets-*.lock")
+	if !canStage(filepath.Dir(name)) {
+		return false
+	}
+	// Match direct creation, including the caller's umask.
+	stage := filepath.Join(os.TempDir(), ".sheets-"+rand.Text()+".lock")
+	f, err := os.OpenFile(stage, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return false
 	}

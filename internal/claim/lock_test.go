@@ -258,6 +258,10 @@ func TestClaimPublication(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(key, temp)
 	}
+	control := filepath.Join(dir, "direct")
+	if err := os.WriteFile(control, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
 	var lockSeen, draftSeen bool
 	placeExclusive = func(from, to string) error {
 		if filepath.Dir(from) != temp || filepath.Dir(to) != dir {
@@ -267,6 +271,9 @@ func TestClaimPublication(t *testing.T) {
 			b, err := os.ReadFile(from)
 			if err != nil || string(b) != lockHeader {
 				t.Fatalf("incomplete lock: %v", err)
+			}
+			if got, want := now(from).Mode().Perm(), now(control).Mode().Perm(); got != want {
+				t.Fatalf("published lock mode %v, direct creation %v", got, want)
 			}
 			lockSeen = true
 		} else if to != book {

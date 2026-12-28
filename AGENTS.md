@@ -137,6 +137,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   standard input. `ROUNDS=n go test ./cmd/sheets -run TestNoEditIsLost` has many at once.
   A save swaps names with the file it replaces (`internal/claim/swap_*.go`), so what another
   program saved in that moment is seen and put back; tests get in between with `between`.
+  On macOS use `/bin/chmod +a` and `/bin/ls -le` to test inherited ACLs on a
+  temporary folder. GNU tools on PATH lack these options. Test with a separate
+  TMPDIR since a rename carries the original directory's access rights.
 - **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
   (`leader.rows`): a second reader took other rows for them. A blank line is a row.
 - **A value that goes from one place to another** is what it was, or the command says so:

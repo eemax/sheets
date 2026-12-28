@@ -137,7 +137,7 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 // Never write workbook data until the file is beside the destination.
 // A disk without exclusive rename still uses direct creation.
 func newDraft(dir string, c *Claim) (*os.File, passing, error) {
-	if c != nil && c.lock != nil && !c.borrowed {
+	if c != nil && c.lock != nil && !c.borrowed && canStage(dir) {
 		if f, err := os.CreateTemp("", ".sheets-*.new"); err == nil {
 			st, err := f.Stat()
 			tmp := passing{f.Name(), st}
