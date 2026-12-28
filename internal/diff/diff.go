@@ -404,7 +404,8 @@ func Workbooks(a, b *grid.Workbook, opts Options) Result {
 			c := pairSheet(a, sa, b, sb, opts)
 			paired[sb] = c
 			if len(c.lines.colsMoved) == 0 && len(c.diff.ColsRemoved)+len(c.diff.ColsAdded) != 0 {
-				shifts = append(shifts, columnShift{sa.Name, runs(c.diff.ColsRemoved), runs(c.diff.ColsAdded)})
+				cols := c.lines.cols
+				shifts = append(shifts, columnShift{sa.Name, runs(c.diff.ColsRemoved), runs(c.diff.ColsAdded), cols[len(cols)-1].a < 0})
 			}
 		}
 	}
@@ -1169,6 +1170,7 @@ type comparison struct {
 type columnShift struct {
 	sheet          string
 	removed, added [][2]int
+	edge           bool // the last run added is at the right edge
 }
 
 func runs(lines []Lines) (out [][2]int) {
@@ -1589,21 +1591,29 @@ func compare(A side, ra, ca int, B side, rb, cb int, shifts []columnShift) (Chan
 		// to have copied the formula to another row. Its old relative
 		// column offsets are not evidence: deleting C takes =B2*D2 in
 		// E2 to =B2*C2 in D2, not =A2*C2.
+		expected := ""
 		same := func(old, now string) bool {
-			if ra == rb && ca == cb && old == now {
-				// A column appearing at the edge can just be new inputs
-				// to a formula already reading it. Compare its result.
-				return true
-			}
+			unchanged := ra == rb && ca == cb && old == now
 			col := ca
 			if len(shifts) > 0 {
 				for _, e := range shifts {
-					old = ShiftLines(old, A.s.Name, e.sheet, true, e.removed, e.added)
+					added := e.added
+					if unchanged && e.edge {
+						// New inputs to a formula already reading them need
+						// not be an insertion. Still replay interior shifts.
+						added = added[:len(added)-1]
+					}
+					old = ShiftLines(old, A.s.Name, e.sheet, true, e.removed, added)
 				}
 				col = cb
 				if ra == rb {
+					if unchanged && old != now {
+						expected = old
+					}
 					return old == now
 				}
+			} else if unchanged {
+				return true
 			}
 			return formula.PatternKey(old, ra, col) == formula.PatternKey(now, rb, cb)
 		}
@@ -1614,6 +1624,9 @@ func compare(A side, ra, ca int, B side, rb, cb int, shifts []columnShift) (Chan
 		}
 		if !held || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
 			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
+			if expected != "" && !held {
+				ch.Note = "columns changed; Excel writes =" + formula.ShowAt(expected)
+			}
 			return ch, fa, fb, verdict{changed, formulaChanged}
 		}
 	}

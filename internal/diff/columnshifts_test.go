@@ -89,3 +89,24 @@ func TestDiffColumnReferences(t *testing.T) {
 		Change{Cell: "E3", OldCell: "D3", Old: "=A3*C3", New: "=B3*D3"},
 		Change{Cell: "F3", OldCell: "E3", Old: `="C3"&C3`, New: `="D3"&D3`})
 }
+
+// A formula left as written can read another column, even with the same
+// result. A new input at the right edge alone does not move its neighbours.
+func TestDiffUnmovedFormula(t *testing.T) {
+	summary := [][]any{{"Count", "=COUNT(Data!C2)", "=COUNT(Data!A2)"}}
+	data := [][]any{{"Item", "Units", "Price"}, {"Tea", 2, 3}}
+	before := book("Totals", summary, "Data", data)
+	opts := Options{Moves: true, ColumnShifts: true, LostRefs: true}
+	inserted := book("Totals", summary, "Data", [][]any{{"Item", "Units", "Tax", "Price"}, {"Tea", 2, 1, 3}})
+	for _, got := range []Result{Workbooks(before, inserted, opts), Workbooks(inserted, before, opts)} {
+		if len(got.Sheets) != 2 || got.Sheets[0].Name != "Totals" || len(got.Sheets[0].Cells) != 1 {
+			t.Errorf("missing formula change: %+v", got.Sheets)
+		} else if c := got.Sheets[0].Cells[0]; c.Cell != "B1" || c.Note == "" {
+			t.Errorf("want the change to B1 explained: %+v", c)
+		}
+	}
+	short := book("Totals", summary, "Data", [][]any{{"Item", "Units"}, {"Tea", 2}})
+	if got := Workbooks(short, before, opts); len(got.Sheets) != 1 || got.Sheets[0].Name != "Data" {
+		t.Errorf("new inputs at the edge: %+v", got.Sheets)
+	}
+}
