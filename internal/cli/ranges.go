@@ -21,12 +21,29 @@ type rangeResult struct {
 	DryRun   bool     `json:"dry_run,omitempty"`
 }
 
-// report saves an edit and prints what a range operation did.
-func (a *app) report(ed book.Editor, file, done string, res book.RangeResult) error {
+// An operation known to have done nothing needs no save at all:
+// rewriting a file from another producer can itself change its XML,
+// and would even calculate volatile formulas.
+func (a *app) saveRange(file string, ed book.Editor, empty bool) error {
+	if empty {
+		a.unchanged = true
+		if wb := ed.Workbook(); wb != nil {
+			a.wrong(file, wb)
+		}
+		return nil
+	}
 	if err := ed.Save(a.dryRun); err != nil {
 		return err
 	}
 	a.track(file, ed)
+	return nil
+}
+
+// report saves an edit and prints what a range operation did.
+func (a *app) report(ed book.Editor, file, done string, res book.RangeResult) error {
+	if err := a.saveRange(file, ed, a.unchanged); err != nil {
+		return err
+	}
 	out := rangeResult{File: file, RangeResult: res, Warnings: ed.Warnings(), DryRun: a.dryRun}
 	if a.json {
 		return a.printJSON(out)
@@ -90,7 +107,13 @@ its result cannot be cleared alone. An Excel table keeps its header row.`,
 			}
 			done := fmt.Sprintf("cleared %s of %s (%s)", strings.Join(what, ", "), res.To, plural(res.Cells, "cell"))
 			if res.Cells == 0 {
-				done = fmt.Sprintf("nothing to clear in %s (%s)", res.To, strings.Join(what, ", "))
+				// Formats can include merges and rules on empty cells.
+				if w.Formats {
+					done = fmt.Sprintf("clear %s in %s", strings.Join(what, ", "), res.To)
+				} else {
+					a.unchanged = true
+					done = fmt.Sprintf("nothing to clear in %s (%s)", res.To, strings.Join(what, ", "))
+				}
 			}
 			return a.report(ed, args[0], done, res)
 		},
@@ -331,10 +354,9 @@ rows are listed, since they now read whatever row is there.`,
 			if err != nil {
 				return err
 			}
-			if err := ed.Save(a.dryRun); err != nil {
+			if err := a.saveRange(args[0], ed, res.Moved == 0); err != nil {
 				return err
 			}
-			a.track(args[0], ed)
 			if res.Moved > 0 && a.session != nil && !a.session.sorted {
 				a.session.sorted = holdsFormula(ed.Workbook(), res.Range)
 			}
@@ -580,10 +602,9 @@ also replaces in formula text (=SUM(B2:B9)).
 			if err != nil {
 				return err
 			}
-			if err := ed.Save(a.dryRun); err != nil {
+			if err := a.saveRange(args[0], ed, len(changed) == 0); err != nil {
 				return err
 			}
-			a.track(args[0], ed)
 			out := replaceResult{File: args[0], Changed: changed, Unknown: len(skipped), Skipped: skipped[:min(5, len(skipped))], Total: len(changed), Warnings: ed.Warnings(), DryRun: a.dryRun}
 			if limit > 0 && len(out.Changed) > limit {
 				out.Changed = out.Changed[:limit]

@@ -45,7 +45,7 @@ stdout 'saved report.xlsx: 2 commands'
 
 # A script from a file; commands that do not run in a batch.
 exec sheets do report.xlsx -f small.sh
-stdout 'saved report.xlsx: 3 commands'
+stdout '^report.xlsx: 3 commands, no changes$'
 stdin undo.sh
 ! exec sheets do report.xlsx
 stderr 'undo does not run in a batch: run it after the batch'

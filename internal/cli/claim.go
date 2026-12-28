@@ -132,6 +132,15 @@ func (c *claims) has(path string) bool {
 	return slices.ContainsFunc(c.held, func(h *claim.Claim) bool { return h.Is(path) })
 }
 
+func (c *claims) unchanged(path string) bool {
+	for _, h := range c.held {
+		if h.Is(path) {
+			return !h.Saved()
+		}
+	}
+	return false
+}
+
 // unclaimed is told of a file saved without a claim: tests have it end them.
 var unclaimed func(path string)
 

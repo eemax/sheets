@@ -318,6 +318,14 @@ func (s *scriptSession) rangeEditor() book.Editor {
 	return s.editor()
 }
 
+// rangeEditor flushed every earlier write; this editor alone has
+// nothing to save. A later call will open another.
+func (s *scriptSession) emptyRange() {
+	s.warnings = append(s.warnings, s.ed.Warnings()...)
+	s.ed.Close()
+	s.ed = nil
+}
+
 // flush saves the writes so far into the batch.
 func (s *scriptSession) flush() error {
 	if s.ed == nil {

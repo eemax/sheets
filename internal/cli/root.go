@@ -63,8 +63,9 @@ type app struct {
 	dull [][2]int
 	// session follows what the command's edits did, for the change report
 	// (see change.go); changed is the report, once worked out.
-	session *session
-	changed *changeReport
+	session   *session
+	changed   *changeReport
+	unchanged bool // the command itself established that no edit was needed
 	// hints wait for the change report, which comes before them.
 	hints  []string
 	damage []string // incomplete reads, also on the JSON result

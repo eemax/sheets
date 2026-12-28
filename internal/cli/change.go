@@ -30,6 +30,7 @@ import (
 
 // changeReport is the short form.
 type changeReport struct {
+	Unchanged bool `json:"unchanged,omitempty"`
 	// ValuesOnly: a CSV file, which holds values; only cells written are
 	// counted.
 	ValuesOnly bool `json:"values_only,omitempty"`
@@ -301,9 +302,12 @@ func (a *app) ended(b *xlsx.Batch) {
 	if a.session == nil {
 		return
 	}
+	b.DiscardEmpty(&a.session.written)
 	if a.session.held {
 		if b.Changed() {
 			a.session.tried = b.State() // what a dry run reports on
+		} else {
+			a.session.after = nil
 		}
 		return
 	}
@@ -1226,11 +1230,17 @@ func filledColumns(s string) string {
 	return strings.Join(cols, " ")
 }
 
+const noChangeLine = "change: nothing changed\n"
+
 // printChange prints the short form: at most 13 lines (the head, what
 // moved, the new errors, three reasons for unknowns and the rest counted,
 // the features lost, those changed, the rules not compared, three lint
 // rules), under what it did by itself and the looks it left.
 func (a *app) printChange(r *changeReport) {
+	if r != nil && r.Unchanged {
+		a.printf(noChangeLine)
+		return
+	}
 	if r == nil {
 		return
 	}
@@ -1474,14 +1484,35 @@ func withWarning(b []byte, warning string) []byte {
 	}
 }
 
-// changeReport is the command's change report: nil when it changed nothing,
-// or is a step of a batch.
+// changeReport is nil for a read or a step of a batch. An edit that
+// left the file alone says so instead of reporting attempted writes.
 func (a *app) changeReport() *changeReport {
-	if a.batch || a.session == nil || !a.session.started {
+	if a.batch {
+		return nil
+	}
+	if a.unchanged {
+		return &changeReport{Unchanged: true}
+	}
+	if a.session == nil || !a.session.started {
 		return nil
 	}
 	if a.changed == nil {
-		a.changed = a.session.report()
+		s := a.session
+		// A thin command prints its report before the outer commit.
+		// Otherwise ask the claim whether there was a write.
+		empty := false
+		if !a.held && !a.dryRun && !s.uncounted && a.claims != nil {
+			if a.thin {
+				empty = xlsx.SameSave(s.path, s.before, s.after)
+			} else {
+				empty = a.claims.unchanged(s.path)
+			}
+		}
+		if empty {
+			a.changed = &changeReport{Unchanged: true}
+		} else {
+			a.changed = s.report()
+		}
 	}
 	return a.changed
 }

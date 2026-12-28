@@ -1,0 +1,192 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/undo"
+	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+func journalLine(t *testing.T, file, line, in string) string {
+	t.Helper()
+	args, err := words.Texts(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args[slices.Index(args, "B")] = file
+	var out bytes.Buffer
+	if code := Main(args, strings.NewReader(in), &out, &out); code != 0 {
+		t.Fatalf("%s: %d: %s", line, code, out.String())
+	}
+	return out.String()
+}
+
+func journalFile(t *testing.T, file string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func journalEntries(t *testing.T, file string) int {
+	t.Helper()
+	l, err := undo.List(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(l)
+}
+
+// An empty save cannot silently push even one change out, or leave a
+// different file that undo will refuse. Try more than the journal holds.
+func TestEmptySaves(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	for _, mode := range []string{"never", "always"} {
+		for _, name := range []string{"S.xlsx", "S.csv"} {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", mode)
+				file := filepath.Join(t.TempDir(), name)
+				journalLine(t, file, "set B S!A1 Name S!A2 abc S!A3 def S!B1 Qty S!B2 1 S!B3 2", "")
+				good := journalFile(t, file)
+				journalLine(t, file, "set B S!B3 4", "")
+				before := journalFile(t, file)
+				lines := []string{
+					"replace B absent other", "clear B S!H1:H99", "sort B S!A2:B3 B",
+					"set B S!B3 4", "set B S!A2 abc", "write B S!B3",
+					"do B 'replace absent other' 'sort S!A2:B3 B' 'clear S!Z9'",
+					"do B 'set S!B3 5' 'clear S!Z9' 'set S!B3 4'",
+					"do B 'set S!A2 xyz' 'set S!A2 abc'",
+					`script B -e 'workbook.getWorksheet("S").getRange("Z9").clear("Contents")'`,
+					`script B -e 'workbook.getWorksheet("S").getRange("B3").setValue(4)'`,
+					`script B -e 'let a=workbook.getWorksheet("S").getRange("B3");a.setValue(9);a.getValue();a.setValue(4)'`,
+				}
+				if strings.HasSuffix(name, "xlsx") {
+					lines = append(lines, "cond B S!A2 --clear", "validate B S!C9 --clear")
+					lines = append(lines, `script B -e 'workbook.getWorksheet("S").getRange("Z9").clear()'`)
+				}
+				for i := range max(undo.Keep+1, 2*len(lines)) {
+					line := lines[i%len(lines)]
+					isJSON := i >= len(lines)
+					send := ""
+					if strings.HasPrefix(line, "write ") {
+						send = "4\n"
+					}
+					cmd := line
+					if isJSON {
+						cmd += " --json"
+					}
+					out := journalLine(t, file, cmd, send)
+					if strings.Contains(out, "undo with:") || strings.Contains(out, `"undo":`) {
+						t.Errorf("%s: %s", cmd, out)
+					}
+					if isJSON {
+						if !json.Valid([]byte(out)) || !strings.Contains(out, `"unchanged":true`) && !strings.Contains(out, `"saved":false`) {
+							t.Errorf("%s: %s", cmd, out)
+						}
+					} else if !strings.Contains(out, "nothing changed") && !strings.Contains(out, "no changes") {
+						t.Errorf("%s: %s", cmd, out)
+					}
+					if n := journalEntries(t, file); n != 2 || !bytes.Equal(before, journalFile(t, file)) {
+						t.Fatalf("%s: changed the file or its %d-entry history: %s", cmd, n, out)
+					}
+					args, _ := words.Texts(line)
+					step := HeldStep{JSON: isJSON, Args: append(args[:1], args[2:]...), Input: []byte(send)}
+					if send == "" {
+						step.Input = nil
+					}
+					start := xlsx.NewState(before)
+					r, err := RunHeld(name, start, []HeldStep{step})
+					if err != nil {
+						t.Fatalf("%s held: %v", line, err)
+					}
+					report, err := r.Report()
+					if r.After != start || err != nil || report != "" || !strings.Contains(strings.ReplaceAll(out, file, name), string(r.Said[0])) {
+						t.Errorf("%s held: changed=%v, report=%q err=%v; on disk: %s", line, r.After != start, report, err, out)
+					}
+				}
+				journalLine(t, file, "undo B", "")
+				if !bytes.Equal(good, journalFile(t, file)) {
+					t.Error("undo missed the real edit")
+				}
+			})
+		}
+	}
+}
+
+// Try each modifying command from the registry with a working
+// journal too: even edits that write no values get exactly one place.
+// A following no-match on that very file must leave the place intact.
+func journalEdit(t *testing.T, file string, book []byte, line string, convert bool) {
+	t.Helper()
+	if err := os.WriteFile(file, book, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, rest, two := strings.Cut(line, "; ")
+	if !two {
+		rest = first
+	} else {
+		journalLine(t, file, first, "")
+	}
+	dest := file
+	if convert {
+		dest = file + ".csv"
+		if err := os.WriteFile(dest, []byte("old\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		rest = strings.Replace(rest, "out.csv", shellQuote(dest), 1)
+	}
+	before := journalFile(t, dest)
+	n := journalEntries(t, dest)
+	out := journalLine(t, file, rest, sightInput[rest])
+	saved := journalFile(t, dest)
+	if bytes.Equal(before, saved) || journalEntries(t, dest) != n+1 || strings.Contains(out, "nothing changed") {
+		t.Fatalf("wanted a real edit: %s: %s", rest, out)
+	}
+	if convert {
+		out = journalLine(t, file, rest, "")
+	} else {
+		out = journalLine(t, dest, "replace B not-a-value other", "")
+	}
+	if !bytes.Equal(saved, journalFile(t, dest)) || journalEntries(t, dest) != n+1 || !strings.Contains(out, "nothing changed") {
+		t.Fatalf("empty edit after %s: %s", line, out)
+	}
+	journalLine(t, dest, "undo B", "")
+	if !bytes.Equal(before, journalFile(t, dest)) {
+		t.Fatalf("%s: undo did not restore the exact file", rest)
+	}
+}
+
+func TestRepeatedLooks(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	for _, mode := range []string{"never", "always"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("SHEETS_STREAM", mode)
+			file := filepath.Join(t.TempDir(), "S.xlsx")
+			journalLine(t, file, "set B S!A1 Name S!A2 abc S!B1 Qty S!B2 1", "")
+			for _, cmd := range []string{
+				"set B S!B2 1.000000000001", "set B S!B2 =1", "set B S!B2 =2-1",
+				"style B S!A2 bold", "view B S --freeze B2", "fmt B",
+			} {
+				n := journalEntries(t, file)
+				out := journalLine(t, file, cmd, "")
+				if journalEntries(t, file) != n+1 {
+					t.Fatalf("lost %s: %s", cmd, out)
+				}
+				before := journalFile(t, file)
+				out = journalLine(t, file, cmd, "")
+				if !bytes.Equal(before, journalFile(t, file)) || journalEntries(t, file) != n+1 || !strings.Contains(out, "nothing changed") {
+					t.Errorf("kept repeated %s: %s", cmd, out)
+				}
+			}
+		})
+	}
+}

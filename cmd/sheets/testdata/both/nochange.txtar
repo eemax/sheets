@@ -1,0 +1,30 @@
+# A run with no net effect does not get between a mistake and its undo.
+exec sheets set work.xlsx Data!A1 Qty Data!A2 1 Data!A3 2
+exec sheets set work.xlsx Data!A3 3
+exec sheets replace work.xlsx absent other
+stdout 'nothing changed'
+! stdout 'undo with'
+exec sheets sort work.xlsx Data!A2:A3 A --json
+stdout '"unchanged":true'
+! stdout '"undo":'
+exec sheets do work.xlsx 'set Data!A2 2' 'clear Data!Q7' 'set Data!A2 1'
+stdout 'no changes'
+exec sheets undo work.xlsx
+exec sheets read work.xlsx Data!A3
+stdout '^3	2$'
+
+# Both sides of an empty range operation in a script must survive.
+exec sheets script work.xlsx -e 'const s = workbook.getWorksheet("Data"); s.getRange("A2").setValue(4); s.getRange("Y5").clear("Contents"); s.getRange("B2").setValue(5)'
+exec sheets read work.xlsx Data!A2:B2
+stdout '^2	4	5$'
+
+# A format can matter on an empty cell, and a change of type with the same text, too.
+exec sheets style work.xlsx Data!C3:D3 merge
+exec sheets clear work.xlsx Data!C3:D3 --format
+! stdout 'nothing changed'
+! stdout 'nothing to clear'
+exec sheets set work.xlsx Data!A2 4 --raw
+! stdout 'nothing changed'
+exec sheets undo work.xlsx --list
+stdout 'sheets clear work.xlsx Data!C3:D3 --format'
+stdout 'sheets set work.xlsx Data!A2 4 --raw'

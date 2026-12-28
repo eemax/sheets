@@ -885,9 +885,16 @@ func writeChecked(path string, buf []byte, known map[uint32][]byte, fresh bool) 
 	if fresh {
 		saving = claim.SaveNew
 	}
-	return saving(path, func(before []byte) ([]byte, error) {
+	// Check under the claim, against the actual file (never interpret a
+	// new, zero-length CSV as an unchanged file). Stop before the swap
+	// and the journal together, so the last undo still matches its file.
+	empty := errors.New("nothing changed")
+	err := saving(path, func(before []byte) ([]byte, error) {
 		out, err := guard(path, before, buf, known)
 		if err == nil {
+			if !fresh && SameSave(path, before, out) {
+				return nil, empty
+			}
 			err = readsBack(before, out)
 		}
 		return out, err
@@ -896,6 +903,10 @@ func writeChecked(path string, buf []byte, known map[uint32][]byte, fresh bool) 
 			Journal(path, before, after)
 		}
 	})
+	if err == empty {
+		return nil
+	}
+	return err
 }
 
 // Close releases resources.

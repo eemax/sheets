@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -68,6 +69,7 @@ type HeldRun struct {
 	filled    []string
 	once      fault.Once
 	report    string
+	empty     bool
 	// unmadeReport is why there is none: a file it compares could not be written.
 	unmadeReport error
 	left         []Offer
@@ -400,7 +402,24 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			return nil, by, err
 		}
 	}
+	changed := b.Changed()
+	b.DiscardEmpty(&r.session.written)
 	r.saves = b.Saves()
+	if !b.Changed() && (changed || r.empty) {
+		// This belongs to the command's answer. There is no new version,
+		// hence no change report for the caller to request later.
+		r.session.after, r.session.tried = nil, nil
+		if len(r.Said) == 1 {
+			text := r.Said[0]
+			if json.Valid(text) {
+				if out, err := marshalPlain(withChange(json.RawMessage(text), &changeReport{Unchanged: true})); err == nil {
+					r.Said[0] = append(out, '\n')
+				}
+			} else {
+				r.Said[0] = append(text, noChangeLine...)
+			}
+		}
+	}
 	if b.Changed() {
 		r.After = b.State()
 		if err := r.guard(); err != nil {
@@ -494,6 +513,9 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder, timing *xlsx.BatchTim
 	root.SetOut(&out)
 	root.SetErr(&out)
 	err = execute(root, append(args, rest...))
+	if a.unchanged {
+		r.empty = true
+	}
 	if !a.json {
 		a.tell(err == nil || err == errSilent)
 	}

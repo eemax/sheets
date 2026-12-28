@@ -606,12 +606,13 @@ within the target. fmt leaves validation alone.`,
 				if err != nil {
 					return err
 				}
-				if err := a.save(args[0], ed); err != nil {
+				if err := a.saveRange(args[0], ed, n == 0); err != nil {
 					return err
 				}
 				if a.json {
 					return a.printJSON(map[string]any{"sheet": sheet, "removed": n})
 				}
+				a.printDryRun()
 				a.say(n == 0, "removed %s from %s\n", plural(n, "validation rule"), targetText(sheet, r))
 				return nil
 			}

@@ -31,8 +31,9 @@ func TestEveryEditReportsMissingUndo(t *testing.T) {
 		"chart delete": "chart add B Data!A1:C9 --type bar --at H2; chart delete B Data!H2",
 		"check":        "check B --fix --fail-on never",
 		"convert":      "convert B out.csv --replace",
-		"name":         "name B Data!C2:C6 Total; name B --delete Total",
+		"name":         "name B Data!C2:C6 Total; name B --rename Total Grand",
 		"cols delete":  "cols delete B Deals[Units]",
+		"cols unfold":  "cols group B Data!B:C --fold; cols unfold B Data!B:C",
 		"sort":         "sort B Data!A6:E9 B:desc",
 		"do":           "do B 'cols delete Data!C' 'style Data!A2 bold'",
 	}
@@ -118,9 +119,13 @@ func TestEveryEditReportsMissingUndo(t *testing.T) {
 						}
 					}
 				}
-				r, err := RunHeld("book.xlsx", xlsx.NewState(data), held)
+				start := xlsx.NewState(data)
+				r, err := RunHeld("book.xlsx", start, held)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if c.Name != "convert" && r.After == start {
+					t.Errorf("%s: held run lost a real change", form)
 				}
 				for _, said := range r.Said {
 					assertNoUndo(t, string(said))
@@ -129,6 +134,8 @@ func TestEveryEditReportsMissingUndo(t *testing.T) {
 					}
 				}
 			}
+			t.Setenv("SHEETS_CACHE_DIR", t.TempDir())
+			journalEdit(t, file, data, form, c.Name == "convert")
 		})
 	}
 }

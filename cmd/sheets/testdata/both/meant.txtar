@@ -58,7 +58,7 @@ exec sheets diff meant.xlsx t.xlsx
 stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\) → =VLOOKUP\(@A:A,Prices!A:B,2,0\)'
 # So does one over an array written out, which typed would read all of it.
 exec sheets script t.xlsx -e 'const c = workbook.getWorksheet("Data").getRange("F3"); c.setFormula(c.getFormula())'
-stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+stdout '^t.xlsx: no changes$'
 exec sheets replace t.xlsx 'IFERROR(VLOOKUP' 'IFNA(VLOOKUP' --formulas
 stdout ' 0 values moved, 0 new errors, 0 new unknowns'
 exec sheets read t.xlsx Data!F3

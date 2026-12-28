@@ -200,6 +200,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 					wb = nil
 					runtime.GC()
 				}
+				if a.unchanged && a.files != nil {
+					out = a.files.given[to]
+				}
 				if err := a.makeBook(to, out, replace); err != nil {
 					return err
 				}
@@ -237,10 +240,11 @@ encoding and line breaks; formatting needs .xlsx.`,
 // replaced says what stands where a file is to go; "" for nothing, or the same.
 func (a *app) replaced(path string, by []byte) string {
 	if a.files != nil {
+		a.unchanged = xlsx.SameSave(path, a.files.given[path], by)
 		return "" // memory: who holds the files has the one before
 	}
 	was, err := xlsx.ReadFile(path)
-	if err != nil || bytes.Equal(was, by) {
+	if a.unchanged = err == nil && xlsx.SameSave(path, was, by); err != nil || a.unchanged {
 		return ""
 	}
 	what := "a CSV file of " + plural(bytes.Count(was, []byte("\n")), "line")

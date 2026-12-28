@@ -794,8 +794,12 @@ func (r *jsRange) Clear(applyTo string) {
 		r.s.fail("clear(%q): give ExcelScript.ClearApplyTo.all, contents, formats or hyperlinks", applyTo)
 	}
 	name, area := r.s.sheetName(r.sheet), r.bounded()
-	_, err := r.s.rangeEditor().ClearRange(name, area, w)
+	res, err := r.s.rangeEditor().ClearRange(name, area, w)
 	r.s.must(err)
+	if res.Cells == 0 && !w.Formats {
+		r.s.emptyRange()
+		return
+	}
 	r.s.done = append(r.s.done, grid.FormatRef(name, area)+" cleared")
 }
 
@@ -1060,8 +1064,12 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 	}
 	res, err := ss.rangeEditor().SortRange(name, area, keys)
 	ss.must(err)
-	ss.done = append(ss.done, res.Range+" sorted")
 	ss.warnings = append(ss.warnings, res.Notes...)
+	if res.Moved == 0 {
+		ss.emptyRange()
+		return
+	}
+	ss.done = append(ss.done, res.Range+" sorted")
 }
 
 // ---- Tables ----

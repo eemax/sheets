@@ -269,12 +269,24 @@ func addRecord(f *excelize.File, rec Record) (bool, error) {
 	if err := dropRecords(f, gone...); err != nil {
 		return false, err
 	}
+	// Repeating the last look does not give it a different precedence.
+	// Keep its number too: it is how a later --unrecord names it.
+	if len(recs) > 0 {
+		last := recs[len(recs)-1]
+		if rec.repeats(last) {
+			return true, nil
+		}
+	}
 	name, old := rec.among(recs)
 	if err := dropRecords(f, old...); err != nil {
 		return false, err
 	}
 	rec.name = name
 	return true, f.SetDefinedName(rec.definedName())
+}
+
+func (r Record) repeats(last Record) bool {
+	return last.Sheet == r.Sheet && slices.Equal(last.Areas, r.Areas) && last.Text() == r.Text() && supersedes(r, last)
 }
 
 // among gives the name a new entry gets beside those there are, and the names of

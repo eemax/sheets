@@ -154,6 +154,11 @@ func (s *StyleRun) addRunRecord(f *excelize.File, r Record) (bool, error) {
 	if err := s.loadRunRecords(f); err != nil {
 		return false, err
 	}
+	for _, last := range s.cells[recordStart(r)] {
+		if last.Seq == s.seq && r.repeats(last) {
+			return true, nil
+		}
+	}
 	// A style can supersede only records whose first area starts in it.
 	// Walk the smaller of the target rectangle and the index.
 	if r.Kind == "style" {
