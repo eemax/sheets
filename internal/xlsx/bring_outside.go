@@ -37,6 +37,8 @@ var (
 // unknownPart is what a sheet is related to in a way not known here.
 const unknownPart = "other part"
 
+const noSheetModule = "the sheet's VBA code name stays with the original; no VBA module is copied"
+
 func relKind(r xRel) string { return r.Type[strings.LastIndexByte(r.Type, '/'):] }
 
 // outside makes a sheet's elements but its rows this workbook's, and fills rels
@@ -57,8 +59,9 @@ func (b *bringing) outside(x *node, rels *[]*node, part, to string) error {
 	if err != nil {
 		return err
 	}
-	if p := x.kid("sheetPr"); p != nil {
-		p.drop("codeName") // of a macro's sheet
+	if p := x.kid("sheetPr"); p != nil && p.has("codeName") {
+		p.drop("codeName")
+		b.left = append(b.left, noSheetModule)
 	}
 	if v := x.kid("sheetViews"); v != nil {
 		v.kids = v.kids[:min(len(v.kids), 1)]

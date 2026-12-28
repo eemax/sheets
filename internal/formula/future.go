@@ -369,7 +369,32 @@ func RenameSheet(f, from, to string) string {
 	}
 	ts := lex(f)
 	changed := false
-	for i := range ts {
+	for i := 0; i < len(ts); i++ {
+		if a, b, at, other := sheetSpan(ts, i); at >= 0 {
+			left, right := strings.EqualFold(a, from), strings.EqualFold(b, from)
+			if !other && (left || right) {
+				if left {
+					a = to
+				}
+				if right {
+					b = to
+				}
+				prefix := a + ":" + b
+				if grid.QuoteSheet(a) != a || grid.QuoteSheet(b) != b {
+					// [0] means this workbook. It cannot stand outside
+					// the quotes of a sheet prefix.
+					if i > 0 && ts[i-1].text == "[0]" {
+						ts[i-1].text = ""
+					}
+					prefix = grid.QuoteSheet(prefix)
+				}
+				ts[i].text = prefix
+				clear(ts[i+1 : at])
+				changed = true
+			}
+			i = at
+			continue
+		}
 		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, from) {
 			ts[i].text = grid.QuoteSheet(to)
 			changed = true
@@ -405,12 +430,29 @@ func OwnSheet(f, sheet string) string {
 
 // RefersToSheet reports whether a formula references the named sheet.
 func RefersToSheet(f, sheet string) bool {
-	if !strings.Contains(f, "!") {
+	return refersToSheet(f, sheet, false)
+}
+
+// EndsSpan reports a sheet at either end of a local 3-D reference, even
+// one to a name rather than to cells.
+func EndsSpan(f, sheet string) bool {
+	return refersToSheet(f, sheet, true)
+}
+
+func refersToSheet(f, sheet string, spansOnly bool) bool {
+	if !strings.Contains(f, "!") || spansOnly && !strings.Contains(f, ":") {
 		return false
 	}
 	ts := lex(f)
-	for i := range ts {
-		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, sheet) {
+	for i := 0; i < len(ts); i++ {
+		if a, b, at, other := sheetSpan(ts, i); at >= 0 {
+			if !other && (strings.EqualFold(a, sheet) || strings.EqualFold(b, sheet)) {
+				return true
+			}
+			i = at
+			continue
+		}
+		if name, ok := sheetPrefix(ts, i); !spansOnly && ok && strings.EqualFold(name, sheet) {
 			return true
 		}
 	}
@@ -427,6 +469,13 @@ func DropSheet(f, sheet string) string {
 	var out []token
 	changed := false
 	for i := 0; i < len(ts); i++ {
+		// Deleting either end of a local span is refused by the editor.
+		// Leave a span in another workbook alone too, including its last sheet.
+		if _, _, at, _ := sheetSpan(ts, i); at >= 0 {
+			out = append(out, ts[i:at+1]...)
+			i = at
+			continue
+		}
 		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, sheet) {
 			// Swallow Sheet ! ref [: ref].
 			j := i + 2

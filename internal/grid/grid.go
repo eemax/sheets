@@ -5,6 +5,7 @@ package grid
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -588,13 +589,14 @@ func (wb *Workbook) Defined(sheet string) func(name string) (string, bool) {
 
 // Workbook is a whole file.
 type Workbook struct {
-	Path     string
-	Format   string // file format, e.g. "xlsx"
-	Size     int64  // bytes on disk
-	Sheets   []*Sheet
-	Names    []DefinedName
-	Formats  []Format // indexed by Cell.Fmt; Formats[0] is General
-	Date1904 bool
+	Path        string
+	Format      string // file format, e.g. "xlsx"
+	Size        int64  // bytes on disk
+	Sheets      []*Sheet
+	ChartSheets []string // tabs with a chart but no cells
+	Names       []DefinedName
+	Formats     []Format // indexed by Cell.Fmt; Formats[0] is General
+	Date1904    bool
 	// Calculation settings that change how Excel gets a result.
 	PrecisionAsDisplayed, Iterate bool
 	// Styled counts the entries of styling sheets recorded (sheets style
@@ -675,7 +677,24 @@ func (w *Workbook) Sheet(name string) *Sheet {
 	return nil
 }
 
-// SheetNames lists sheet names in workbook order.
+// ChartSheet reports whether name is the tab of a chart alone.
+func (w *Workbook) ChartSheet(name string) bool {
+	return slices.ContainsFunc(w.ChartSheets, func(n string) bool { return strings.EqualFold(n, name) })
+}
+
+// HasSheet includes chart tabs: their names are taken, even ones like A1
+// that would otherwise be read as a cell address.
+func (w *Workbook) HasSheet(name string) bool { return w.Sheet(name) != nil || w.ChartSheet(name) }
+
+// NoWorksheet explains why a worksheet could not be found.
+func (w *Workbook) NoWorksheet(name string) error {
+	if w.ChartSheet(name) {
+		return fmt.Errorf("%q is a chart sheet, not a worksheet; choose a worksheet (%s) or use Excel", name, strings.Join(w.SheetNames(), ", "))
+	}
+	return fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(w.SheetNames(), ", "))
+}
+
+// SheetNames lists worksheet names in workbook order.
 func (w *Workbook) SheetNames() []string {
 	names := make([]string, len(w.Sheets))
 	for i, s := range w.Sheets {

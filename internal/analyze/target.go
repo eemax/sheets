@@ -28,7 +28,7 @@ func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err er
 		}
 		return t.sheet, &rg, nil
 	}
-	p, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	p, err := grid.ParseRef(ref, wb.HasSheet)
 	if err != nil {
 		return "", nil, fmt.Errorf("%q: %v (give a range like Sales!B2:D9, a sheet, or a column like 'Sales[Revenue]')", ref, err)
 	}
@@ -41,7 +41,7 @@ func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err er
 	}
 	s := wb.Sheet(p.Sheet)
 	if s == nil {
-		return "", nil, fmt.Errorf("sheet %q not found (sheets: %s)", p.Sheet, strings.Join(wb.SheetNames(), ", "))
+		return "", nil, wb.NoWorksheet(p.Sheet)
 	}
 	return s.Name, p.Range, nil
 }

@@ -106,7 +106,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 				s := wb.FirstVisible()
 				if sheet != "" {
 					if s = wb.Sheet(sheet); s == nil {
-						return fmt.Errorf("sheet %q not found (sheets: %s)", sheet, strings.Join(wb.SheetNames(), ", "))
+						return wb.NoWorksheet(sheet)
 					}
 				}
 				if s == nil {

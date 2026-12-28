@@ -392,6 +392,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	var each []func()
 	for _, s := range wbx.Sheets {
 		rel, ok := relByID[s.relID()]
+		if ok && strings.HasSuffix(rel.Type, "/chartsheet") {
+			wb.ChartSheets = append(wb.ChartSheets, s.Name)
+		}
 		if !ok || !strings.HasSuffix(rel.Type, "/worksheet") {
 			continue // chartsheets, dialog sheets, macro sheets
 		}

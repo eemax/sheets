@@ -114,7 +114,7 @@ func load(path string, opts Options) (*sheet, error) {
 	if opts.Sheet == "" {
 		gs = wb.FirstVisible()
 	} else if gs = wb.Sheet(opts.Sheet); gs == nil {
-		return nil, fmt.Errorf("sheet %q not found (sheets: %s)", opts.Sheet, strings.Join(wb.SheetNames(), ", "))
+		return nil, wb.NoWorksheet(opts.Sheet)
 	}
 	if gs == nil {
 		return nil, fmt.Errorf("workbook has no sheets")

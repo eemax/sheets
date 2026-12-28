@@ -1076,7 +1076,7 @@ func (e *Editor) shiftExtent(sheet string, fn func(grid.Range) grid.Range) {
 // AddSheet adds an empty sheet, placed before or after another one when
 // given.
 func (e *Editor) AddSheet(name, before, after string) error {
-	if e.wb.Sheet(name) != nil {
+	if e.wb.HasSheet(name) {
 		return fmt.Errorf("sheet %q already exists", name)
 	}
 	if _, _, err := e.EnsureSheet(name); err != nil {
@@ -1145,11 +1145,14 @@ func (e *Editor) MoveSheet(name, before, after string, first, last bool) error {
 		return err
 	}
 	list := e.f.GetSheetList()
+	if first && list[0] == name || last && list[len(list)-1] == name {
+		return nil
+	}
+	if err := e.checkSpanEnd(name, "move", nil); err != nil {
+		return err
+	}
 	switch {
 	case first:
-		if list[0] == name {
-			return nil
-		}
 		return e.moveBefore(name, list[0])
 	case last:
 		return e.place(name, "", list[len(list)-1])
@@ -1196,8 +1199,22 @@ func (e *Editor) RenameSheet(from, to string) error {
 		}
 	}
 	e.finishNotes()
+	// Excelize splits a defined name at every colon and exclamation mark,
+	// even inside quotes. Keep such formulas together for our own rewrite.
+	names := e.f.beside().WorkBook.DefinedNames
+	ranges := map[int]string{}
+	if names != nil {
+		for i, n := range names.DefinedName {
+			if strings.Contains(n.Data, ":") && strings.Contains(n.Data, "!") {
+				ranges[i] = n.Data
+			}
+		}
+	}
 	if err := e.f.SetSheetName(from, to); err != nil {
 		return fmt.Errorf("sheet name %q: %w", to, err)
+	}
+	for i, f := range ranges {
+		names.DefinedName[i].Data = formula.RenameSheet(f, from, to)
 	}
 	e.patches.rename(from, to)
 	if v, ok := e.hasDrawings[from]; ok {
@@ -1240,6 +1257,9 @@ func (e *Editor) rewriteSnapshot(fn func(string) string) {
 func (e *Editor) renameState(from, to string) {
 	if s := e.wb.Sheet(from); s != nil {
 		s.Name = to
+	} else if i := slices.Index(e.wb.ChartSheets, from); i >= 0 {
+		e.wb.ChartSheets = slices.Clone(e.wb.ChartSheets)
+		e.wb.ChartSheets[i] = to
 	}
 	if l, ok := e.layouts[from]; ok {
 		e.layouts[to] = l
@@ -1291,6 +1311,110 @@ func (e *Editor) References(sheet string) []string {
 	return refs
 }
 
+// CheckSpanEnd tells whether a cell or defined name has this sheet at the end
+// of a 3-D reference. In particular, do not suggest --force for these.
+func CheckSpanEnd(wb *grid.Workbook, name, action string) error {
+	for _, n := range wb.Names {
+		if formula.EndsSpan(n.Ref, name) {
+			return spanEndError(name, action)
+		}
+	}
+	for _, s := range wb.Sheets {
+		for _, at := range s.Formulas(lots) {
+			if formula.EndsSpan(s.At(at[0], at[1]).Formula, name) {
+				return spanEndError(name, action)
+			}
+		}
+	}
+	return nil
+}
+
+func spanEndError(name, action string) error {
+	return fmt.Errorf("cannot %s %q: it is an end of a 3-D reference across sheets; change the reference first or make this edit in Excel", action, name)
+}
+
+// Moving an end past its partner or deleting it can change which sheets
+// are the ends. Dropping just its name (even with --force) would leave an
+// invalid formula. Moving a sheet between the ends is fine.
+func (e *Editor) checkSpanEnd(name, action string, now map[cellKey]*formulaAt) error {
+	if now == nil && (e.lines != nil || e.changed.Len() != 0) {
+		var err error
+		if now, err = e.formulasNow(); err != nil {
+			return err
+		}
+	}
+	if now == nil && (e.reads == nil || e.reads.spans || !e.sameCells()) {
+		if err := CheckSpanEnd(e.wb, name, action); err != nil {
+			return err
+		}
+	}
+	// Some formulas, including a chart's and ones typed earlier in a
+	// script, see the session's sheet renames only when saved.
+	ends := func(f string) bool {
+		if !strings.Contains(f, ":") || !strings.Contains(f, "!") {
+			return false
+		}
+		for _, edit := range e.patches.sheetEdits {
+			if edit.to != "" {
+				f = edit.in(f)
+			}
+		}
+		return formula.EndsSpan(f, name)
+	}
+	for _, f := range now {
+		if ends(f.text) {
+			return spanEndError(name, action)
+		}
+	}
+	for _, n := range e.namesList() {
+		if formula.EndsSpan(n.text, name) {
+			return spanEndError(name, action)
+		}
+	}
+	// Rules, tables (including those with no data rows) and charts
+	// can hold formulas not found in any cell.
+	found := false
+	check := func(f string) string {
+		found = found || ends(f)
+		return f
+	}
+	for _, sec := range e.patches.conds {
+		for _, blocks := range [][][]byte{sec.blocks, sec.ext} {
+			for _, el := range blocks {
+				ruleFormulas(el, check)
+			}
+		}
+	}
+	for _, s := range e.wb.Sheets {
+		dvs, err := e.f.beside().GetDataValidations(s.Name)
+		if err != nil {
+			return err
+		}
+		for _, dv := range dvs {
+			check(unescapeXML(dv.Formula1))
+			check(unescapeXML(dv.Formula2))
+		}
+	}
+	for _, t := range e.patches.tables {
+		for _, m := range tableFormula.FindAllSubmatch(t.xml, -1) {
+			check(unescapeXML(string(m[2])))
+		}
+	}
+	e.f.beside().Pkg.Range(func(k, v any) bool {
+		if part := k.(string); strings.HasPrefix(part, "xl/charts/") {
+			b, _ := v.([]byte)
+			for _, m := range chartFormula.FindAllSubmatch(b, -1) {
+				check(unescapeXML(string(m[2])))
+			}
+		}
+		return !found
+	})
+	if found {
+		return spanEndError(name, action)
+	}
+	return nil
+}
+
 // DeleteSheet deletes a sheet. References to it from elsewhere become
 // #REF!, as in Excel; callers check References first.
 func (e *Editor) DeleteSheet(name string) error {
@@ -1298,13 +1422,24 @@ func (e *Editor) DeleteSheet(name string) error {
 	if err != nil {
 		return err
 	}
+	if e.wb.ChartSheet(name) {
+		return e.wb.NoWorksheet(name)
+	}
 	if len(e.f.GetSheetList()) == 1 {
 		return fmt.Errorf("cannot delete %q: a workbook needs at least one sheet", name)
+	}
+	at := slices.Index(e.f.GetSheetList(), name)
+	next := e.anotherVisible(at)
+	if next < 0 {
+		return fmt.Errorf("cannot delete %q: a workbook needs a visible sheet; show another first", name)
 	}
 	// Formulas reading the sheet become #REF!: new results to store.
 	rs := e.resolver()
 	now, err := e.formulasNow()
 	if err != nil {
+		return err
+	}
+	if err := e.checkSpanEnd(name, "delete", now); err != nil {
 		return err
 	}
 	goneSheet := lineImpact{target: name, hit: func(grid.Range) bool { return true }}
@@ -1325,6 +1460,10 @@ func (e *Editor) DeleteSheet(name string) error {
 		gone.tables = append(gone.tables, t.name)
 	}
 	e.finishNotes()
+	if e.f.beside().GetActiveSheetIndex() == at {
+		e.f.beside().SetActiveSheet(next)
+		e.patches.selectTab = true
+	}
 	if err := e.f.DeleteSheet(name); err != nil {
 		return err
 	}
@@ -1443,6 +1582,9 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if e.wb.ChartSheet(from) {
+		return nil, e.wb.NoWorksheet(from)
+	}
 	for _, t := range e.tablesOn(from) {
 		if oddTable.Match(t.xml) {
 			return nil, fmt.Errorf("cannot copy %q: its Excel table %s is filled from a query or an XML map, which the copy would lose", from, t)
@@ -1451,7 +1593,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			return nil, fmt.Errorf("cannot copy %q: %w", from, err)
 		}
 	}
-	if e.wb.Sheet(to) != nil {
+	if e.wb.HasSheet(to) {
 		return nil, fmt.Errorf("sheet %q already exists", to)
 	}
 	src, _ := e.f.GetSheetIndex(from)
@@ -1466,6 +1608,19 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	e.makeViews()
 	if err := e.f.CopySheet(src, idx); err != nil {
 		return nil, err
+	}
+	var notes []string
+	// The VBA project is not edited. Its module stays with the original;
+	// the copy, like a sheet brought from another workbook, has none.
+	props, err := e.f.beside().GetSheetProps(to)
+	if err != nil {
+		return nil, err
+	}
+	if props.CodeName != nil && *props.CodeName != "" {
+		if err := e.f.beside().SetSheetProps(to, &excelize.SheetPropsOptions{CodeName: new(string)}); err != nil {
+			return nil, err
+		}
+		notes = append(notes, noSheetModule)
 	}
 	if attached != nil {
 		if err := attached(to); err != nil {
@@ -1528,7 +1683,6 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			}
 		}
 	}
-	var notes []string
 	if e.hasDrawings[from] {
 		left, err := e.copyShapes(from, to)
 		if err != nil {
@@ -1574,50 +1728,45 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 	if err != nil {
 		return err
 	}
-	if !visible {
-		n := 0
-		for _, s := range e.f.GetSheetList() {
-			if v, _ := e.f.GetSheetVisible(s); v {
-				n++
-			}
-		}
-		if v, _ := e.f.GetSheetVisible(name); v && n == 1 {
-			return fmt.Errorf("cannot hide %q: a workbook needs a visible sheet", name)
-		}
-	}
-	if err := e.f.beside().SetSheetVisible(name, visible); err != nil {
-		return err
-	}
 	if visible {
-		return nil
+		return e.f.beside().SetSheetVisible(name, true)
 	}
-	// The sheet shown, or chosen with it, is not hidden like that: another is shown
-	// first, the next that can be, or else the one before, as in Excel.
-	v, _ := e.f.GetSheetVisible(name)
-	list := e.f.GetSheetList()
-	at := slices.Index(list, name)
-	if !v && e.f.beside().GetActiveSheetIndex() != at {
-		return nil
+	if v, err := e.f.GetSheetVisible(name); err != nil || !v {
+		return err // leave a very hidden sheet that way
 	}
-	seen := func(i int) bool { ok, _ := e.f.GetSheetVisible(list[i]); return ok }
-	next := at + 1
-	for next < len(list) && !seen(next) {
-		next++
+	// To hide a sheet excelize asks every tab for its worksheet, which
+	// a chart sheet has none of. Visibility belongs to the workbook.
+	at := slices.Index(e.f.GetSheetList(), name)
+	next := e.anotherVisible(at)
+	if next < 0 {
+		return fmt.Errorf("cannot hide %q: a workbook needs a visible sheet", name)
 	}
-	if next == len(list) {
-		for next = at - 1; next >= 0 && !seen(next); next-- {
+	if e.f.beside().GetActiveSheetIndex() == at {
+		e.f.beside().SetActiveSheet(next)
+		e.patches.selectTab = true
+	}
+	e.f.beside().WorkBook.Sheets.Sheet[at].State = "hidden"
+	e.patches.hidTab = true
+	return nil
+}
+
+// anotherVisible gives the tab to show in place of the one hidden or
+// deleted: the next visible one, or the previous one if none follows.
+func (e *Editor) anotherVisible(at int) int {
+	tabs := e.f.beside().WorkBook.Sheets.Sheet
+	before := -1
+	for i, tab := range tabs {
+		if tab.State != "" && tab.State != "visible" {
+			continue
+		}
+		if i > at {
+			return i
+		}
+		if i < at {
+			before = i
 		}
 	}
-	if next >= 0 {
-		e.f.beside().SetActiveSheet(next)
-	}
-	if err := e.f.beside().SetSheetVisible(name, false); err != nil {
-		return err
-	}
-	if v, _ := e.f.GetSheetVisible(name); v {
-		return fmt.Errorf("cannot hide %q: it is the sheet shown, and no other could be shown in its place", name)
-	}
-	return nil
+	return before
 }
 
 // newRefErrors compares formulas before and after structural edits and

@@ -273,7 +273,7 @@ func (a *app) listNames(file, sheet string) error {
 	if sheet != "" {
 		s := wb.Sheet(sheet)
 		if s == nil {
-			return fmt.Errorf("sheet %q not found (sheets: %s)", sheet, strings.Join(wb.SheetNames(), ", "))
+			return wb.NoWorksheet(sheet)
 		}
 		sheet = s.Name
 	}

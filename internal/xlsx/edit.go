@@ -274,6 +274,9 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 	if s := e.wb.Sheet(name); s != nil {
 		return s.Name, false, nil
 	}
+	if e.wb.ChartSheet(name) {
+		return "", false, e.wb.NoWorksheet(name)
+	}
 	if e.created && len(e.wb.Sheets) == 0 {
 		first := e.f.GetSheetName(0)
 		if err := e.f.SetSheetName(first, name); err != nil {

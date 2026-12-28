@@ -22,3 +22,29 @@ func TestSheetsNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestSheetSpanEdits(t *testing.T) {
+	for _, c := range []struct{ f, from, to, want string }{
+		{"SUM(Jan:Mar!A1)", "jan", "First", "SUM(First:Mar!A1)"},
+		{"SUM(Jan:Mar!A1)", "mar", "Last Day", "SUM('Jan:Last Day'!A1)"},
+		{"SUM('Q 1:It''s'!A:A)", "It's", "Mar", "SUM('Q 1:Mar'!A:A)"},
+		{"SUM('Jan' : 'Mar'!Y,Jan:Jan!A1)", "Jan", "O'Brien", "SUM('O''Brien:Mar'!Y,'O''Brien:O''Brien'!A1)"},
+		{"SUM('[0]Jan:Mar'!A1,[0]Mar:Jan!A1)", "Jan", "First", "SUM(First:Mar!A1,[0]Mar:First!A1)"},
+		{"SUM([0]Jan:Mar!A1)", "Mar", "Last day", "SUM('Jan:Last day'!A1)"},
+		{"SUM('週:週末'!A:A)", "週", "月", "SUM(月:週末!A:A)"},
+	} {
+		if got := RenameSheet(c.f, c.from, c.to); got != c.want || !EndsSpan(c.f, c.from) || !RefersToSheet(c.f, c.from) || !EndsSpan(got, c.to) {
+			t.Errorf("%s: got %s; want %s and both ends recognised", c.f, got, c.want)
+		}
+	}
+	for _, f := range []string{`SUM([1]Jan:Mar!A1,'[1]Mar:Jan'!A1)`, `"Jan:Mar!A1"&"Mar:Jan!A1"`, "SUM(T[Jan:Mar!A1])"} {
+		for _, name := range []string{"Jan", "Mar"} {
+			if EndsSpan(f, name) || RefersToSheet(f, name) || RenameSheet(f, name, "Other") != f || DropSheet(f, name) != f {
+				t.Errorf("%s names %s here", f, name)
+			}
+		}
+	}
+	if f := "SUM(D!A1:D!B2)"; EndsSpan(f, "D") || RenameSheet(f, "D", "X") != "SUM(X!A1:X!B2)" {
+		t.Errorf("%s is one range", f)
+	}
+}

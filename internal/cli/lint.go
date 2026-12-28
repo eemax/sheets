@@ -70,7 +70,7 @@ is stricter, --fail-on never only reports.`,
 			}
 			for _, name := range sheets {
 				if wb.Sheet(name) == nil {
-					return fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(wb.SheetNames(), ", "))
+					return wb.NoWorksheet(name)
 				}
 			}
 			var saved []grid.RuleFormula

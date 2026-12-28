@@ -209,7 +209,7 @@ func (s *StreamEditor) sheetName(name string) (string, error) {
 	if sh := s.wb.Sheet(name); sh != nil {
 		return sh.Name, nil
 	}
-	return "", fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(s.wb.SheetNames(), ", "))
+	return "", s.wb.NoWorksheet(name)
 }
 
 // EnsureSheet finds a sheet; a new one needs the full editor.

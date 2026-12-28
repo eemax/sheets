@@ -84,6 +84,9 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	}
 	s := from.Sheet(sheet)
 	if s == nil {
+		if from.ChartSheet(sheet) {
+			return nil, fmt.Errorf("%s: %w", other.Name, from.NoWorksheet(sheet))
+		}
 		return nil, fmt.Errorf("sheet %q not found in %s (sheets: %s)", sheet, other.Name, strings.Join(from.SheetNames(), ", "))
 	}
 	if err := lays[s.Name].checkExtension(s.Name); err != nil {

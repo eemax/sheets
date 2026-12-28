@@ -14,6 +14,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -77,7 +78,7 @@ func lineSpec(wb *grid.Workbook, spec string, cols bool) (string, int, int, erro
 	} else if s := wb.Sheet(sheet); s != nil {
 		sheet = s.Name
 	} else {
-		return "", 0, 0, fmt.Errorf("sheet %q not found (sheets: %s)", sheet, strings.Join(wb.SheetNames(), ", "))
+		return "", 0, 0, wb.NoWorksheet(sheet)
 	}
 	lo, hi, ok := strings.Cut(part, ":")
 	if !ok {
@@ -407,13 +408,16 @@ unless --force (those references then become #REF!, as in Excel).`,
 			return a.edit(args[0], false, func(ed book.Editor, res *structResult) error {
 				s := ed.Workbook().Sheet(args[1])
 				if s == nil {
-					return fmt.Errorf("sheet %q not found (sheets: %s)", args[1], strings.Join(ed.Workbook().SheetNames(), ", "))
+					return ed.Workbook().NoWorksheet(args[1])
 				}
 				name := s.Name
 				if refs := ed.References(name); len(refs) > 0 && !force {
 					list := strings.Join(refs[:min(len(refs), 10)], ", ")
 					if len(refs) > 10 {
 						list += fmt.Sprintf(", … %d more", len(refs)-10)
+					}
+					if err := xlsx.CheckSpanEnd(ed.Workbook(), name, "delete"); err != nil {
+						return fmt.Errorf("%w (used in %s)", err, list)
 					}
 					return fmt.Errorf("%s is still used in %s: %s; fix those first or pass --force (they become #REF!)", grid.QuoteSheet(name), plural(len(refs), "place"), list)
 				}

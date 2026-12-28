@@ -177,7 +177,7 @@ width).`,
 // sheetFor resolves the sheet and anchor cell of a write target.
 func sheetFor(ed book.Editor, file, ref string) (name string, created bool, anchor *grid.Range, err error) {
 	wb := ed.Workbook()
-	r, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	r, err := grid.ParseRef(ref, wb.HasSheet)
 	if err != nil {
 		return "", false, nil, err
 	}
@@ -197,7 +197,7 @@ func sheetFor(ed book.Editor, file, ref string) (name string, created bool, anch
 // needs an explicit sheet add, never a guess at which sheet to change.
 func writeSheet(ed book.Editor, file, name string, cells *grid.Range) (string, bool, error) {
 	wb := ed.Workbook()
-	if wb.Sheet(name) == nil && wb.Format != "csv" {
+	if !wb.HasSheet(name) && wb.Format != "csv" {
 		if isWorkbookPath(name) {
 			return "", false, fmt.Errorf("%q would be a new sheet of that name, not a file: give the name of a sheet (sheets sheet add makes one of any name); nothing was written", name)
 		}

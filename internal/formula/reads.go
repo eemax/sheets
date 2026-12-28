@@ -15,6 +15,46 @@ type Span struct {
 	Range       grid.Range
 }
 
+// sheetSpan reads the two sheet names as one prefix. Excel quotes them
+// together ('Jan 1:Mar 2'!), but other writers quote them separately.
+// A range written with its sheet twice (D!A1:D!B2) is not a span.
+func sheetSpan(ts []token, i int) (first, last string, at int, outside bool) {
+	t := ts[i]
+	if !t.word && !strings.HasPrefix(t.text, "'") || t.call || i+1 >= len(ts) {
+		return "", "", -1, false
+	}
+	if ts[i+1].text == "!" {
+		if !strings.HasPrefix(t.text, "'") || strings.LastIndexByte(t.text, ':') <= strings.LastIndexByte(t.text, ']') {
+			return "", "", -1, false
+		}
+		first, last, _ = strings.Cut(unquoteSheet(t.text), ":")
+		at = i + 1
+	} else {
+		if i > 0 && ts[i-1].text == "!" || t.word && strings.Contains(t.text, "$") {
+			return "", "", -1, false
+		}
+		j := i + 1
+		for j < len(ts) && strings.TrimSpace(ts[j].text) == "" {
+			j++
+		}
+		if j >= len(ts) || ts[j].text != ":" {
+			return "", "", -1, false
+		}
+		j++
+		for j < len(ts) && strings.TrimSpace(ts[j].text) == "" {
+			j++
+		}
+		if j+1 >= len(ts) || ts[j+1].text != "!" || !ts[j].word && !strings.HasPrefix(ts[j].text, "'") {
+			return "", "", -1, false
+		}
+		first, last, at = unquoteSheet(t.text), unquoteSheet(ts[j].text), j+1
+	}
+	first = strings.TrimPrefix(first, "[0]")
+	outside = strings.Contains(first, "[") || strings.Contains(last, "[") ||
+		i > 0 && strings.HasPrefix(ts[i-1].text, "[") && ts[i-1].text != "[0]" && (i == 1 || !ts[i-2].word)
+	return
+}
+
 // Stretch is a call that reads past the end of a range it is given: SUMIF
 // and AVERAGEIF add up as many cells as they test, from the first of the sum
 // range (SUMIF(A1:A9,1,B1) reads B1:B9), and LOOKUP goes on down its result
@@ -39,18 +79,7 @@ type Arg struct {
 // ([1]Jan:Mar!B2) read nothing here: outside tells of them.
 func cutSpans(ts []token) (rest []token, spans []Span, outside bool) {
 	for i := 0; i < len(ts); i++ {
-		first, last, at := "", "", -1 // the exclamation mark
-		switch t := ts[i].text; {
-		case strings.HasPrefix(t, "'") && i+1 < len(ts) && ts[i+1].text == "!" && len(t) > 2:
-			if f, l, two := strings.Cut(unquoteSheet(t), ":"); two && !strings.Contains(t, "[") {
-				first, last, at = f, l, i+1
-			}
-		case ts[i].word && i > 0 && ts[i-1].text == "!":
-			// D!A1:D!B2, one range.
-		case (ts[i].word && !ts[i].call || strings.HasPrefix(t, "'")) && i+3 < len(ts) && ts[i+1].text == ":" && ts[i+3].text == "!" &&
-			(ts[i+2].word || strings.HasPrefix(ts[i+2].text, "'")) && !strings.Contains(t, "$"):
-			first, last, at = unquoteSheet(t), unquoteSheet(ts[i+2].text), i+3
-		}
+		first, last, at, other := sheetSpan(ts, i)
 		if at < 0 {
 			continue
 		}
@@ -65,11 +94,12 @@ func cutSpans(ts []token) (rest []token, spans []Span, outside bool) {
 			}
 		}
 		refs := Refs(join(ts[at+1 : end+1]))
-		other := i > 0 && strings.HasPrefix(ts[i-1].text, "[") && ts[i-1].text != "[0]" && (i == 1 || !ts[i-2].word)
 		switch {
 		case other:
 			outside = true
-			rest[i-1].text = ""
+			if i > 0 && strings.HasPrefix(ts[i-1].text, "[") {
+				rest[i-1].text = ""
+			}
 		case len(refs) == 1:
 			spans = append(spans, Span{first, last, refs[0].Range})
 			if i > 0 && ts[i-1].text == "[0]" {

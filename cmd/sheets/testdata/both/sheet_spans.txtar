@@ -1,0 +1,28 @@
+# Both ends follow their sheets, with one pair of quotes around the span.
+exec sheets set b.xlsx Jan!A1 1 Feb!A1 2 Mar!A1 3 Total!A1 '=SUM(Jan:Mar!A1)'
+exec sheets sheet rename b.xlsx jan 'First day'
+exec sheets sheet rename b.xlsx MAR Last
+exec sheets read b.xlsx Total!A1 --formulas
+stdout 'First day:Last'
+! stdout 'Jan:|:Mar'
+exec sheets sheet rename b.xlsx 'First day' First
+exec sheets read b.xlsx Total!A1 --formulas
+stdout 'SUM\(First:Last!A1\)'
+
+# Neither forcing a deletion nor editing by script can break the span.
+cp b.xlsx before.xlsx
+! exec sheets sheet delete b.xlsx First
+stderr '3-D reference.*Excel'
+! stderr '--force'
+! exec sheets sheet delete b.xlsx First --force
+stderr '3-D reference.*Excel'
+! exec sheets sheet move b.xlsx Last --first
+stderr '3-D reference.*Excel'
+! exec sheets script b.xlsx -e 'workbook.getWorksheet("Last").delete()'
+stderr '3-D reference'
+! exec sheets do b.xlsx 'sheet rename First Start' 'sheet move Start --last'
+stderr '3-D reference'
+cmp b.xlsx before.xlsx
+exec sheets sheet move b.xlsx Feb --last
+exec sheets read b.xlsx Total!A1 --formulas
+stdout 'SUM\(First:Last!A1\)'

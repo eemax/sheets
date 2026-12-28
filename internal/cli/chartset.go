@@ -95,7 +95,7 @@ cells and in the same place: the look it had goes. --focus none and
 					a.tookColumn(at.Sheet, at.Row, at.Col, v, "", byName)
 					return r, nil
 				}
-				r, err := grid.ParseRef(v, func(n string) bool { return wb.Sheet(n) != nil })
+				r, err := grid.ParseRef(v, wb.HasSheet)
 				if err != nil || r.Range == nil || r.Range.OpenDown() || r.Range.OpenRight() {
 					return "", fmt.Errorf("--%s %s: give a column of the chart's table by its header or letter, or cells, like B4:B14 or Sales!B4:B14", flag, v)
 				}
@@ -105,7 +105,7 @@ cells and in the same place: the look it had goes. --focus none and
 				}
 				s := wb.Sheet(on)
 				if s == nil {
-					return "", fmt.Errorf("--%s %s: sheet %q not found", flag, v, on)
+					return "", fmt.Errorf("--%s %s: %w", flag, v, wb.NoWorksheet(on))
 				}
 				if flag != "x" && r.Range.Rows() > 1 && r.Range.Cols() > 1 {
 					return "", fmt.Errorf("--%s %s: a series is one column or one row; repeat --%s for more", flag, v, flag)
@@ -200,7 +200,7 @@ func (a *app) chartBook(path string) (*grid.Workbook, error) {
 // chartPlace reads where a chart is: its sheet and the cell it is anchored
 // at, "" for the one chart of a sheet named alone.
 func chartPlace(wb *grid.Workbook, ref string) (sheet, cell string, err error) {
-	r, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	r, err := grid.ParseRef(ref, wb.HasSheet)
 	switch {
 	case err == nil && r.Sheet != "" && r.Range != nil:
 		return r.Sheet, r.Range.String(), nil

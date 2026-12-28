@@ -428,7 +428,7 @@ func (a *app) wrong(path string, wb *grid.Workbook) {
 // target resolves a user reference to a sheet and a range clipped to the
 // used area. An empty ref means the first visible sheet.
 func target(wb *grid.Workbook, ref string) (*grid.Sheet, grid.Range, bool, error) {
-	r, err := grid.ParseRef(ref, func(name string) bool { return wb.Sheet(name) != nil })
+	r, err := grid.ParseRef(ref, wb.HasSheet)
 	if err != nil {
 		return nil, grid.Range{}, false, err
 	}
@@ -439,7 +439,7 @@ func target(wb *grid.Workbook, ref string) (*grid.Sheet, grid.Range, bool, error
 			return nil, grid.Range{}, false, errors.New("workbook has no sheets")
 		}
 	} else if s = wb.Sheet(r.Sheet); s == nil {
-		return nil, grid.Range{}, false, fmt.Errorf("sheet %q not found (sheets: %s)", r.Sheet, strings.Join(wb.SheetNames(), ", "))
+		return nil, grid.Range{}, false, wb.NoWorksheet(r.Sheet)
 	}
 	used := s.Used()
 	if r.Range == nil {

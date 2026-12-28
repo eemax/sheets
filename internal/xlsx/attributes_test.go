@@ -318,6 +318,12 @@ func compareSettings(t *testing.T, name, changes string, was, now []settingOf) {
 		next[s.path] = next[s.path][1:]
 		free := func(a string) bool { return slices.Contains(writes, last+"."+a) || slices.Contains(leads, a) }
 		for a, v := range s.attrs {
+			if last == "sheetPr" && a == "codeName" && strings.Contains(name, "the copy") {
+				if _, exists := n.attrs[a]; exists {
+					t.Errorf("%s: the copy kept a VBA code name", name)
+				}
+				continue
+			}
 			if got, ok := n.attrs[a]; !ok && !(nothing(v) && noIfLeftOut(last)) && !(a == "tabSelected" && strings.Contains(name, "the copy")) {
 				t.Errorf("%s: %s lost %s=%q", name, s.path, a, v)
 			} else if ok && got != v && !free(a) {

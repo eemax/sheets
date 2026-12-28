@@ -164,7 +164,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 				}
 			}
 			if len(args) > 1 && wb.Sheet(args[1]) == nil {
-				return fmt.Errorf("sheet %q not found (sheets: %s)", args[1], strings.Join(wb.SheetNames(), ", "))
+				return wb.NoWorksheet(args[1])
 			}
 			if a.json {
 				if out == nil {
@@ -464,14 +464,14 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk, spans spanner) (book.Ch
 	placeSheet := s.Name
 	anchor := ""
 	if at != "" {
-		r, err := grid.ParseRef(at, func(n string) bool { return wb.Sheet(n) != nil })
+		r, err := grid.ParseRef(at, wb.HasSheet)
 		if err != nil || r.Range == nil {
 			return spec, nil, fmt.Errorf("--at %q: give a cell, like H2 or Summary!B2", at)
 		}
 		if r.Sheet != "" {
 			ps := wb.Sheet(r.Sheet)
 			if ps == nil {
-				return spec, nil, fmt.Errorf("--at %s: sheet %q not found", at, r.Sheet)
+				return spec, nil, fmt.Errorf("--at %s: %w", at, wb.NoWorksheet(r.Sheet))
 			}
 			placeSheet = ps.Name
 		}
@@ -574,7 +574,10 @@ func (a *app) chartTable(wb *grid.Workbook, source string) (*query.Table, error)
 			return t, nil
 		}
 	}
-	r, err := grid.ParseRef(source, func(n string) bool { return wb.Sheet(n) != nil })
+	r, err := grid.ParseRef(source, wb.HasSheet)
+	if err == nil && wb.ChartSheet(r.Sheet) {
+		return nil, wb.NoWorksheet(r.Sheet)
+	}
 	if err == nil && r.Range != nil {
 		sheet := r.Sheet
 		if sheet == "" {

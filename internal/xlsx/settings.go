@@ -122,6 +122,30 @@ func tagName(tag []byte) string {
 // anyOf is for elements told by their order alone.
 func anyOf([]byte) string { return "" }
 
+var tabView = regexp.MustCompile(`<(?:[\w.-]+:)?sheetView\b[^>]*>`)
+
+// selectedTab changes the selection in the first workbook view only.
+func selectedTab(sheet []byte, selected bool) []byte {
+	head, _ := outsideCells(sheet)
+	for _, at := range tabView.FindAllIndex(head, -1) {
+		tag := sheet[at[0]:at[1]]
+		attrs := settingsIn(tag)
+		if id := attrNamed(attrs, "workbookViewId"); id >= 0 && attrs[id].value != "0" {
+			continue
+		}
+		i := attrNamed(attrs, "tabSelected")
+		if was := i >= 0 && !nothing(attrs[i].value); was == selected {
+			break
+		}
+		value := ""
+		if selected {
+			value = "1"
+		}
+		return slices.Concat(sheet[:at[0]], []byte(setAttr(string(tag), "tabSelected", value)), sheet[at[1]:])
+	}
+	return sheet
+}
+
 // settingsBack puts the settings of an opened part back in the one written now. The elements
 // of a name are matched in their order; whichWas and whichNow give a
 // word to tell them by, where some may have come or gone since ("": it has none).

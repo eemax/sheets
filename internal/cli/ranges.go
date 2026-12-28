@@ -130,7 +130,7 @@ its result cannot be cleared alone. An Excel table keeps its header row.`,
 // source's sheet unless it names another.
 func destination(ed book.Editor, file, fromSheet string, src grid.Range, ref string) (string, grid.Range, bool, error) {
 	wb := ed.Workbook()
-	p, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	p, err := grid.ParseRef(ref, wb.HasSheet)
 	if err != nil {
 		return "", grid.Range{}, false, err
 	}

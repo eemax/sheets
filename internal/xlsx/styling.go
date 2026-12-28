@@ -577,6 +577,7 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 			return err
 		}
 		f.beside().SetActiveSheet(idx)
+		e.patches.selectTab = true
 	}
 	return nil
 }

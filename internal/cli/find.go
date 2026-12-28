@@ -58,7 +58,7 @@ regular expression, --formulas searches formula text too.`,
 			if sheet != "" {
 				s := wb.Sheet(sheet)
 				if s == nil {
-					return fmt.Errorf("sheet %q not found (sheets: %s)", sheet, strings.Join(wb.SheetNames(), ", "))
+					return wb.NoWorksheet(sheet)
 				}
 				sheets = []*grid.Sheet{s}
 			}

@@ -61,6 +61,8 @@ type patches struct {
 	advanced map[string]bool
 	// noTabColor are sheets whose tab colour is removed.
 	noTabColor map[string]bool
+	// Selected tabs are recorded in each sheet's own view, chart sheets too.
+	hidTab, selectTab bool
 	// threadMoves are moves of cells, in order, that comment threads
 	// follow (see moveThreads).
 	threadMoves []threadMove
@@ -609,6 +611,17 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 		list[i].data = b
 	}
 
+	if pt.hidTab || pt.selectTab {
+		// SetActiveSheet updates the workbook view but stops updating
+		// selections at the first tab that is not a worksheet.
+		active := f.GetActiveSheetIndex()
+		for i, tab := range f.WorkBook.Sheets.Sheet {
+			hidden := tab.State == "hidden" || tab.State == "veryHidden"
+			if at, ok := byName[sheets[tab.Name]]; ok && (hidden || pt.selectTab) {
+				list[at].data = selectedTab(list[at].data, i == active && !hidden)
+			}
+		}
+	}
 	if pt.stamp {
 		// The tables made or gone are in the relationships as they are now.
 		for _, zp := range list {
