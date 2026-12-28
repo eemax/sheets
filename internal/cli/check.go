@@ -848,7 +848,7 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 func untoldFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding) {
 	for _, s := range wb.Sheets {
 		for _, rg := range s.WhatIf {
-			out = append(out, checkFinding{Rule: "what-if-data-table", Severity: lint.Warning, Sheet: s.Name, Cells: []string{rg.String()}, Count: 1, Message: "the results of this what-if data table are unknown to sheets, even where stored; recalculate in Excel"})
+			out = append(out, checkFinding{Rule: "what-if-data-table", Severity: lint.Warning, Sheet: s.Name, Cells: []string{rg.String()}, Count: 1, Message: "this what-if data table shows stored results only. Recalculate in Excel to update it"})
 		}
 		f := checkFinding{Rule: "no-value", Severity: lint.Warning, Sheet: s.Name,
 			Message: "the file holds something here that is no value, so it reads as ? and what refers to it cannot be told: write a value"}

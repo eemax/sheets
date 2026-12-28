@@ -26,7 +26,7 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 	if s == nil {
 		return "", CellAt{}
 	}
-	if _, ok := s.WhatIfAt(row, col); ok {
+	if _, ok := s.WhatIfAt(row, col); ok && s.Get(row, col).Pending {
 		return whatIfNote, CellAt{s.Name, row, col}
 	}
 	cell := s.At(row, col)

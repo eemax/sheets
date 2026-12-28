@@ -56,7 +56,8 @@ func OpenAuto(path string, data []byte) (*Auto, error) {
 		return nil, err
 	}
 	a := &Auto{path: path, s: s, data: data}
-	if s.prefixed() || s.wb.Respelled {
+	if s.prefixed() || s.wb.Respelled || s.anyWhatIf() {
+		// Only the full editor reads the model inputs of a what-if table.
 		// <x:row>, <row r='1'>: the streaming editor reads sheets as Excel writes them.
 		if _, err := a.full(); err != nil {
 			return nil, err

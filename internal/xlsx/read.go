@@ -443,7 +443,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 		stamping.Go("checking the stamp", func() {
 			if p.vouches(v) {
-				stamped = &stamp{unsure: v.unsure, early: v.early}
+				stamped = &stamp{unsure: v.unsure, early: v.early, legacyModes: v.legacyModes}
 			}
 		})
 	}
@@ -547,7 +547,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	if stamped != nil && stamped.early && doubtHidden(wb) {
 		pending = true
 	}
-	if extra, err := doubtExcel(wb, p.early != nil); err != nil {
+	if extra, err := doubtExcel(wb, p.early != nil, stamped != nil && stamped.legacyModes, stale && stamped == nil); err != nil {
 		return nil, nil, nil, err
 	} else if extra {
 		pending = true

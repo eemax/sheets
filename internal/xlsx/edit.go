@@ -641,7 +641,12 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 	if err != nil {
 		return grid.Cell{}, err.Error(), false
 	}
-	if _, in := e.whatIfIn(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); in {
+	if rg, in := e.whatIfIn(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}); in {
+		if res.dropped[keyOf(sheet, rg.R1, rg.C1)] == "" {
+			if v := e.wb.Sheet(sheet).Get(row, col); !v.Pending && v.Kind != grid.Empty {
+				return v, "", true
+			}
+		}
 		return grid.Cell{}, whatIfNote, false
 	}
 	if res.unsure[keyOf(sheet, row, col)] {

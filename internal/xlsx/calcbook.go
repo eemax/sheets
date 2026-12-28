@@ -11,8 +11,13 @@ import (
 // text, when set, gives the text the engine computes for a formula (table
 // references translated into cells, say).
 type gridBook struct {
-	wb   *grid.Workbook
-	text func(sheet string, row, col int, formula string) string
+	// The provisional file used while editing has no matching stamp.
+	// For INDIRECT and other dynamic reads, use the original table
+	// results except where this edit reached the table.
+	tableSource *grid.Workbook
+	invalid     map[string][]grid.Range
+	wb          *grid.Workbook
+	text        func(sheet string, row, col int, formula string) string
 }
 
 func (b *gridBook) ExternalCell(book int, sheet string, row, col int) (engine.Value, bool) {
@@ -41,6 +46,18 @@ func (b *gridBook) Cell(sheet string, row, col int) (engine.Value, string) {
 		return engine.Value{}, ""
 	}
 	c := s.Get(row, col)
+	if b.tableSource != nil {
+		for _, rg := range b.invalid[strings.ToLower(sheet)] {
+			if rg.Contains(row, col) {
+				return engine.Unknown(tableRead(s.Name, row, col)), ""
+			}
+		}
+		if old := b.tableSource.Sheet(s.Name); old != nil {
+			if _, yes := old.WhatIfAt(row, col); yes {
+				c = old.Get(row, col)
+			}
+		}
+	}
 	f := c.Formula
 	if f != "" && b.text != nil {
 		f = b.text(s.Name, row, col, f)

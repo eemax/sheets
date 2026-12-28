@@ -1188,7 +1188,10 @@ func (s *StreamEditor) Evaluate(sheet string, row, col int) (grid.Cell, string, 
 		return grid.Cell{}, "computed when the file is saved", false
 	}
 	if sh := s.wb.Sheet(sheet); sh != nil {
-		if _, in := sh.WhatIfAt(row, col); in {
+		if rg, in := sh.WhatIfAt(row, col); in {
+			if v := sh.Get(row, col); !v.Pending && v.Kind != grid.Empty && s.res.dropped[keyOf(sheet, rg.R1, rg.C1)] == "" {
+				return v, "", true
+			}
 			return grid.Cell{}, whatIfNote, false
 		}
 	}

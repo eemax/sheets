@@ -986,7 +986,10 @@ var (
 // setStamp writes the results stamp into the custom properties, with the
 // results it does not vouch for.
 func setStamp(b []byte, stamp, unsure string) []byte {
-	stamp = string(xmlEscape(strings.TrimSpace(stampNow + stamp + " " + unsure)))
+	return stampWith(b, stamp, unsure, stampNow)
+}
+func stampWith(b []byte, stamp, unsure, version string) []byte {
+	stamp = string(xmlEscape(strings.TrimSpace(version + stamp + " " + unsure)))
 	if stampProp.Match(b) {
 		return stampProp.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(stamp, "$", "$$")+"${2}"))
 	}

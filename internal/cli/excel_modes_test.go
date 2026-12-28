@@ -67,17 +67,21 @@ func TestExcelCalculations(t *testing.T) {
 <row r="3"><c r="A3"><v>20</v></c><c r="B3"><v>60</v></c></row>
 <row r="4"><c r="B4"><f>SUM(B2:B3)</f><v>90</v></c></row>`, `<row r="1"><c r="A1"><f>Sheet1!B4*2</f><v>180</v></c><c r="B1"><f>INDIRECT("Sheet1!B3")</f><v>60</v></c><c r="C1"><f>Sheet1!B3</f><v>60</v></c><c r="D1"><f>2+2</f><v>4</v></c></row>`)
 				writeText(t, p, string(b))
-				for i := 0; i < 2; i++ {
-					want(run("read", "Sheet1", "--formulas"), "what-if data table B2:B3", "=SUM(B2:B3)")
-					want(run("read", "Sheet1"), "2\t10\t?", "3\t20\t?", "4\t\t?")
+				for _, input := range []string{"C1", "A2", "D1"} {
+					writeText(t, p, string(b))
+					for range 2 {
+						want(run("read", "Sheet1", "--formulas"), "what-if data table B2:B3", "=SUM(B2:B3)")
+						want(run("read", "Sheet1"), "2\t10\t30", "3\t20\t60", "4\t\t90")
+						want(run("read", "Other"), "1\t180\t60\t60\t4")
+						want(run("check"), "what-if data table", "B2:B3")
+						run("set", "Sheet1!G1", "hello")
+					}
+					want(run("set", "Sheet1!"+input, "5"), "what-if data table")
+					want(run("read", "Sheet1"), "3\t20\t?", "4\t\t?")
 					want(run("read", "Other"), "1\t?\t?\t?\t4")
 					want(run("check", "Sheet1!B3"), "what-if data table")
 					want(run("check", "Other!A1"), "Sheet1!B2", "what-if data table")
 					want(run("check", "Other!B1"), "Sheet1!B3", "what-if data table")
-					want(run("check"), "what-if data table", "B2:B3")
-					if i == 0 {
-						want(run("set", "Sheet1!D1", "5"), "what-if data table")
-					}
 				}
 				ps := parts()
 				want(ps[sheet], `t="dataTable"`, `ref="B2:B3"`, `r1="C1"`, "<v>10</v>")
@@ -92,9 +96,9 @@ func TestExcelCalculations(t *testing.T) {
 			t.Run("precision", func(t *testing.T) {
 				b := modeBook(t, `fullPrecision="0"`, `<row r="1"><c r="A1" s="1"><v>1.4</v></c><c r="B1" s="1"><v>1.4</v></c><c r="C1" s="1"><f>A1+B1</f><v>2</v></c></row>`, `<row r="1"><c r="A1"><f>Sheet1!C1*2</f><v>4</v></c></row>`)
 				writeText(t, p, string(b))
-				want(run("read", "Sheet1!C1"), "1\t?")
-				want(run("read", "Sheet1!C1", "--json"), "null", "unknown")
-				want(run("check", "--fix"), "precision as displayed")
+				want(run("read", "Sheet1!C1"), "1\t2")
+				want(run("read", "Other"), "1\t4")
+				run("check", "--fix")
 				want(parts()[sheet], "<v>2</v>")
 				want(run("set", "Sheet1!A1", "1.3"), "precision as displayed")
 				want(run("check", "Other!A1"), "precision as displayed")
@@ -106,10 +110,10 @@ func TestExcelCalculations(t *testing.T) {
 			t.Run("iteration", func(t *testing.T) {
 				b := modeBook(t, `iterate="true" iterateCount="90"`, `<row r="1"><c r="A1"><f>B1+1</f><v>2</v></c><c r="B1"><f>A1/2</f><v>1</v></c><c r="C1"><v>3</v></c><c r="D1"><f>C1+A1</f><v>5</v></c><c r="E1"><f>C1*2</f><v>6</v></c></row>`, "")
 				writeText(t, p, string(b))
-				want(run("check", "--fix"), "iterative calculation")
-				want(run("read", "Sheet1"), "1\t?\t?\t3\t?\t6")
+				run("check", "--fix")
+				want(run("read", "Sheet1"), "1\t2\t1\t3\t5\t6")
 				want(run("set", "Sheet1!C1", "4"), "iterative calculation")
-				want(run("read", "Sheet1"), "1\t?\t?\t4\t?\t8")
+				want(run("read", "Sheet1"), "1\t2\t1\t4\t?\t8")
 				want(run("check", "Sheet1!D1"), "iterative calculation", "Sheet1!A1")
 				want(parts()[sheet], "<v>2</v>", "<v>1</v>")
 				if strings.Contains(parts()[sheet], "<v>5</v>") {
@@ -133,7 +137,7 @@ func TestCachedModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	wb.Iterate, wb.PrecisionAsDisplayed = false, false
-	if err = wb.UnmarshalBinary(out); err != nil || !wb.Iterate || !wb.PrecisionAsDisplayed || !wb.Sheets[0].Get(1, 1).Pending {
+	if err = wb.UnmarshalBinary(out); err != nil || !wb.Iterate || !wb.PrecisionAsDisplayed || wb.Sheets[0].Get(1, 1).Pending {
 		t.Errorf("lost calculation settings in cache: %v", err)
 	}
 }
@@ -172,7 +176,13 @@ func TestHeldExcelCalculations(t *testing.T) {
 					}
 				}
 			}
-			check(st)
+			wb, err := st.Cells()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := wb.Value(wb.Sheet("Other"), 1, 1); v == nil || v.Pending || v.Num != 61 {
+				t.Fatalf("lost stored result: %+v", v)
+			}
 			got, err := RunHeld("book.xlsx", st, []HeldStep{{Args: []string{"set", "Sheet1!A1", "7"}}, {Args: []string{"set", "Other!A2", "=A1*2"}}, {Args: []string{"read", "Other"}}})
 			if err != nil {
 				t.Fatal(err)
@@ -196,5 +206,64 @@ func TestHeldExcelCalculations(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExcelResultProvenance(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	const rows = `<row r="1"><c r="A1"><v>3</v></c><c r="B1"><f>A1/2</f><v>2</v></c></row>`
+	p := filepath.Join(t.TempDir(), "book.xlsx")
+	run := func(cmd string, args ...string) string {
+		t.Helper()
+		out, code := runCLI("", append([]string{cmd, p}, args...)...)
+		if code != 0 {
+			t.Fatal(out)
+		}
+		return out
+	}
+	for _, flag := range []string{"0", "1"} {
+		writeText(t, p, string(modeBook(t, `fullPrecision="0" fullCalcOnLoad="`+flag+`"`, rows, "")))
+		if got := run("read", "Sheet1!B1"); strings.Contains(got, "1\t?") != (flag == "1") {
+			t.Fatal(got)
+		}
+	}
+	writeText(t, p, string(modeBook(t, `fullPrecision="0"`, rows, "")))
+	run("set", "Sheet1!G1", "hello")
+	if got := run("read", "Sheet1!B1"); !strings.Contains(got, "1\t2") {
+		t.Fatal(got)
+	}
+	parts, order := partsOf(t, mustRead(t, p))
+	const props = "docProps/custom.xml"
+	if !strings.Contains(parts[props], "v3 ") {
+		t.Fatal("missing stamp")
+	}
+	parts[props] = strings.Replace(parts[props], "v3 ", "v2 ", 1)
+	writeText(t, p, string(zipOf(t, parts, order)))
+	run("fmt")
+	if got := run("read", "Sheet1!B1"); !strings.Contains(got, "1\t?") {
+		t.Fatal(got)
+	}
+}
+
+func TestSeparateDataTables(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	p := filepath.Join(t.TempDir(), "book.xlsx")
+	b := modeBook(t, "", `<row r="1"><c r="A1"><f>D1+E1</f><v>5</v></c><c r="B1"><v>8</v></c><c r="D1"><v>2</v></c><c r="E1"><v>3</v></c></row>
+<row r="2"><c r="A2"><v>7</v></c><c r="B2"><f t="dataTable" ref="B2" dt2D="1" r1="D1" r2="E1"/><v>15</v></c></row>
+<row r="4"><c r="B4"><v>6</v></c><c r="D4"><v>1</v></c></row>
+<row r="5"><c r="A5"><f>D4*2</f><v>2</v></c><c r="B5"><f t="dataTable" ref="B5" dtr="1" r1="D4"/><v>12</v></c></row>`, "")
+	for _, at := range []string{"D1", "E1", "B1", "A2", "D4", "B4", "G1"} {
+		writeText(t, p, string(b))
+		if out, code := runCLI("", "set", p, "Sheet1!"+at, "42"); code != 0 {
+			t.Fatal(out)
+		}
+		wb, err := xlsx.ReadBytes(mustRead(t, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := wb.Sheets[0]
+		if s.Get(2, 2).Pending != (at[1] <= '2' && at != "G1") || s.Get(5, 2).Pending != (at[1] == '4') {
+			t.Errorf("%s: B2=%+v B5=%+v", at, s.Get(2, 2), s.Get(5, 2))
+		}
 	}
 }

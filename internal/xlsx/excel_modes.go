@@ -73,12 +73,13 @@ func (out *calcResult) clearWhatIf(rs *resolver) {
 	out.warnings = append(out.warnings, "what-if data table results may have changed; cleared any stored results in "+listOf(where, 5)+". Recalculate in Excel")
 }
 
-// doubtExcel is taken even of a file with a matching stamp. An earlier
-// writer may have taken a data table for constants or added at full
-// precision. Keep the stored results for the editor, not for calculation.
-func doubtExcel(wb *grid.Workbook, shared bool) (bool, error) {
+// Excel's own stored results stand until an edit reaches them. A matching
+// stamp from before these modes were understood can vouch for ordinary
+// results only. A request to recalculate also covers table outputs, most
+// of which have no formula and so are missed by Sheet.Doubt.
+func doubtExcel(wb *grid.Workbook, shared, legacy, stale bool) (bool, error) {
 	m := modesOf(wb)
-	if !m.precision && !m.iterate && len(m.tablesOf) == 0 {
+	if (!legacy || !m.precision && !m.iterate) && len(m.tablesOf) == 0 {
 		return false, nil
 	}
 	pending := false
@@ -90,11 +91,11 @@ func doubtExcel(wb *grid.Workbook, shared bool) (bool, error) {
 				s.Unshare()
 			}
 		}
-		if m.precision && s.Doubt(func(int, int) bool { return true }) {
+		if legacy && m.precision && s.Doubt(func(int, int) bool { return true }) {
 			pending = true
 		}
 	}
-	if !m.precision {
+	if legacy && !m.precision {
 		// Reject an outsize array before the dependency graph maps
 		// every one of its cells to the anchor.
 		for _, s := range wb.Sheets {
@@ -135,7 +136,8 @@ func doubtExcel(wb *grid.Workbook, shared bool) (bool, error) {
 				out = append(out, a)
 			}
 		}
-		for _, rg := range out {
+		for i, rg := range out {
+			revoke := legacy || stale || i >= len(s.WhatIf)
 			for r := rg.R1; r <= rg.R2; r++ {
 				work.Poll()
 				if left -= max(0, rg.C2-s.RowLen(r)); left < 0 {
@@ -145,7 +147,7 @@ func doubtExcel(wb *grid.Workbook, shared bool) (bool, error) {
 					s.Set(r, rg.C2, grid.Cell{})
 				}
 				for c := rg.C1; c <= rg.C2; c++ {
-					if x := s.At(r, c); x.Formula == "" {
+					if x := s.At(r, c); x.Formula == "" && (revoke || x.Kind == grid.Empty) {
 						*x = grid.Cell{Pending: true, Fmt: x.Fmt}
 						pending = true
 					}
@@ -154,4 +156,82 @@ func doubtExcel(wb *grid.Workbook, shared bool) (bool, error) {
 		}
 	}
 	return pending, nil
+}
+
+// Excel stores a table's substituted cells in r1/r2. Its trial values
+// and model formulas border the output above and on the left. In a
+// two-input table the model is in the corner instead.
+type tableModel struct {
+	sheet                         string
+	output                        grid.Range
+	inputs                        []cellKey
+	two, horizontal, known, stale bool
+}
+
+func (e *Editor) tableModels(rs *resolver) (models []tableModel) {
+	for _, sheet := range rs.sheets {
+		for _, rg := range rs.tablesOf[strings.ToLower(sheet)] {
+			m := tableModel{sheet: sheet, output: rg}
+			cell := e.excelCell(sheet, rg.R1, rg.C1)
+			m.stale = e.wb.Sheet(sheet).Get(rg.R1, rg.C1).Pending
+			if cell.IsValid() && !cell.FieldByName("F").IsNil() {
+				f := cell.FieldByName("F").Elem()
+				m.two = f.FieldByName("Dt2D").Bool()
+				m.horizontal = f.FieldByName("Dtr").Bool()
+				m.known = f.FieldByName("T").String() == "dataTable" && rg.R1 > 1 && rg.C1 > 1
+				for _, i := range []string{"1", "2"} {
+					r, c, ok := grid.ParseCell(strings.ReplaceAll(f.FieldByName("R"+i).String(), "$", ""))
+					if !ok || f.FieldByName("Del"+i).Bool() {
+						m.known = false
+						break
+					}
+					m.inputs = append(m.inputs, keyOf(sheet, r, c))
+					if !m.two {
+						break
+					}
+				}
+			}
+			models = append(models, m)
+		}
+	}
+	return
+}
+
+func (m tableModel) affected(st calcState, must map[*formulaAt]bool, invalid excelModes) bool {
+	if m.stale || st.edited || !m.known {
+		return true
+	}
+	changed := func(k cellKey, model bool) bool {
+		f := st.formulas.get(k)
+		if model && f == nil || st.changed.has(k) || must[f] {
+			return true
+		}
+		for _, rg := range invalid.tablesOf[k.sheet] {
+			if rg.Contains(k.row, k.col) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, k := range m.inputs {
+		if changed(k, false) {
+			return true
+		}
+	}
+	rg := m.output
+	if m.two && changed(keyOf(m.sheet, rg.R1-1, rg.C1-1), true) {
+		return true
+	}
+	for c := rg.C1; c <= rg.C2; c++ {
+		if changed(keyOf(m.sheet, rg.R1-1, c), !m.two && !m.horizontal) {
+			return true
+		}
+	}
+	for r := rg.R1; r <= rg.R2; r++ {
+		work.Poll()
+		if changed(keyOf(m.sheet, r, rg.C1-1), !m.two && m.horizontal) {
+			return true
+		}
+	}
+	return false
 }

@@ -110,6 +110,8 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	// is no difference.
 	bp := newPatches()
 	bp.advanced = fm.patches.advanced
+	bp.opened = fm.patches.opened
+	bp.legacyModes = fm.patches.legacyModes
 	bp.stamp, bp.unsure = fm.patches.stamp, fm.patches.unsure
 	before, err := serialize(base, bp)
 	if err != nil {
@@ -215,9 +217,11 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		st: newStyler(plainFile(f)),
 	}
 	fm.patches.noteAdvanced(wb)
+	fm.patches.opened = data
 	// Formatting changes no results: ones the stamp vouched for still
 	// hold, so it is renewed for the restyled sheets.
 	if stamped != nil {
+		fm.patches.legacyModes = stamped.legacyModes
 		fm.patches.stamp, fm.patches.unsure = true, stamped.unsure
 	}
 	fail := func(err error) (*formatter, *FormatResult, error) {

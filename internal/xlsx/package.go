@@ -50,7 +50,8 @@ type patches struct {
 	// cell; an Empty one removes the stored result (see recalc.go).
 	results map[string]map[string]grid.Cell
 	// stamp vouches for the stored results (see stamp.go).
-	stamp bool
+	stamp       bool
+	legacyModes bool
 	// unsure are the results it does not vouch for (see unsureText).
 	unsure string
 	// touched are the cells whose values changed, by lower-cased sheet;
@@ -395,7 +396,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 // they come from.
 func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 	if pt != nil && pt.stamp {
-		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace(stampNow + stampPlaceholder + " " + pt.unsure)}); err != nil {
+		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace(stampVersion(pt.legacyModes) + stampPlaceholder + " " + pt.unsure)}); err != nil {
 			return nil, nil, err
 		}
 	}

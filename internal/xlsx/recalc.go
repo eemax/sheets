@@ -573,6 +573,7 @@ func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bo
 
 // calcState is what working out results needs from an editing session.
 type calcState struct {
+	models    []tableModel
 	timing    *BatchTime
 	formulas  *formulas      // the workbook's formulas as they stand
 	known     *knownFormulas // what is known of them already, in place of formulas
@@ -745,6 +746,9 @@ func (e *Editor) results() (calcResult, error) {
 		return ok && rg.Rows()*rg.Cols() == 1
 	}
 	st.arrayless = e.arrayless
+	if len(st.rs.tablesOf) > 0 {
+		st.models = e.tableModels(st.rs)
+	}
 	st.ahead = func() { _, _ = e.stateNow() }
 	st.late = lateAt(e.path)
 	st.timing = batchTime(e.path)
@@ -808,6 +812,10 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 		}
 		return text
 	}}
+	if e.wb != nil && slices.ContainsFunc(e.wb.Sheets, func(s *grid.Sheet) bool { return len(s.WhatIf) > 0 }) {
+		book.tableSource = e.wb
+		book.invalid = rs.tablesOf
+	}
 	plan.native = nativeAggregates(func(n string) bool { return wb.Sheet(n) != nil }, e.used, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
 		if g := at[keyOf(sheet, r, c)]; g != nil {
 			res := j.result(g)
@@ -950,7 +958,7 @@ func computeResults(st calcState) (calcResult, error) {
 	if st.known == nil {
 		list = all.list
 		setCalc(list, rs)
-		if st.unchanged(list) {
+		if len(st.models) == 0 && st.unchanged(list) {
 			// Every result stands, and is there.
 			out.untouched = true
 			out.reads = st.was
@@ -998,7 +1006,7 @@ func computeResults(st calcState) (calcResult, error) {
 				all.add(f)
 			}
 		}
-	} else if st.changed.Len() > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+	} else if st.changed.Len() > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited || slices.ContainsFunc(st.models, func(m tableModel) bool { return m.stale }) {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		for id, f := range list {
 			r := &reads.reads[id]
@@ -1040,16 +1048,6 @@ func computeResults(st calcState) (calcResult, error) {
 				reach(f)
 			}
 		}
-		// A data table can depend on any cell the model reads. Any
-		// content change can therefore reach it and all its readers.
-		if len(rs.tablesOf) > 0 {
-			for i, f := range list {
-				if rs.readsWhatIf(reads.reads[i].values) != "" {
-					reach(f)
-				}
-			}
-			out.clearWhatIf(rs)
-		}
 		for _, f := range rowsRead {
 			reach(f)
 		}
@@ -1061,10 +1059,50 @@ func computeResults(st calcState) (calcResult, error) {
 				reach(f)
 			}
 		}}
-		for len(queue) > 0 {
-			k := queue[0]
-			queue = queue[1:]
-			w.readers(k)
+		// A table may feed a second model, directly or through formulas.
+		// Follow both kinds of dependency until no more outputs change.
+		var invalid excelModes
+		models := st.models
+		if len(models) == 0 && len(rs.tablesOf) > 0 {
+			// A direct streaming edit has no input metadata.
+			for sheet, ranges := range rs.tablesOf {
+				for _, rg := range ranges {
+					models = append(models, tableModel{sheet: sheet, output: rg})
+				}
+			}
+		}
+		for {
+			for len(queue) > 0 {
+				k := queue[0]
+				queue = queue[1:]
+				w.readers(k)
+			}
+			if len(models) == 0 {
+				break
+			}
+			var next excelModes
+			left := models[:0]
+			for _, m := range models {
+				if m.affected(st, must, invalid) {
+					next.addWhatIf(m.sheet, m.output)
+					invalid.addWhatIf(m.sheet, m.output)
+				} else {
+					left = append(left, m)
+				}
+			}
+			if len(next.tablesOf) == 0 {
+				break
+			}
+			models = left
+			for i, f := range list {
+				if next.readsWhatIf(reads.reads[i].values) != "" {
+					reach(f)
+				}
+			}
+		}
+		rs.tablesOf = invalid.tablesOf
+		if len(rs.tablesOf) > 0 {
+			out.clearWhatIf(rs)
 		}
 	}
 

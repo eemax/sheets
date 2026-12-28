@@ -31,12 +31,23 @@ const stampName = "sheets.values"
 // stampNow says which parts the stamp covers: all of valueParts. The first
 // stamps ("v1 ") left out tables and other workbooks' values, and are held to
 // what they cover.
-const stampNow = "v2 "
+// Only from v3 on does the writer account for Excel's calculation modes.
+const stampNow = "v3 "
+
+// A change that does not examine results may renew their stamp, but
+// cannot add a guarantee about calculation modes.
+func stampVersion(legacy bool) string {
+	if legacy {
+		return "v2 "
+	}
+	return stampNow
+}
 
 // stamp is a stamp that matches its file.
 type stamp struct {
-	unsure string // the results it does not vouch for, as unsureText writes them
-	early  bool   // one of the first ("v1 ")
+	unsure      string // the results it does not vouch for, as unsureText writes them
+	legacyModes bool
+	early       bool // one of the first ("v1 ")
 }
 
 // unsureRef is one range of unsureText: Sheet1!C4:C200, 'My data'!B2.
@@ -217,7 +228,7 @@ func fingerprintOf(names []string, sumOf func(name string) [sha256.Size]byte) st
 // its parts.
 func (p *pkg) stamped() *stamp {
 	if v := p.stampOn(); v != nil && p.vouches(v) {
-		return &stamp{unsure: v.unsure, early: v.early}
+		return &stamp{unsure: v.unsure, early: v.early, legacyModes: v.legacyModes}
 	}
 	return nil
 }
@@ -246,24 +257,25 @@ func (p *pkg) stampOn() *carried {
 	if err := p.decode(props, &x); err != nil {
 		return nil
 	}
-	want, unsure, early := "", "", false
+	want, unsure, early, second := "", "", false, false
 	for _, pr := range x.Props {
 		if pr.Name == stampName {
 			var v string
 			v, early = strings.CutPrefix(pr.Value, "v1 ")
+			v, second = strings.CutPrefix(v, "v2 ")
 			want, unsure, _ = strings.Cut(strings.TrimPrefix(v, stampNow), " ")
 		}
 	}
 	if len(want) != 64 {
 		return nil
 	}
-	return &carried{want: want, unsure: unsure, early: early}
+	return &carried{want: want, unsure: unsure, early: early, legacyModes: early || second}
 }
 
 // carried is a stamp as the file has it: want is the fingerprint it is for.
 type carried struct {
-	want, unsure string
-	early        bool
+	want, unsure       string
+	early, legacyModes bool
 }
 
 // vouches tells whether a stamp is that of the package's parts.
@@ -293,7 +305,8 @@ func (p *pkg) restamp(parts map[string][]byte, unsure string) error {
 			if err != nil {
 				return err
 			}
-			parts[strings.ToLower(r.Target)] = setStamp(b, stamp, unsure)
+			old := p.stampOn()
+			parts[strings.ToLower(r.Target)] = stampWith(b, stamp, unsure, stampVersion(old != nil && old.legacyModes))
 		}
 	}
 	return nil
