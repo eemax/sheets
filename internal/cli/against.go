@@ -438,7 +438,8 @@ func (x arrays) anchor(s *grid.Sheet, row, col int) (int, int, bool) {
 // sideOf is one version: its file, workbook as fixed (results sheets can
 // compute stored), and why results are unknown.
 type sideOf struct {
-	tabs   []formula.Table // see tables
+	tabs   []formula.Table       // see tables
+	dims   map[string]grid.Range // declared ranges, by sheet name
 	path   string
 	data   []byte
 	wb     *grid.Workbook
@@ -540,10 +541,10 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 	out.ValuesOnly = A.csv || B.csv
 	r := &report{out: out, A: A, B: B, arrays: arrays{}}
 	if !out.ValuesOnly {
-		if r.fa, err = xlsx.Features(A.data); err != nil {
+		if r.fa, A.dims, err = xlsx.FeaturesAndDimensions(A.data); err != nil {
 			return nil, fmt.Errorf("%s: %w", before, err)
 		}
-		if r.fb, err = xlsx.Features(B.data); err != nil {
+		if r.fb, B.dims, err = xlsx.FeaturesAndDimensions(B.data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -560,7 +561,7 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 	rangeReads.Store(int64(r.reads))
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
-		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
+		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.featureShift())
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
 		}
@@ -3218,7 +3219,7 @@ func alignedFeatures(before, after []byte, fa, fb []xlsx.Feature, across bool) (
 	r := &report{out: &againstResult{}, A: &sideOf{wb: wa}, B: &sideOf{wb: wb}, arrays: arrays{}, fa: fa, fb: fb}
 	r.tableColumns()
 	r.align()
-	lost, changed := compareFeaturesAcross(r.fa, fb, r.renamed, r.tables, r.shiftRef, across)
+	lost, changed := compareFeaturesAcross(r.fa, fb, r.renamed, r.tables, r.featureShift(), across)
 	if r.te != nil {
 		r.te.asBefore(r.fa, lost, changed)
 	}
@@ -4126,10 +4127,15 @@ func (r *report) shiftRef(home, ref string) string {
 	if r.anyLines {
 		g = r.lined(ref, home, false, "")
 	}
-	g = r.cutIn(g, home, "")
 	if strings.Contains(g, "#REF!") {
 		return ""
 	}
+	if cut := r.cutIn(g, home, ""); !strings.Contains(cut, "#REF!") {
+		return cut
+	}
+	// A paste over this address breaks a formula reading its old
+	// contents, but does not delete the row or column. What it
+	// displaced here must still be accounted for, as in session.shiftRef.
 	return g
 }
 

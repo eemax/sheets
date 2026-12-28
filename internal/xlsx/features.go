@@ -109,6 +109,14 @@ func Features(data []byte) ([]Feature, error) {
 	return fs, err
 }
 
+// FeaturesAndDimensions also gives each worksheet's declared range. It
+// need not describe the data, but can still cover the cells just cleared.
+func FeaturesAndDimensions(data []byte) ([]Feature, map[string]grid.Range, error) {
+	dims := map[string]grid.Range{}
+	fs, _, err := features(Unpack(data), -1, dims)
+	return fs, dims, err
+}
+
 // FeaturesWithin is Features for a workbook that may hold too many rules
 // to read quickly (a validation or conditional format for each cell:
 // tens of thousands of them): when it holds more than maxRules (a
@@ -120,7 +128,7 @@ func FeaturesWithin(data []byte, maxRules int) ([]Feature, int, error) {
 }
 
 func featuresWithin(u *Unpacked, maxRules int) ([]Feature, int, error) {
-	fs, n, err := features(u, maxRules)
+	fs, n, err := features(u, maxRules, nil)
 	if maxRules >= 0 && n > maxRules {
 		kept := fs[:0]
 		for _, f := range fs {
@@ -135,7 +143,7 @@ func featuresWithin(u *Unpacked, maxRules int) ([]Feature, int, error) {
 
 // features lists them, and counts the rules the sheets hold (the rules
 // are read until there are more than maxRules).
-func features(u *Unpacked, maxRules int) ([]Feature, int, error) {
+func features(u *Unpacked, maxRules int, dims map[string]grid.Range) ([]Feature, int, error) {
 	data := u.data
 	if bytes.HasPrefix(data, oleMagic) {
 		return nil, 0, errCompound
@@ -192,6 +200,11 @@ func features(u *Unpacked, maxRules int) ([]Feature, int, error) {
 			return nil, 0, fmt.Errorf("reading sheet %q: %w", s.Name, err)
 		}
 		head, tail := outsideCells(b)
+		if dims != nil {
+			if ref, ok := plainAttr(dimensionEl.Find(head), "ref"); ok {
+				dims[s.Name], _ = grid.ParseRange(string(ref))
+			}
+		}
 		if maxRules >= 0 {
 			total += countRules(head) + countRules(tail)
 		}
