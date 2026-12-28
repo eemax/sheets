@@ -1024,3 +1024,37 @@ func knownFault(d *samenessDiff) string {
 	}
 	return ""
 }
+
+// Moving the last cell off row 4 leaves it empty. Later edits of another
+// sheet must leave the same rows whether or not each version was reopened.
+func TestSamenessEmptiedRow(t *testing.T) {
+	w, err := sheets.New("rows.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := w.Run(sheets.Cmd("set", "S!A2", "3", "S!A3", "7", "S!A4", "8",
+		"T!A1", "count", "T!A2", "1", "T!A3", "2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := start.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := samenessRun{start: startBook{"rows.xlsx", "rows", data}}
+	for _, c := range []sheets.Command{
+		sheets.Cmd("move", "S!4:4", "S!1:1"),
+		sheets.Cmd("filter", "T!A1:A3", "A blank"),
+		sheets.Cmd("view", "T", "--freeze", "2"),
+	} {
+		p.steps = append(p.steps, samenessStep{from: len(p.steps), cmds: []sheets.Command{c}})
+	}
+	if d := p.judge(new(samenessCounts)); d != nil {
+		t.Fatalf("step %d: %s", d.step, d.what)
+	}
+	for i, x := range p.want[1:] {
+		if x.err != nil || !x.c.Changed() {
+			t.Fatalf("step %d did not change the workbook: %v", i+1, x.err)
+		}
+	}
+}

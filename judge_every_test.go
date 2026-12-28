@@ -296,7 +296,6 @@ type everyPlace struct {
 	rows           map[string]int // of every name, on any sheet
 	cols           map[string]string
 	top, end, head map[string]int // of S, T, U: the first and last record, and the header
-	foot           int
 }
 
 var everyNames = map[string][]string{"s": {"dun", "ash", "cob", "elm", "bay", "fir"}, "t": {"toe", "rim", "sap", "ugh"}, "u": {"wax", "yew", "zip", "vow"}}
@@ -335,7 +334,6 @@ func placeOf(w *sheets.Workbook) *everyPlace {
 			p.end[on] = max(p.end[on], p.rows[n])
 		}
 	}
-	p.foot = p.rows["foot"]
 	return p
 }
 
@@ -345,11 +343,11 @@ var everyHole = regexp.MustCompile(`«[^»]+»|\[[a-z]+\]`)
 // records that stood together do not.
 func (p *everyPlace) fill(text string, pick everyPick, row string) (string, bool) {
 	ok := true
-	at := func(name string) string {
+	at := func(name string) int {
 		if p.rows[name] == 0 {
 			ok = false
 		}
-		return strconv.Itoa(p.rows[name])
+		return p.rows[name]
 	}
 	block := func(names []string) (int, int) {
 		lo, hi := 1<<30, 0
@@ -380,11 +378,11 @@ func (p *everyPlace) fill(text string, pick everyPick, row string) (string, bool
 		case "F", "K":
 			return h
 		case "a":
-			return at(pick.a)
+			return strconv.Itoa(at(pick.a))
 		case "b":
-			return at(pick.b)
+			return strconv.Itoa(at(pick.b))
 		case "r":
-			return at(row)
+			return strconv.Itoa(at(row))
 		case "i", "j":
 			lo, hi := block(pick.some)
 			if h == "i" {
@@ -394,11 +392,12 @@ func (p *everyPlace) fill(text string, pick everyPick, row string) (string, bool
 		case "n":
 			return strconv.Itoa(max(pick.n, 1))
 		case "foot":
-			return strconv.Itoa(p.foot)
+			return strconv.Itoa(at("foot"))
 		case "under":
-			return strconv.Itoa(p.foot + 6)
+			// "foot" itself may be deleted. Count from the marker below it.
+			return strconv.Itoa(at("last") + 5)
 		case "t.a":
-			return at(pick.t[0])
+			return strconv.Itoa(at(pick.t[0]))
 		case "u.upto": // the first few, as many as there are in u
 			lo, hi := block(pick.u)
 			ok = ok && lo == p.top["u"]
@@ -877,5 +876,31 @@ func TestJudgeEvery(t *testing.T) {
 	for _, k := range jsorted(faults) {
 		c := faults[k]
 		t.Errorf("%s (SEED=%d)\ntaken out: %s\nmade again: %s\nas %s%s", k, seed, strings.ReplaceAll(c.first, "\n", "\nthen "), c.last, c.made, c.fault)
+	}
+}
+
+// The blank destination below the records must still be below them
+// when a deletion takes out the footer before the sort.
+func TestJudgeMoveBelow(t *testing.T) {
+	base := everyBook(t)
+	for _, drop := range []bool{false, true} {
+		cmds := []sheets.Command{sheets.Cmd("sort", "S!A2:E7", "B")}
+		want := "S!A16"
+		if drop {
+			cmds = append([]sheets.Command{sheets.Cmd("rows", "delete", "S!10")}, cmds...)
+			want = "S!A15"
+		}
+		c, err := base.Run(cmds...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := placeOf(c.After)
+		if _, ok := p.fill("«foot»", everyPick{}, ""); ok == drop {
+			t.Errorf("footer found: %t after %v", ok, cmds)
+		}
+		got, ok := p.filled(form("move «S»!A«a»:[qty]«a» «S»!A«under»"), everyPick{a: "bay"})
+		if !ok || !slices.Equal(got.Words, []string{"move", "S!A3:C3", want}) {
+			t.Errorf("after %v: %s, want move S!A3:C3 %s", cmds, got, want)
+		}
 	}
 }
