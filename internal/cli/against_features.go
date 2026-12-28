@@ -1028,10 +1028,13 @@ func placeKey(where string) string {
 	return strings.Join(parts, " ")
 }
 
+// The ends of a sheet span can be quoted together or separately.
+const ruleSheet = `(?:'(?:[^']|'')+'|[` + formula.NameChars + `]+)`
+
 // A reference at the start of some text (a cell, a range, whole columns or
-// rows, with the sheet it names), and a structured reference's name.
+// rows, with the sheets it names), and a structured reference's name.
 var (
-	refAt = regexp.MustCompile(`^(?:(?:'(?:[^']|'')+'|[A-Za-z_\x{80}-\x{10FFFF}][` + formula.NameChars + `]*)!)?(?:\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]+:\$?[0-9]+)`)
+	refAt = regexp.MustCompile(`^(?:(?:\[[0-9]+\])?` + ruleSheet + `(?:\s*:\s*` + ruleSheet + `)?!)?(?:\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]+:\$?[0-9]+)`)
 	tblAt = regexp.MustCompile(`^[A-Za-z_\x{80}-\x{10FFFF}][` + formula.NameChars + `]*\[`)
 )
 

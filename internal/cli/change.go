@@ -13,6 +13,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/lint"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -558,6 +559,16 @@ func lineMove(op xlsx.LineOp, n int) (int, bool) {
 func (s *session) shiftRef(home, ref string) string {
 	sheet, body, qualified := home, ref, false
 	if i := strings.LastIndex(ref, "!"); i >= 0 {
+		if strings.Contains(ref[:i], ":") {
+			// A span follows renames of either end, not the lines
+			// inserted or removed on any one sheet of it.
+			for _, op := range s.ops {
+				if op.Rename != "" {
+					ref = formula.RenameSheet(ref, op.Sheet, op.Rename)
+				}
+			}
+			return ref
+		}
 		sheet, body, qualified = strings.Trim(ref[:i], "'"), ref[i+1:], true
 		sheet = strings.ReplaceAll(sheet, "''", "'")
 	}
