@@ -240,17 +240,23 @@ func butFor(wb *grid.Workbook, s *grid.Sheet, row, by int, blocks []grid.Range) 
 	return " sums up the others, but for " + at + ", and is left out"
 }
 
-// LeftOut says which total row ends a table right below r, some of its data rows, and why it is
-// left out: "" for none, or one that an Excel table says is its totals row.
-func LeftOut(wb *grid.Workbook, s *grid.Sheet, r grid.Range) string {
+// LeftOut describes a total inferred just below r, and gives the block
+// to look below for more records. A column that is to be filled can
+// itself be empty below the gap. Count records across the whole table.
+func LeftOut(wb *grid.Workbook, s *grid.Sheet, r grid.Range) (string, grid.Range) {
+	block := r
 	var blocks []grid.Range
 	for _, reg := range Regions(wb, s) {
 		if !reg.Body.Empty() && reg.Range.C1 <= r.C1 && r.C2 <= reg.Range.C2 {
 			blocks = append(blocks, reg.Body)
+			if reg.Body.R2 == r.R2 && reg.Range.R1 <= r.R1 {
+				block.C1, block.C2 = reg.Range.C1, reg.Range.C2
+			}
 		}
 		if reg.TotalRow > 0 && reg.TotalRow == r.R2+1 && reg.Range.C1 <= r.C1 && r.C2 <= reg.Range.C2 && !excelTotals(s, reg.Range) {
-			return TotalNamed(s, reg.TotalRow, reg.Range) + WhyLeftOut(wb, s, reg.TotalRow, blocks)
+			block.R2++
+			return TotalNamed(s, reg.TotalRow, reg.Range) + WhyLeftOut(wb, s, reg.TotalRow, blocks), block
 		}
 	}
-	return ""
+	return "", block
 }

@@ -49,7 +49,7 @@ func TestWhyARowIsLeftOut(t *testing.T) {
 		if c.last != nil {
 			s.Set(4, 2, *c.last)
 		}
-		got := analyze.LeftOut(wb, s, grid.Range{R1: 2, C1: 1, R2: 3, C2: 2})
+		got, _ := analyze.LeftOut(wb, s, grid.Range{R1: 2, C1: 1, R2: 3, C2: 2})
 		want := c.want
 		if want != "" {
 			want = "row 4" + map[bool]string{true: " (" + c.label + ")"}[c.label != ""] + want

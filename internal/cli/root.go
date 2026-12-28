@@ -208,12 +208,9 @@ func (a *app) leftOut(wb *grid.Workbook, sheet, ref string, r *grid.Range) {
 	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
 		return
 	}
-	block := *r
-	if t := analyze.LeftOut(wb, s, block); t != "" {
-		if !slices.Contains(a.leaves, t) {
-			a.leaves = append(a.leaves, t)
-		}
-		block.R2++
+	total, block := analyze.LeftOut(wb, s, *r)
+	if total != "" && !slices.Contains(a.leaves, total) {
+		a.leaves = append(a.leaves, total)
 	}
 	if s.TableAt(*r) != nil || strings.Contains(strings.ToLower(ref), "#headers") || strings.Contains(strings.ToLower(ref), "#totals") {
 		return

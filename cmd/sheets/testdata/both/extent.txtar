@@ -10,9 +10,9 @@ stdout '^10$'
 ! stdout 'left out'
 
 exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4
-stdout 'B7:B8.*left out.*Sales!B2:B8'
+stdout 'A7:B8.*left out.*Sales!B2:B8'
 exec sheets --dry-run --json cond b.xlsx 'Sales[Qty]' bars
-stdout '"left_out":.*B7:B8.*Sales!B2:B8'
+stdout '"left_out":.*A7:B8.*Sales!B2:B8'
 exec sheets --dry-run filter b.xlsx Sales 'Qty > 1'
 stdout 'A7:B8.*left out.*Sales!A1:B8'
 exec sheets --dry-run --json sort b.xlsx Sales Name
@@ -25,7 +25,12 @@ exec sheets rows delete b.xlsx Sales!4:5
 exec sheets query b.xlsx 'select sum(Qty) from Sales'
 stdout 'Sales reads A1:B6 .*4 records across 2 blocks'
 exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4 --json
-stdout '"left_out":.*B5:B6.*Sales!B2:B6'
+stdout '"left_out":.*A5:B6.*Sales!B2:B6'
+
+# Rows without a quantity still belong in the warning.
+exec sheets clear b.xlsx Sales!B5:B6
+exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4
+stdout 'A5:B6.*left out \(2\).*Sales!B2:B6'
 
 -- data.tsv --
 Name	Qty
