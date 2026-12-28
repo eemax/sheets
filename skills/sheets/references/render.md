@@ -6,5 +6,4 @@
 
 - Look at the picture before handing over the file. Update it with
   `-o check.png --replace`. Unknowns show as `?`.
-- Fonts approximate Excel. Charts and banding show, other conditional
-  formats and table styles don't. See `cond --list` and `style --show`.
+- Fonts approximate Excel. Check `not_drawn` for pictures and omitted styles.

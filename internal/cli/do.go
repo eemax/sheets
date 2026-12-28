@@ -62,10 +62,9 @@ func (a *app) doCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "do <file> [-f script | command...]",
 		Short: "Run many commands on one file in one save",
-		Long: `Run a script of sheets commands against one workbook, one command per line,
-written as on the command line without 'sheets' and the file name. Every
-command sees earlier changes. The batch saves once at the end. An error
-stops it without saving. With history, one undo takes back the batch.
+		Long: `Run one command per line, omitting 'sheets' and the file. Each sees earlier
+changes. Calculation gets 15 seconds across the batch. One save, one undo.
+Errors stop the batch without saving. Run script separately.
 
   sheets do report.xlsx <<'EOF'
   write Data!A1 -i sales.csv

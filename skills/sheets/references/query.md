@@ -9,18 +9,17 @@
   its sheet (`Sales`; a second table on that sheet is `Sales_2`) or its
   Excel table name. Columns are the header labels; quote names with
   spaces: `"Order ID"`. `--schema` lists tables and columns with types.
-- A report in sections is one table of every section's lines, with a
-  `_section` column holding each line's heading (`West`), so
-  `WHERE _section = 'West'` or `GROUP BY _section` work. Subtotals and the
-  grand total are left out.
+- Recognised sections share one table. Use `GROUP BY _section` for totals
+  by heading. Check notes for rows below a gap. To include them, use
+  `--table data=Sales!A1:D90` and select from `data` (blank rows too).
 - Numbers are numbers (percentages as fractions: 12.5% is 0.125; time that counts
   past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
-- `1/2` is 0.5. Sums, averages and numeric comparisons (including `<>`) skip
-  text among numbers (`n/a`). A sort puts it after the numbers
-  whichever way it goes, and a note says so. `COUNT(Score)` counts it, `COUNT(Score+0)` does
-  not. So `GROUP BY Units/10` goes by fractions: `CAST(Units/10 AS INTEGER)` is for tens.
+- `1/2` is 0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text,
+  even `007`. Text keys can match text. Text sorts after numbers.
+  `COUNT(Score)` includes text, `COUNT(Score+0)` skips it. To include numeric
+  text use `SUM(CAST(Score AS REAL))` (also takes numeric prefixes).
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
   error as itself, and a note lists the cells (`no_value` in `--json`, with `at`
   where a null stands for one; the rest is in `columns` and `rows`). A sum over such a column
@@ -33,8 +32,7 @@
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
-- A query only reads: UPDATE, DELETE and INSERT fail. Change cells with `set`,
-  `write`, `replace` or `rows delete`, or write a result with `--into`.
+- SQL is read-only and stops after one minute. Pivots give stored figures.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.
@@ -44,6 +42,3 @@
   that of the only workbook that has it. Nothing is written to the others.
 
       sheets query orders.xlsx --with prices.xlsx 'SELECT o.Item, o.Units * p.Price AS Total FROM Orders o JOIN prices.List p USING (Item)'
-
-- Prefer `query` over reading rows to aggregate, filter or join: the
-  answer is a few lines whatever the size of the table.

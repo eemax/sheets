@@ -4,7 +4,7 @@
     sheets undo book.xlsx                              # take back the last change
     sheets undo book.xlsx --list                       # what can be undone
 
-- `--dry-run` works with every command that changes a file.
+- `--dry-run` previews edits. Unchanged files take no undo slot.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes
   back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
   creation moves the file away for up to 30 days. An outside change

@@ -31,17 +31,15 @@
   every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
   90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
   seconds (1:30:00), which is how to type it.
-- Formula results come from the file. When `sheets` saves, it recomputes
-  every formula the change reaches with its own calculator and stores the
-  result, so pandas, previews and other tools read current numbers, never
-  stale ones. The calculator follows Excel: tested on 68,000 formulas of
-  800 workbooks Excel saved, it gives Excel's result for 99.8% of those it
-  computes. It does about 270 functions, among them XLOOKUP, FILTER, SORT,
-  UNIQUE, LET, LAMBDA with MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY,
-  GROUPBY and PIVOTBY, REGEXTEST, REGEXEXTRACT and REGEXREPLACE, TREND and
-  LINEST, the financial ones (NPV, IRR, PMT, XIRR), table references
-  (`Sales[Units]`, `[@Price]`) and array arithmetic
-  (`SUMPRODUCT((A2:A9="East")*B2:B9)`).
+- Reading starts with saved results. Edits recalculate affected formulas.
+  See `sheets functions` for supported functions. Excel must calculate
+  what-if data tables, iterative cycles and precision as displayed.
+  Check `read --formulas` and `check` for unknowns.
+- **Lookups across files.** For live formulas, bring the lookup sheet in
+  with `sheets sheet copy orders.xlsx Rates --from prices.xlsx`, then use
+  `=XLOOKUP(A2,Rates!A:A,Rates!B:B)`. Refresh that copy when prices change.
+  For a one-off join use `query --with`. External references can read only
+  the values saved in the file.
 - `?` marks a formula with no result yet, with the reason: a function the
   calculator lacks (CELL, statistical distributions such as NORM.DIST, bond
   pricing), a pattern it does not follow (look-ahead `(?=…)`,

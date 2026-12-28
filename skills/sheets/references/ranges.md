@@ -17,13 +17,12 @@
   `move` keeps formulas reading their sources. A change of meaning for a
   local name stops a move and warns on copy. References to overwritten
   cells become `#REF!` and are listed.
-- To deduplicate by the first column in a script, use
-  `sheet.getUsedRange().removeDuplicates([0], true)` (header, whole rows).
-- `sort` moves whole rows of the target with their formats and notes;
-  blanks always sort last. It refuses a sort that would silently change a
-  formula's meaning (one reading another row by position, or a column left
-  out of the sort) and says how to fix it. Running totals and other
-  columns of alike formulas are fine.
+- Plain copies keep rich text and links. Use Excel to replace text within runs.
+- In a script, `sheet.getUsedRange().removeDuplicates([0], true)` deduplicates
+  whole rows by the first column after the header.
+- `sort` moves only the selected columns, formats and notes included.
+  Check for adjoining columns left behind. Blanks sort last. Formulas
+  reading another row by position can prevent a sort.
 - `fill` goes on as Excel's fill handle does, from the first cells of the range,
   or the one or two values given: months, weekdays, quarters, `Week 1`, dates,
   numbers by the step between two (`Plan!A2:A20 5 10`) or `--step`; formulas

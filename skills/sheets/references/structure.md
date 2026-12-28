@@ -28,9 +28,10 @@
   sheet is renamed (`sheets link` sets it anew). Deleting a filter's header
   row or the one column it is set on takes the filter off and shows its rows;
   with other columns filtered too, those judge the rows again.
-- Refused, with the reason: rows or columns put in or deleted through a
-  pivot table or a what-if data table (Excel refuses too; delete all of it,
-  or none), and deleting the table column a slicer is on.
+- Edit pivot output in Excel. Refresh there after changing the source.
+  `sheet copy` names omitted pivots and keeps their displayed cells.
+  Use Excel for sheet changes that could break 3-D references.
+- Don't split pivot or what-if tables or delete a slicer's column.
 - A conditional format's or validation's formula is written for the first
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
   the formula reading each cell's own row, as Excel does.

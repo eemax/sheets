@@ -32,9 +32,8 @@
   before writing.
 - Numbers use a decimal point. `1,5` (a decimal comma) stays text; `1,500`
   is fifteen hundred. Convert European-style numbers before writing.
-- `--append` adds rows to a table: an Excel table by its name, or the
-  sheet's, whose headers the first input row (or the JSON keys) names, in
-  any order. Where several could be meant it refuses and lists them. Rows go
+- `--append` accepts rows without headers. Name an Excel table or a sheet.
+  A header row or JSON keys can name columns in any order. Rows go
   above the total row (whose sums then cover them), or below the table,
   moving notes under it down; what stands beside it stays. Its charts and
   formulas covering a column whole (`=SUM(Sales!$D$2:$D$61)`) take them in.

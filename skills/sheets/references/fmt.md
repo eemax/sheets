@@ -1,6 +1,6 @@
 # Formatting
 
-    sheets fmt book.xlsx                  # house style
+    sheets fmt book.xlsx --sheet Sales    # omit --sheet for all
     sheets fmt book.xlsx -p finance       # adds blue inputs / black formulas / green links
     sheets fmt book.xlsx --as Revenue=currency --as 'Q3!D=percent'
     sheets fmt book.xlsx --check          # exit 1 if fmt would change anything

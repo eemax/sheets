@@ -98,20 +98,18 @@ from here when there is time; the reasons still apply unless noted.
   - Legacy .xls (and .ods): convert to .xlsx on the way in with the same
     call. Reading works on the copy; edits write a sibling .xlsx rather
     than the original format.
-- **Drawing conditional formats in `render`.** `render` draws cell styles,
-  banding and Excel table styles, but not highlight rules, colour scales,
-  data bars or icons. Cell-value rules, scales and bars could be drawn from
-  the stored values; formula rules need the calculator inside the
-  renderer, which is why it was deferred. Agents use `cond --list` to
-  check instead.
+- **Drawing conditional formats.** `render` draws banding and Excel table styles.
+  Check highlights, scales, bars and icons with `cond --list`. Formula rules
+  would need the calculator. Pictures are named and omitted.
 - **OpenDocument (.ods).** The format seam (`internal/grid`, `internal/book`)
   is there, and CSV now uses it; .ods needs a reader and a writer.
 - **Custom house styles.** The presets (`default`, `finance`) are built in.
   They are shaped so a config file (TOML) could override them per project.
 
-- **Making pivot tables.** One that is there is kept and follows edits; sheets makes none.
-  A summary by formulas (SUMIFS, GROUPBY, PIVOTBY) covers what was asked for
-  so far.
+- **Pivot tables.** Refresh and create them in Excel. Edits protect output and
+  report changes to local sources. External data and calculated names may be
+  unverifiable. Copies keep cells only. For summaries use GROUPBY or PIVOTBY.
+- Excel calculates what-if tables, iterative cycles and precision as displayed.
 
 - **Commands that still read and write the whole file:** `fmt` (it gives every cell its look),
   `sheet copy` and `sheet rename` (a sheet's rows, and every part that may name it), a query
@@ -244,7 +242,7 @@ from here when there is time; the reasons still apply unless noted.
 - `sheet copy` copies the shapes and charts drawn on the sheet, but not pictures,
   controls and charts drawn with other parts (a picture, a theme of their own), and
   says so.
-- `sheet copy --from` leaves pivot tables, embedded objects, ActiveX controls
+- `sheet copy --from` leaves embedded objects, ActiveX controls
   and slicers behind, and says so. A chart of a newer kind (a waterfall) that
   reads another sheet does not come: it cannot hold values of its own. A picture placed
   in a cell and a linked data type stay behind too (`#VALUE!` stands there), and say so.
@@ -325,8 +323,7 @@ from here when there is time; the reasons still apply unless noted.
   On disks without file locking, only commands in the same process wait for each other.
   The save still checks the file. Without exclusive rename or hard links a newly
   created file can be seen while it is being copied.
-- **Repeated calculations in a batch.** Twenty `set D!C10 5` lines on 45,000 formulas
-  took 35 s, one `set` with the same twenty cells 2.3 s. Prefer one `set`.
+- Reads within a batch may require intermediate calculations.
 - **More refused than has to be.** Once rows stand in another order, a formula that
   reads one of them from elsewhere, and a cell beside them with an empty column between
   (a rate), are refused, as nothing says whether the place was meant or the row. A

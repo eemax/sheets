@@ -41,11 +41,10 @@ func (a *app) queryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "query <file> [sql]",
 		Short: "Run SQL over the workbook's tables",
-		Long: `Run a SQL query (SQLite dialect) over the tables in a workbook. Every table
-sheets detects (a block with a header row) is a SQL table named after its
-sheet ("Sales"; a second table on that sheet is "Sales_2") or after its
-Excel table name. Columns are the header labels; quote names with spaces:
-"Order ID". Without SQL, or with --schema, the tables are listed.
+		Long: `Query a workbook with SQLite. Omit the SQL for the schema. Blocks with
+headers take their sheet's name (Sales, Sales_2) or Excel table name.
+Quote labels with spaces ("Order ID"). Check gaps with --table. Pivot
+figures are stored values.
 
   sheets query book.xlsx 'SELECT Region, SUM(Revenue) AS Revenue FROM Sales GROUP BY Region ORDER BY 2 DESC'
   sheets query book.xlsx 'SELECT _row, * FROM Sales WHERE Units > 100'
@@ -64,14 +63,10 @@ A cell without a value (a result nobody knows, an error) is NULL to the SQL, so 
 leaves it out: the cells are named, and shown as ? or their error. --into refuses a
 result that hangs on one, unless --leave-out-unknown says to write it.
 
-A query stops after one minute. Only --into writes. For reading, up to 100 rows are
-printed; where a result has more and is not for a terminal, nothing is printed and the
-command fails, for what takes it would take a part for the whole. --format csv, tsv
-or json gives every row, and --limit as many as it says.
-
-A report laid out in sections under one header (a heading row such as
-"West", its lines, a subtotal; then "North", ...) is one table holding the
-lines of every section, with a _section column naming each line's.
+Queries stop after one minute. Only --into writes. Over 100 rows, text
+previews on a terminal and fails in a pipe. Use --format csv, tsv or json
+for all rows, --limit for a sample. Reports with sections share one table
+with a _section column.
 
 --into Sheet writes the result there as a new table (replacing what the
 sheet held); --into Sheet!C5 writes it at that cell. Result columns named

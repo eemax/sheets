@@ -88,10 +88,9 @@ In formulas, {r} stands for the row the value lands on, so the patterns
 'sheets peek' prints can be written back: =C{r}*D{r} on row 7 becomes
 =C7*D7. {r-1} and {r+1} work too.
 
---append adds rows to a table: name an Excel table in place of the sheet, or
-give the sheet. When the first input row matches a table's header names,
-columns are matched by name and that row is skipped. Where several tables
-could be meant, it refuses and names them; a cell in one says which.
+--append takes rows without headers. A first row matching the table headers
+maps columns by name and is skipped. Give an Excel table name, a sheet or
+a cell in the table. Ambiguous targets list the choices.
 
 A range instead of a cell must be the size of the block (whole columns, its
 width).`,
