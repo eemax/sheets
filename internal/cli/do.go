@@ -62,8 +62,8 @@ func (a *app) doCmd() *cobra.Command {
 		Use:   "do <file> [-f script | command...]",
 		Short: "Run many commands on one file in one save",
 		Long: `Run one command per line, omitting 'sheets' and the file. Each sees earlier
-changes. Calculation gets 15 seconds across the batch. One save, one undo.
-Errors stop the batch without saving. Run script separately.
+changes. Formula calculation shares 15 seconds. Reads and saves
+can take longer. One undo. Errors stop the batch without saving. Run script separately.
 
   sheets do report.xlsx <<'EOF'
   write Data!A1 -i sales.csv
