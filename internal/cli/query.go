@@ -61,7 +61,7 @@ A cell without a value (a result nobody knows, an error) is NULL to the SQL, so 
 leaves it out: the cells are named, and shown as ? or their error. --into refuses a
 result that hangs on one, unless --leave-out-unknown says to write it.
 
-A query reads: it changes no file but with --into. For reading, up to 100 rows are
+A query stops after one minute. Only --into writes. For reading, up to 100 rows are
 printed; where a result has more and is not for a terminal, nothing is printed and the
 command fails, for what takes it would take a part for the whole. --format csv, tsv
 or json gives every row, and --limit as many as it says.

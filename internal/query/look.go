@@ -2,6 +2,7 @@ package query
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"fmt"
 	"regexp"
@@ -141,7 +142,7 @@ func (s *source) cell(row int) string {
 
 // examine looks at what a query reads before SQLite does: what its columns hold, and how the
 // SQL uses them.
-func examine(q string, read []*Table) *looked {
+func examine(ctx context.Context, q string, read []*Table) *looked {
 	l := &looked{q: q, ts: tokens(q), read: read, sources: map[*Table][]*source{}, columns: map[string][]*source{},
 		named: map[string][]*source{}, decides: map[*source]bool{}, wrapped: map[span]bool{}}
 	l.pair = matching(l.ts)
@@ -166,7 +167,10 @@ func examine(q string, read []*Table) *looked {
 			l.columns[k] = append(l.columns[k], s)
 			l.named[k] = append(l.named[k], s)
 		}
-		t.look(l.sources[t])
+		t.look(ctx, l.sources[t])
+		if ctx.Err() != nil {
+			return l
+		}
 	}
 	l.follow()
 	l.rewrite()
@@ -174,7 +178,7 @@ func examine(q string, read []*Table) *looked {
 }
 
 // look counts what the columns hold.
-func (t *Table) look(sources []*source) {
+func (t *Table) look(ctx context.Context, sources []*source) {
 	defer t.locked()()
 	for _, s := range sources {
 		if !s.used {
@@ -184,6 +188,9 @@ func (t *Table) look(sources []*source) {
 		var days []string // texts that say a date
 		for _, p := range t.parts {
 			for r := p.body.R1; r <= p.body.R2; r++ {
+				if r%1024 == 0 && ctx.Err() != nil {
+					return
+				}
 				cell := t.wb.Value(t.sheet, r, s.c.col)
 				v := value(t.wb, t.sheet, r, s.c)
 				if v != nil {
@@ -948,7 +955,7 @@ func (s *source) keep() {
 }
 
 // markedAgain runs a query again with marks for what has no value.
-func (l *looked) markedAgain(q string, limit int, tables []*Table, numbers *rowNumbers, shared [][]*Table) (*Result, error) {
+func (l *looked) markedAgain(ctx context.Context, q string, limit int, tables []*Table, numbers *rowNumbers, shared [][]*Table) (*Result, error) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
@@ -958,5 +965,5 @@ func (l *looked) markedAgain(q string, limit int, tables []*Table, numbers *rowN
 	if err := attach(db, l.read, shared); err != nil {
 		return nil, err
 	}
-	return run(db, q, limit, l, tables, numbers, true)
+	return run(ctx, db, q, limit, l, tables, numbers, true)
 }

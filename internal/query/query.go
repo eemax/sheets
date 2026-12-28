@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/filter"
@@ -487,6 +489,20 @@ func apart(db *sql.DB) error {
 // workbook, or of several that each have a name (Name). A table named without its
 // workbook is that of the only one that has it, or of own.
 func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
+	return runFor(tables, q, limit, own, time.Minute)
+}
+
+// One deadline for the whole query, including any second pass to trace
+// missing values. A timeout on that pass must not give a partial answer.
+func runFor(tables []*Table, q string, limit int, own string, budget time.Duration) (result *Result, err error) {
+	ctx, cancel := context.WithTimeout(work.Context(), budget)
+	defer cancel()
+	defer func() {
+		if ctx.Err() != nil {
+			work.Poll()
+			result, err = nil, fmt.Errorf("the query ran longer than %s: check the joins and the stopping condition of any recursion", budget)
+		}
+	}()
 	if several(q) {
 		return nil, errors.New("the SQL holds more than one statement, and only one result can be given: run them one by one, or join them (WITH ..., UNION ALL)")
 	}
@@ -504,20 +520,23 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 		return nil, err
 	}
 	var notes []string
-	look := examine(q, read)
+	look := examine(ctx, q, read)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	for _, t := range read {
 		notes = append(notes, t.noted()...)
 	}
 	notes = append(notes, look.notes()...)
 	q = look.asked()
 	numbers := rowsNamed(q, read)
-	res, err := run(db, q, limit, look, tables, numbers, false)
+	res, err := run(ctx, db, q, limit, look, tables, numbers, false)
 	if err != nil {
 		return nil, err
 	}
 	res.Notes = notes
 	if look.lacks() {
-		res.lacking(look, func() (*Result, error) { return look.markedAgain(q, limit, tables, numbers, shared) })
+		res.lacking(look, func() (*Result, error) { return look.markedAgain(ctx, q, limit, tables, numbers, shared) })
 	}
 	res.show(look)
 	return res, nil
@@ -525,10 +544,10 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 
 // run loads what a query reads and asks it. marked: cells without a value are marks there,
 // which show where they come out.
-func run(db *sql.DB, q string, limit int, look *looked, tables []*Table, numbers *rowNumbers, marked bool) (*Result, error) {
+func run(ctx context.Context, db *sql.DB, q string, limit int, look *looked, tables []*Table, numbers *rowNumbers, marked bool) (*Result, error) {
 	read := look.read
 	for _, t := range read {
-		if err := load(db, t, numbers, look, marked); err != nil {
+		if err := load(ctx, db, t, numbers, look, marked); err != nil {
 			return nil, fmt.Errorf("loading %s: %w", t.Said(), err)
 		}
 	}
@@ -538,12 +557,22 @@ func run(db *sql.DB, q string, limit int, look *looked, tables []*Table, numbers
 	if numbers != nil {
 		q = numbers.asked
 	}
-	rows, err := db.QueryContext(work.Context(), q)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, q)
 	if err != nil {
 		work.Poll() // which tells whether it was ended
 		return nil, explain(err, tables, read, numbers)
 	}
 	defer rows.Close()
+	stop, err := interruptRows(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	defer stop()
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
@@ -581,6 +610,35 @@ func run(db *sql.DB, q string, limit int, look *looked, tables []*Table, numbers
 		return nil, explain(err, tables, read, numbers)
 	}
 	return res, nil
+}
+
+// QueryContext interrupts SQLite until it returns the first row. After
+// that, database/sql stops *between* rows, but a single Rows.Next may
+// never return (e.g. SELECT 1 UNION ALL SELECT max(n) FROM endless).
+// Keep the very same interrupt armed until the last row, on a connection
+// held open here alone. The driver has no public interrupt method. Its
+// pinned SQLite version implements sqlite3_interrupt as one atomic store
+// with no use of TLS. Never lend the connection back until that is done.
+func interruptRows(ctx context.Context, c *sql.Conn) (stop func(), err error) {
+	err = c.Raw(func(driver any) error {
+		field := reflect.ValueOf(driver).Elem().FieldByName("db")
+		if field.Kind() != reflect.Uintptr || field.Uint() == 0 {
+			return errors.New("cannot set a time limit on this SQLite connection")
+		}
+		db := uintptr(field.Uint())
+		done := make(chan struct{})
+		cancel := context.AfterFunc(ctx, func() {
+			defer close(done)
+			sqlite3.Xsqlite3_interrupt(nil, db)
+		})
+		stop = func() {
+			if !cancel() {
+				<-done
+			}
+		}
+		return nil
+	})
+	return stop, err
 }
 
 // rowNumbers is how _row is asked of SQLite: as the rowid of a table, which here is the row of
@@ -793,7 +851,7 @@ func (t *Table) leftOut() []string {
 // mostColumns is how many columns SQLite takes in a table or a result.
 const mostColumns = 2000
 
-func load(db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) error {
+func load(ctx context.Context, db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) error {
 	defer t.locked()()
 	var defs, marks []string
 	first := 0 // the first value column
@@ -841,6 +899,9 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) 
 	args := make([]any, len(marks))
 	for _, p := range t.parts {
 		for r := p.body.R1; r <= p.body.R2; r++ {
+			if r%256 == 0 && ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if numbers != nil {
 				args[0] = int64(r)
 			}

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -176,7 +177,7 @@ func TestAskedComesBack(t *testing.T) {
 		"ORDER BY", "SELECT a ORDER BY , DESC", "SELECT , FROM T ORDER BY 1 DESC", "GROUP BY (", "SELECT n/ GROUP BY n/", "SELECT COUNT( score ) , COUNT( DISTINCT score )", "ORDER BY score DESC) ORDER BY 9",
 		"SELECT score > , ( FROM", "SELECT )) / score", "/", "SELECT score.", "sum(", "(((", "CASE END END /2", "a OVER / b", "between not between",
 	} {
-		l := examine(q, read)
+		l := examine(t.Context(), q, read)
 		if got := unwrapped(l.asked()); got != q {
 			t.Errorf("%s\ncomes back as %s\nfrom %s", q, got, l.asked())
 		}
@@ -356,6 +357,18 @@ func TestElapsedOfAResult(t *testing.T) {
 		r := ask(t, book(), q)
 		if got := r.Elapsed(min(1, len(r.Columns)-1)); got != want {
 			t.Errorf("%s: %q, not %q", q, got, want)
+		}
+	}
+}
+
+// The result limit is not a time limit: SQL can run forever before the
+// first row, between two rows, or after giving all the rows we keep.
+func TestQueryEnds(t *testing.T) {
+	const endless = "WITH RECURSIVE series(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM series) "
+	for _, q := range []string{"SELECT max(n) FROM series", "SELECT 1 UNION ALL SELECT max(n) FROM series", "SELECT n FROM series"} {
+		r, err := runFor(nil, endless+q, 1, "", 25*time.Millisecond)
+		if r != nil || err == nil || !strings.Contains(err.Error(), "query ran longer") {
+			t.Fatalf("%s: %v, %v", q, r, err)
 		}
 	}
 }
