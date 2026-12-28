@@ -30,6 +30,7 @@
   with other columns filtered too, those judge the rows again.
 - Edit pivot output in Excel. Refresh there after changing the source.
   `sheet copy` names omitted pivots and keeps their displayed cells.
+  Workbook-wide `replace` skips pivot cells, `fmt` skips their sheets.
   The VBA code name and module stay with the original.
 - In `Jan:Mar!A1`, both ends follow a rename. Move or delete an end
   in Excel. Chart tabs can be hidden or shown but have no cells.

@@ -34,7 +34,7 @@
 - Reading starts with saved results. Edits recalculate affected formulas.
   See `sheets functions` for supported functions. Excel must calculate
   what-if data tables, iterative cycles and precision as displayed.
-  Check `read --formulas` and `check` for unknowns.
+  Stored results stand until stale. Use `check` for unknowns.
 - **Lookups across files.** For live formulas, bring the lookup sheet in
   with `sheets sheet copy orders.xlsx Rates --from prices.xlsx`, then use
   `=XLOOKUP(A2,Rates!A:A,Rates!B:B)`. Refresh that copy when prices change.

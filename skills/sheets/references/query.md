@@ -17,7 +17,7 @@
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
 - `1/2` is 0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text,
-  even `007`. Text keys can match text. Text sorts after numbers.
+  even `007`. Use `Code='007'` for the text key. Text sorts after numbers.
   `COUNT(Score)` includes text, `COUNT(Score+0)` skips it. To include numeric
   text use `SUM(CAST(Score AS REAL))` (also takes numeric prefixes).
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an

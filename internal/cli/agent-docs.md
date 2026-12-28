@@ -40,7 +40,7 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
 - Reading starts with saved results. Edits recalculate affected formulas.
   See `sheets functions` for supported functions. Excel must calculate
   what-if data tables, iterative cycles and precision as displayed.
-  Check `read --formulas` and `check` for unknowns.
+  Stored results stand until stale. Use `check` for unknowns.
 - **Lookups across files.** For live formulas, bring the lookup sheet in
   with `sheets sheet copy orders.xlsx Rates --from prices.xlsx`, then use
   `=XLOOKUP(A2,Rates!A:A,Rates!B:B)`. Refresh that copy when prices change.
@@ -93,7 +93,7 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
 - `1/2` is 0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text,
-  even `007`. Text keys can match text. Text sorts after numbers.
+  even `007`. Use `Code='007'` for the text key. Text sorts after numbers.
   `COUNT(Score)` includes text, `COUNT(Score+0)` skips it. To include numeric
   text use `SUM(CAST(Score AS REAL))` (also takes numeric prefixes).
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
@@ -331,7 +331,7 @@ naming a table that does not exist is refused.
   first. Each line sees earlier changes. The batch saves once at the end,
   even if the output pipe closes. An error stops it without saving.
 - Prefer a block to many lines. Reads and structural edits may require
-  intermediate saves. Calculation gets 15 seconds across the batch.
+  intermediate saves. Only formula calculation shares the 15-second limit.
   Run `script` separately.
 - Data for `write` comes from `-i file`, `< file`, or a here-document in
   the script (`write Sales!A1 <<END`, the rows, `END`).
@@ -460,6 +460,7 @@ naming a table that does not exist is refused.
   with other columns filtered too, those judge the rows again.
 - Edit pivot output in Excel. Refresh there after changing the source.
   `sheet copy` names omitted pivots and keeps their displayed cells.
+  Workbook-wide `replace` skips pivot cells, `fmt` skips their sheets.
   The VBA code name and module stay with the original.
 - In `Jan:Mar!A1`, both ends follow a rename. Move or delete an end
   in Excel. Chart tabs can be hidden or shown but have no cells.
@@ -606,7 +607,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 
 - A .csv or .tsv is one sheet named after the file. An isolated unquoted
   pipe, semicolon or tab under a single heading can be text. Check stderr
-  or `file_warning` in JSON. Quote literal separators. Edits retain
+  or `file_warning` in JSON. Quote literal separators before adding
+  columns to an ambiguous file. Edits retain
   delimiter, decimal commas, quotes, encoding, line breaks and untouched
   rows, and are read back before saving. UTF-16 needs a clear byte order.
 - A CSV file holds values only: formulas are saved as their results, and

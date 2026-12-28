@@ -218,7 +218,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `TestKeptAsPlain` compares two ways of one build, this two builds.
 - **Two builds, looking:** `scripts/compare-output.py OLD NEW FOLDER` compares
   every byte that reading, converting and drawing give, and random edits of
-  made-up CSV files.
+  made-up CSV files. `uv run python scripts/compare-reads.py OLD NEW FOLDER`
+  checks read samples and whole-workbook check summaries on copies. A
+  damage check alone misses a build that distrusts valid stored results.
+  When changing the stamp version, update the fingerprint patterns in
+  `internal/xlsxtest/same.go` and `sameness_test.go` too.
 - **What commands cost:** `scripts/measure.py` times them on files of 10,
   20,000 and 200,000 rows beside a kept run (`before`: main on 2026-12-23).
   Compare processor time and memory, not the clock, and run nothing heavy

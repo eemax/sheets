@@ -13,7 +13,7 @@
   first. Each line sees earlier changes. The batch saves once at the end,
   even if the output pipe closes. An error stops it without saving.
 - Prefer a block to many lines. Reads and structural edits may require
-  intermediate saves. Calculation gets 15 seconds across the batch.
+  intermediate saves. Only formula calculation shares the 15-second limit.
   Run `script` separately.
 - Data for `write` comes from `-i file`, `< file`, or a here-document in
   the script (`write Sales!A1 <<END`, the rows, `END`).

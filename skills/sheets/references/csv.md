@@ -8,7 +8,8 @@
 
 - A .csv or .tsv is one sheet named after the file. An isolated unquoted
   pipe, semicolon or tab under a single heading can be text. Check stderr
-  or `file_warning` in JSON. Quote literal separators. Edits retain
+  or `file_warning` in JSON. Quote literal separators before adding
+  columns to an ambiguous file. Edits retain
   delimiter, decimal commas, quotes, encoding, line breaks and untouched
   rows, and are read back before saving. UTF-16 needs a clear byte order.
 - A CSV file holds values only: formulas are saved as their results, and

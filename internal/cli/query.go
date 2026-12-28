@@ -52,10 +52,10 @@ figures are stored values.
 Values: numbers are numbers (percentages as fractions: 12.5% is 0.125; time that
 counts past a day, 36:00, as days), dates are ISO text ('2026-07-01', so date(),
 strftime() and comparisons work), TRUE is 1 and blanks are NULL. As in Excel, 1/2 is
-0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text, even "007".
+0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text.
 CAST(Units AS REAL) includes numeric text (and numeric prefixes). COUNT includes
-text; COUNT(Units+0) skips it. Join keys and mixed CASE or IN lists can match
-text to text, not to numbers. Sorts put text after numbers; after UNION, give
+text. COUNT(Units+0) skips it. Code='007' looks for text. Joins, CASE and IN
+can match text keys. Sorts put text after numbers. After UNION, give
 each output column a distinct name. Total rows are left out and named. _row is
 the sheet row of a record; * leaves it out.
 
