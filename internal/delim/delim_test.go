@@ -85,11 +85,11 @@ func TestSniff(t *testing.T) {
 		"\"x;y\",b\n\"1;2\",3\n": ',',
 		"single\nvalues\n":       ',',
 	} {
-		if got := sniff(text, false); got != want {
+		if got, _ := sniff(text, false); got != want {
 			t.Errorf("sniff(%q) = %q, want %q", text, got, want)
 		}
 	}
-	if got := sniff("a,b\n", true); got != '\t' {
+	if got, _ := sniff("a,b\n", true); got != '\t' {
 		t.Errorf(".tsv sniffed %q", got)
 	}
 }
@@ -279,7 +279,7 @@ func TestEncodeUnrepresentable(t *testing.T) {
 // into a comma file: the header has no commas.
 func TestSniffAddedDecimalColumn(t *testing.T) {
 	text := "A;B;C\r\n" + strings.Repeat("x;4,03;y;4,23\r\n", 9)
-	if c := sniff(text, false); c != ';' {
+	if c, _ := sniff(text, false); c != ';' {
 		t.Errorf("sniffed %q", c)
 	}
 }
@@ -328,6 +328,69 @@ func TestOneBadByte(t *testing.T) {
 	} {
 		if _, got, _, err := decode([]byte(data), nil); err != nil || got != enc {
 			t.Errorf("%q is %s, not %s (%v)", data, got, enc, err)
+		}
+	}
+}
+
+// It is rows that give evidence of a separator, not how many times one
+// value holds it, nor how many lines a quoted field runs to.
+func TestSeparatorEvidence(t *testing.T) {
+	for _, sep := range []string{";", "|", "\t"} {
+		for _, text := range []string{
+			"Note\nplain\nleft:right\n",
+			"Note\nleft:middle:right\n",
+			"\rNote\r\"a:b\"\rleft:right",
+			"\r\nNote\r\n\"a:b\r\nc:d\"\r\nleft:right\r\n",
+			strings.Repeat("plain\n", 20) + "left:right\n",
+		} {
+			text = strings.ReplaceAll(text, ":", sep)
+			f, err := Parse([]byte(text), "notes.csv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Cols() != 1 || !strings.Contains(f.Row(f.Len() - 1)[0], sep) || !strings.Contains(strings.Join(f.Told(), " "), "assumed one column") {
+				t.Errorf("%q read as %q: %v", text, f.Row(f.Len()-1), f.Told())
+			}
+			if got := encodeSame(t, f, nil); got != text {
+				t.Errorf("%q became %q", text, got)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		text string
+		sep  rune
+		warn bool
+	}{
+		{"Note\n\"a;b\nc;d\"\nplain\n", ',', false},
+		{"Name;Cost\nA;1,5\nB;2,5\n", ';', false},
+		{"a;\"a,b\"\nc;\"c,d\"\n", ';', false},
+		{"a;\"a,b\"\nc;\"c,d\";extra\n", ';', false},
+		{"Title\nx;y\na|b|c\nd|e\n", '|', true},
+		{"Item|Cost\nPen\nBag|8|blue\n", '|', false},
+		{"Item|Cost\nPen\nBag\n", '|', true},
+		{"Item|Cost\n", '|', true},
+		{"Item\nPen,red\nBag\n", ',', true},
+		{"Title\nA;B;C\nx;y\n", ';', true},
+		{"Title\nA;\"b\nc\"\n", ';', true},
+		{"Title\nA|B\n" + strings.Repeat("x\n", 12) + "C|D|E\n", '|', true},
+		{"A,B;C\nx,y;z\n", ',', true},
+	} {
+		f, err := Parse([]byte(tt.text), "data.csv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Dialect.Comma != tt.sep || (len(f.Told()) > 0) != tt.warn {
+			t.Errorf("%q: got %q, %v; want %q, warning %t", tt.text, f.Dialect.Comma, f.Told(), tt.sep, tt.warn)
+		}
+	}
+	for _, name := range []string{"notes.tsv", "notes.csv"} {
+		var known *Dialect
+		if name == "notes.csv" {
+			known = &Dialect{Comma: '\t', Encoding: "utf-8"}
+		}
+		f, err := ParseAs([]byte("Title\na\tb\n"), name, known)
+		if err != nil || f.Cols() != 2 || len(f.Told()) != 0 {
+			t.Errorf("known separator of %s: %+v, %v", name, f, err)
 		}
 	}
 }

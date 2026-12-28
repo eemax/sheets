@@ -51,6 +51,7 @@ type File struct {
 	// Odd is the line of the first byte that is no character of the file's encoding, else 0.
 	// Such bytes stay as they are.
 	Odd   int
+	guess string // how an uncertain separator was read
 	text  string
 	in    input.Fields
 	rows  []span
@@ -68,8 +69,11 @@ type File struct {
 // fields it has.
 type span struct{ from, to, fields int }
 
-// Told is what is wrong with the file, for people.
+// Told is what is uncertain or wrong with the file, for people.
 func (f *File) Told() (out []string) {
+	if f.guess != "" {
+		out = append(out, f.guess)
+	}
 	if f.Open > 0 {
 		out = append(out, fmt.Sprintf("a quote opens on line %d and is never closed: all after it is read as one value, as in Excel. Close it before the file is edited or counted on", f.Open))
 	}
@@ -154,7 +158,7 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 		f.Dialect.Encoding, f.Dialect.BOM = enc, bom
 	} else {
 		f.Dialect.Tabs = strings.EqualFold(filepath.Ext(path), ".tsv")
-		f.Dialect.Comma = sniff(text, f.Dialect.Tabs)
+		f.Dialect.Comma, f.guess = sniff(text, f.Dialect.Tabs)
 	}
 	f.in.Sep = string(f.Dialect.Comma)
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
@@ -347,60 +351,98 @@ func encoder(d Dialect) *encoding.Encoder {
 // separators are what may stand between the fields of a .csv file.
 var separators = []rune{',', ';', '\t', '|'}
 
-// sniff picks the delimiter: tabs for .tsv, and otherwise the candidate
-// that splits the first lines into the same number of fields, most of
-// them. One the first line lacks counts for less: a header rarely holds
-// numbers, so it tells semicolons from the decimal commas of a column of
-// numbers.
-func sniff(text string, tabs bool) rune {
+// sniff favours a separator that gives the same number of fields on many
+// rows. A header without it counts against it (think of decimal commas
+// under a header with semicolons). Commas are the .csv default; it takes
+// more than punctuation in one value below the header to change that.
+func sniff(text string, tabs bool) (rune, string) {
 	if tabs {
-		return '\t'
+		return '\t', ""
 	}
-	var lines []string
-	for n := 0; n < 11 && text != "" && len(lines) < 10; n++ {
-		l, rest := text, ""
-		if i := strings.IndexAny(text, "\r\n"); i >= 0 {
-			l, rest = text[:i], strings.TrimPrefix(text[i:], "\r")
-			rest = strings.TrimPrefix(rest, "\n")
-		}
-		if text = rest; strings.TrimSpace(l) != "" {
-			lines = append(lines, l)
-		}
+	best, tied := candidates(text, false)
+	if !best.first && best.split <= 1 && best.rows >= 10 {
+		best, tied = candidates(text, true)
 	}
-	best, bestScore := ',', 0
-	for _, c := range separators {
-		counts := map[int]int{}
-		for _, l := range lines {
-			counts[countOutsideQuotes(l, c)]++
-		}
-		n, most := 0, 0
-		for k, v := range counts {
-			if k > 0 && (v > most || v == most && k > n) {
-				n, most = k, v
-			}
-		}
-		score := most * 100 / max(len(lines), 1)
-		if len(lines) > 1 && countOutsideQuotes(lines[0], c) == 0 {
-			score /= 2
-		}
-		if n > 0 && score > bestScore {
-			best, bestScore = c, score
-		}
+	switch {
+	case best.split == 0:
+		return ',', ""
+	case best.sep != ',' && !best.first && best.split == 1 && best.quoted == 0:
+		return ',', fmt.Sprintf("assumed one column: %q occurs outside quotes in only one row; to separate fields with it, use it in the header too", best.sep)
+	case tied || !best.first || best.split == 1 && (best.rows > 1 || best.sep != ','):
+		return best.sep, fmt.Sprintf("assumed %q separates fields; quote any value that contains it", best.sep)
 	}
-	return best
+	return best.sep, ""
 }
 
-func countOutsideQuotes(l string, c rune) int {
-	n, quoted := 0, false
-	for _, r := range l {
-		switch {
-		case r == '"':
-			quoted = !quoted
-		case r == c && !quoted:
-			n++
+func candidates(text string, further bool) (best sample, tied bool) {
+	for _, sep := range separators {
+		s := sample{sep: sep}
+		s.look(text, further)
+		if best.sep == 0 || s.score > best.score || s.score == best.score && s.quoted > best.quoted {
+			best, tied = s, false
+		} else if s.score == best.score && s.quoted == best.quoted && s.score > 0 {
+			tied = true
+			// Two varying widths beat one stray mark under a title.
+			if !s.first && !best.first && s.split > best.split {
+				best = s
+			}
 		}
 	}
-	return n
+	return best, tied
+}
+
+// sample counts records, not physical lines: a quoted field may run over
+// several. Only the first ten nonblank rows vote. If they show no header
+// and at most one split, look further for a second row before deciding
+// that a ragged file is one column.
+type sample struct {
+	sep                rune
+	rows, split, score int
+	first              bool
+	quoted             int // split rows with a quote next to a separator
+}
+
+func (s *sample) look(text string, further bool) {
+	in := input.Fields{Sep: string(s.sep), CR: true}
+	if further && !strings.Contains(text, in.Sep) {
+		return
+	}
+	counts := map[int]int{}
+	for text != "" && (s.rows < 10 || further && s.split < 2) {
+		if n := in.Break(text); n > 0 {
+			text = text[n:]
+			continue
+		}
+		n, quoted := 0, false
+		body, next, _ := in.Each(text, func(raw, _ string) bool {
+			n++
+			if strings.HasPrefix(raw, `"`) && (n > 1 || strings.HasSuffix(raw, `"`)) {
+				quoted = true
+			}
+			return true
+		})
+		row := text[:body]
+		text = text[next:]
+		if strings.TrimSpace(row) == "" {
+			continue
+		}
+		s.rows++
+		if n > 1 {
+			s.first = s.first || s.rows == 1
+			if quoted {
+				s.quoted++
+			}
+			s.split++
+			counts[n]++
+			// Quoted fields identify the separator too, even where
+			// rows differ in width and each quote holds a comma.
+			s.score = max(s.score, counts[n], s.quoted)
+		}
+	}
+	s.score = s.score * 100 / max(1, min(10, s.rows))
+	if !s.first {
+		s.score /= 2
+	}
 }
 
 // decimalComma tells whether numbers use a decimal comma: some fields read

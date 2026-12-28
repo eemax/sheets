@@ -69,7 +69,7 @@ type app struct {
 	// hints wait for the change report, which comes before them.
 	hints  []string
 	damage []string // incomplete reads, also on the JSON result
-	told   []string // what is wrong with the files read
+	told   []string // doubts and faults in the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
 	// leaves are the total rows it did not take with the rows of their table.
@@ -296,6 +296,10 @@ func version() string {
 // every space.
 func (a *app) printJSON(v any) error {
 	v = withChange(v, a.changeReport())
+	if len(a.told) != 0 {
+		v = withNotice(v, "file_warning", strings.Join(a.told, "\n"))
+		a.told = nil // already said, including for --format json in a held command
+	}
 	if a.thin {
 		a.pendingJSON = v
 		return nil
@@ -418,7 +422,11 @@ func (a *app) wrong(path string, wb *grid.Workbook) {
 			a.damage = append(a.damage, warning)
 		}
 	}
-	for _, t := range wb.Told {
+	a.fileNotes(path, wb.Told)
+}
+
+func (a *app) fileNotes(path string, notes []string) {
+	for _, t := range notes {
 		if t = filepath.Base(path) + ": " + t; !slices.Contains(a.told, t) {
 			a.told = append(a.told, t)
 		}

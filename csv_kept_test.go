@@ -553,3 +553,38 @@ func TestAsLikeAmongLostRows(t *testing.T) {
 		}
 	}
 }
+
+// A program that opens a CSV gets the same warning and the same values
+// as one that converts it. A second pipe added later is text too, even
+// when the resulting file is opened without its history.
+func TestCSVOneColumnHeld(t *testing.T) {
+	const text = "Note\nplain\nleft|right\n"
+	w, err := Open("Notes.csv", []byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, said, err := w.As("Notes.xlsx")
+	if err != nil || !strings.Contains(said, "assumed one column") || book.Cell(Place{"Notes", 3, 1}).Text != "left|right" {
+		t.Fatalf("conversion: %s (%v)", said, err)
+	}
+	c, err := w.Run(Cmd("set", "A2", "more|text"), Cmd("read", "--json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.Said[0].Text, "assumed one column") || !strings.Contains(c.Said[1].Text, "left|right") {
+		t.Fatalf("held: %+v", c.Said)
+	}
+	b, err := c.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open("Notes.csv", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []*Workbook{c.After, again} {
+		if x.Cell(Place{"Notes", 2, 1}).Text != "more|text" || x.Cell(Place{"Notes", 3, 1}).Text != "left|right" {
+			t.Fatalf("a note was split in %q", b)
+		}
+	}
+}

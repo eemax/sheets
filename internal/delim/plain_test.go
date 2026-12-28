@@ -30,7 +30,7 @@ func plainParse(data []byte, path string) (*plainFile, error) {
 	}
 	f := &plainFile{Dialect: Dialect{Encoding: enc, BOM: bom}}
 	f.Dialect.Tabs = strings.HasSuffix(path, ".tsv")
-	f.Dialect.Comma = sniff(text, f.Dialect.Tabs)
+	f.Dialect.Comma, _ = sniff(text, f.Dialect.Tabs)
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
 	var row []string
 	var field []rune

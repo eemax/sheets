@@ -1,0 +1,66 @@
+env SHEETS_UNDO=off
+
+# Punctuation in a single note does not make another column.
+exec sheets read notes.csv
+stdout '^notes!A1:A3'
+stdout '^3\tleft\|right$'
+stderr 'warning: notes.csv: assumed one column: ''\|'' occurs outside quotes in only one row'
+exec sheets read notes.csv --format csv
+cmp stdout notes.csv
+stderr 'assumed one column'
+exec sheets read notes.csv --json
+stdout '"range":"A1:A3"'
+stdout '"file_warning":"notes.csv: assumed one column'
+! stderr .
+exec sheets read notes.csv --format json
+stdout '"file_warning":"notes.csv: assumed one column'
+! stderr .
+exec sheets query notes.csv 'select Note from notes' --json
+stdout 'left\|right'
+stdout '"file_warning":"notes.csv: assumed one column'
+exec sheets do notes.csv 'read A2' 'read A3'
+stderr -count=1 'assumed one column'
+exec sheets convert notes.csv notes.xlsx
+stdout '3 rows × 1 col'
+stderr 'assumed one column'
+exec sheets read notes.xlsx --format csv
+cmp stdout notes.csv
+! stderr 'assumed'
+exec sheets convert notes.xlsx again.csv --like notes.csv
+cmp notes.csv again.csv
+stderr 'assumed one column'
+exec sheets convert memo.csv memo.xlsx --json
+stdout '"cols":1'
+stdout '"file_warning":"memo.csv: assumed one column'
+! stderr .
+exec sheets read memo.xlsx
+stdout '^3\thi; you$'
+
+# An edit, too. A second pipe must not split either value on reopening.
+exec sheets set notes.csv A2 'new|text'
+stderr 'assumed one column'
+exec sheets read notes.csv
+stdout '^2\tnew\|text$'
+stdout '^3\tleft\|right$'
+
+# Keep a genuine ragged file, even with different field counts. Removing
+# one row must not join two values on the next read.
+exec sheets read items.csv
+stdout '^2\tPen\tblue\t3$'
+stderr 'assumed ''\|'' separates fields'
+exec sheets rows delete items.csv 2
+exec sheets read items.csv
+stdout '^2\tBag\tred$'
+
+-- notes.csv --
+Note
+plain
+left|right
+-- memo.csv --
+Memo
+plain
+hi; you
+-- items.csv --
+Title
+Pen|blue|3
+Bag|red

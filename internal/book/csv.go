@@ -249,6 +249,10 @@ func (c *csvEditor) Save(dryRun bool) error {
 		}
 		return fmt.Errorf("%s is a CSV file, which holds values, and the sheets calculator cannot compute %s; nothing was saved (write the values, or convert to .xlsx)", c.path, strings.Join(list, ", "))
 	}
+	if c.orig != nil {
+		// track sees the values editor's workbook, not the CSV file it came from.
+		c.Values.Workbook().Told = c.orig.Told()
+	}
 	c.warnings = told
 	if len(formulas) > 0 {
 		list := formulas

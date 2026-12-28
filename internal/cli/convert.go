@@ -281,6 +281,7 @@ func (a *app) likeFile(path string, own bool) (delim.Dialect, *delim.Origin, err
 	if err != nil {
 		return delim.Dialect{}, nil, err
 	}
+	a.fileNotes(path, f.Told())
 	d := f.Dialect
 	d.Plain = !own
 	return d, &delim.Origin{File: f, AnyLook: true}, nil
