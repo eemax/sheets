@@ -243,19 +243,24 @@ func butFor(wb *grid.Workbook, s *grid.Sheet, row, by int, blocks []grid.Range) 
 // LeftOut describes a total inferred just below r, and gives the block
 // to look below for more records. A column that is to be filled can
 // itself be empty below the gap. Count records across the whole table.
-func LeftOut(wb *grid.Workbook, s *grid.Sheet, r grid.Range) (string, grid.Range) {
-	block := r
+func LeftOut(wb *grid.Workbook, s *grid.Sheet, r grid.Range, regions []Region) (string, Extent) {
+	block := Extent{Range: r}
 	var blocks []grid.Range
-	for _, reg := range Regions(wb, s) {
-		if !reg.Body.Empty() && reg.Range.C1 <= r.C1 && r.C2 <= reg.Range.C2 {
+	for _, reg := range regions {
+		if reg.Range.R1 > r.R2+1 {
+			break
+		}
+		if reg.Range.C1 > r.C1 || r.C2 > reg.Range.C2 {
+			continue
+		}
+		if !reg.Body.Empty() {
 			blocks = append(blocks, reg.Body)
-			if reg.Body.R2 == r.R2 && reg.Range.R1 <= r.R1 {
-				block.C1, block.C2 = reg.Range.C1, reg.Range.C2
+			if (reg.Body.R2 == r.R2 || reg.Range.R2 == r.R2) && reg.Range.R1 <= r.R1 {
+				block = reg.Extent(nil)
 			}
 		}
-		if reg.TotalRow > 0 && reg.TotalRow == r.R2+1 && reg.Range.C1 <= r.C1 && r.C2 <= reg.Range.C2 && !excelTotals(s, reg.Range) {
-			block.R2++
-			return TotalNamed(s, reg.TotalRow, reg.Range) + WhyLeftOut(wb, s, reg.TotalRow, blocks), block
+		if reg.TotalRow == r.R2+1 && len(blocks) > 0 && !excelTotals(s, reg.Range) {
+			return TotalNamed(s, reg.TotalRow, reg.Range) + WhyLeftOut(wb, s, reg.TotalRow, blocks), reg.Extent(nil)
 		}
 	}
 	return "", block

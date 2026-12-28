@@ -587,7 +587,7 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 		return nil, fmt.Errorf("--into needs a sheet: --into Summary (replaces that sheet) or --into Summary!A1")
 	}
 	clear := r.Range == nil // a whole sheet: replace its contents
-	w, err := writeRows(ed, file, into, rows, clear && ed.Workbook().Sheet(r.Sheet) != nil, false, maybeNames, nil)
+	w, err := a.writeRows(ed, file, into, rows, clear && ed.Workbook().Sheet(r.Sheet) != nil, false, maybeNames, nil)
 	if err != nil {
 		// A correction to the name could write over the query's own input.
 		if slip, ok := errors.AsType[*sheetSlip](err); ok {

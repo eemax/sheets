@@ -94,3 +94,34 @@ func TestResolveTwoTables(t *testing.T) {
 		t.Errorf("S[#Headers]: %v", err)
 	}
 }
+
+func TestInferredBounds(t *testing.T) {
+	wb, s := sheet(
+		[]any{"Item", "Qty"},
+		[]any{"a", 1},
+		[]any{"b", 2},
+		[]any{"Total", 3},
+		nil,
+		[]any{"c"},
+		[]any{"d"},
+	)
+	s.Name = "Sales"
+	for _, ref := range []string{"Sales[Qty]", "Sales[[#Headers],[#Data],[Qty]]", "Sales[[#All],[Qty]]"} {
+		_, r, blocks, err := ResolveWithBlocks(wb, ref)
+		if err != nil || blocks == nil {
+			t.Fatalf("%s: missing blocks, error %v", ref, err)
+		}
+		total, extent := LeftOut(wb, s, *r, blocks)
+		if (total != "") != (r.R2 == 3) {
+			t.Errorf("%s: %s, total notice %q", ref, r, total)
+		}
+		if b, n := extent.Below(s); b.String() != "A6:B7" || n != 2 {
+			t.Errorf("%s: below %s (%d rows)", ref, b, n)
+		}
+	}
+	for _, ref := range []string{"Sales!B2:B3", "Sales[#Headers]", "Sales[#Totals]"} {
+		if _, _, blocks, err := ResolveWithBlocks(wb, ref); err != nil || blocks != nil {
+			t.Errorf("%s: %d blocks, error %v", ref, len(blocks), err)
+		}
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -64,9 +63,7 @@ With a start value:
 			if len(starts) > 0 && !strings.Contains(args[1], "[") {
 				sheet, _, rg, err = sheetFor(ed, args[0], args[1])
 			} else {
-				if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[1]); err == nil {
-					a.leftOut(ed.Workbook(), sheet, args[1], rg)
-				}
+				sheet, rg, err = a.resolve(ed.Workbook(), args[1])
 			}
 			if err != nil {
 				return err
@@ -127,7 +124,7 @@ With a start value:
 						return fmt.Errorf("%s is a CSV file, which holds values: sheets set computes a formula for each of its rows", args[0])
 					}
 					if v.Formula != "" {
-						if v.Formula, err = sheetTableRefs(ed.Workbook(), v.Formula); err != nil {
+						if v.Formula, err = a.sheetTableRefs(ed.Workbook(), v.Formula); err != nil {
 							return err
 						}
 					}

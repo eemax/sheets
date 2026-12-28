@@ -97,7 +97,7 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 				res, err = deleteName(ed, args[1], sheet, force)
 				a.offerUndo = args[0]
 			default:
-				res, err = setName(ed, args[1], args[2], sheet)
+				res, err = a.setName(ed, args[1], args[2], sheet)
 			}
 			if err != nil {
 				return err
@@ -132,7 +132,7 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 // take them, on the name's own sheet when they name none.
 // Cells of an Excel table named by it (Sales[Net]) stay so, as in Excel: the
 // name then goes on meaning the column as the table grows.
-func nameTarget(wb *grid.Workbook, ref, own string) (string, error) {
+func (a *app) nameTarget(wb *grid.Workbook, ref, own string) (string, error) {
 	if to, ok := analyze.TableRef(wb, ref); ok {
 		return to, nil
 	}
@@ -141,7 +141,7 @@ func nameTarget(wb *grid.Workbook, ref, own string) (string, error) {
 			return formula.Reference(s.Name, r), nil
 		}
 	}
-	sheet, r, err := analyze.Resolve(wb, ref)
+	sheet, r, err := a.resolve(wb, ref)
 	if err != nil {
 		return "", err
 	}
@@ -151,13 +151,13 @@ func nameTarget(wb *grid.Workbook, ref, own string) (string, error) {
 	return formula.Reference(sheet, *r), nil
 }
 
-func setName(ed book.Editor, ref, name, sheet string) (nameResult, error) {
+func (a *app) setName(ed book.Editor, ref, name, sheet string) (nameResult, error) {
 	if strings.ContainsAny(name, "!:[") {
-		if _, err := nameTarget(ed.Workbook(), name, sheet); err == nil {
+		if _, err := a.nameTarget(ed.Workbook(), name, sheet); err == nil {
 			return nameResult{}, fmt.Errorf("the cells come first, then the name: sheets name <file> %s %s", shellQuote(name), shellQuote(ref))
 		}
 	}
-	to, err := nameTarget(ed.Workbook(), ref, sheet)
+	to, err := a.nameTarget(ed.Workbook(), ref, sheet)
 	if err != nil {
 		return nameResult{}, err
 	}
@@ -413,7 +413,7 @@ func (s *scriptSession) scriptRef(what string, v goja.Value, home string) string
 	}
 	text := strings.TrimSpace(v.String())
 	ref, isFormula := strings.CutPrefix(text, "=")
-	if to, err := nameTarget(s.state(), ref, home); err == nil {
+	if to, err := s.a.nameTarget(s.state(), ref, home); err == nil {
 		return to
 	}
 	if !isFormula {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -14,7 +13,7 @@ import (
 // reads Sales[Revenue] only as a column of an Excel table (Insert ›
 // Table), and cannot evaluate a formula naming a table that does not
 // exist. References to Excel tables are left as they are.
-func sheetTableRefs(wb *grid.Workbook, text string) (string, error) {
+func (a *app) sheetTableRefs(wb *grid.Workbook, text string) (string, error) {
 	if !strings.Contains(text, "[") {
 		return text, nil
 	}
@@ -63,7 +62,7 @@ func sheetTableRefs(wb *grid.Workbook, text string) (string, error) {
 			i = end + 1
 			continue
 		}
-		sheet, rg, err := analyze.Resolve(wb, ref)
+		sheet, rg, err := a.resolve(wb, ref)
 		if err != nil || rg == nil {
 			return "", fmt.Errorf("=%s: %s is not a column of an Excel table, and %v; write the range instead (Sales!F2:F61)", text, ref, err)
 		}

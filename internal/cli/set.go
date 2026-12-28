@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -97,9 +96,7 @@ An empty value clears a cell. A missing file is created.
 				if strings.Contains(args[i], "[") {
 					// A table reference: the cells it names (Sales[Margin],
 					// that column's data rows).
-					if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i]); err == nil {
-						a.leftOut(ed.Workbook(), sheet, args[i], rg)
-					}
+					sheet, rg, err = a.resolve(ed.Workbook(), args[i])
 				} else {
 					var created bool
 					if sheet, created, rg, err = sheetFor(ed, args[0], args[i]); created {
@@ -133,7 +130,7 @@ An empty value clears a cell. A missing file is created.
 				}
 				v := input.Parse(args[i+1], raw)
 				if v.Formula != "" {
-					if v.Formula, err = sheetTableRefs(ed.Workbook(), v.Formula); err != nil {
+					if v.Formula, err = a.sheetTableRefs(ed.Workbook(), v.Formula); err != nil {
 						return err
 					}
 				}

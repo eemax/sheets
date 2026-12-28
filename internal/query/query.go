@@ -48,8 +48,8 @@ type Table struct {
 	sheet    *grid.Sheet
 	parts    []part // the blocks of data rows, the table's own first
 	header   int
-	totals   []int      // rows left out, as totals
-	inferred grid.Range // extent through the last section, only for a plain table
+	totals   []int          // rows left out, as totals
+	inferred analyze.Extent // through the last section, only for a plain table
 }
 
 // part is a block of a table's data rows, under its section heading.
@@ -119,7 +119,7 @@ func Tables(wb *grid.Workbook, extras []Extra) ([]*Table, error) {
 		if strings.ContainsAny(e.Name, "\"") || e.Name == "" {
 			return nil, fmt.Errorf("--table %q: give a plain name", e.Name)
 		}
-		out = append(out, build(wb, s, reg, unique(e.Name)))
+		out = append(out, build(wb, s, reg, unique(e.Name), reg.Extent(nil)))
 	}
 	for _, s := range wb.Sheets {
 		n := 0
@@ -135,19 +135,10 @@ func Tables(wb *grid.Workbook, extras []Extra) ([]*Table, error) {
 				name = fmt.Sprintf("%s_%d", s.Name, n+1)
 			}
 			n++
-			// The sections carrying the table on below it.
-			var more []analyze.Region
-			for _, c := range regs[i+1:] {
-				if c.Continues == reg.HeaderRow && c.Range.C1 == reg.Range.C1 {
-					more = append(more, c)
-				}
-			}
-			t := build(wb, s, reg, unique(name), more...)
+			extent := reg.Extent(regs[i+1:])
+			t := build(wb, s, reg, unique(name), extent)
 			if s.TableAt(reg.Range) == nil {
-				t.inferred = reg.Range
-				for _, section := range more {
-					t.inferred = t.inferred.Union(section.Range)
-				}
+				t.inferred = extent
 			}
 			out = append(out, t)
 		}
@@ -155,11 +146,9 @@ func Tables(wb *grid.Workbook, extras []Extra) ([]*Table, error) {
 	return out, nil
 }
 
-func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, more ...analyze.Region) *Table {
-	t := &Table{Name: name, Sheet: s.Name, Range: reg.Range.String(), Total: reg.TotalRow > 0, wb: wb, sheet: s, header: reg.HeaderRow}
-	whole := reg.Range
-	for _, r := range append([]analyze.Region{reg}, more...) {
-		whole = whole.Union(r.Range)
+func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, extent analyze.Extent) *Table {
+	t := &Table{Name: name, Sheet: s.Name, Range: extent.String(), wb: wb, sheet: s, header: reg.HeaderRow}
+	for _, r := range append([]analyze.Region{reg}, extent.Sections...) {
 		if r.TotalRow > 0 {
 			t.totals = append(t.totals, r.TotalRow)
 		}
@@ -174,9 +163,8 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 			t.Sections = append(t.Sections, p.heading)
 		}
 	}
-	t.Range = whole.String()
 	for _, p := range s.Pivots {
-		if !p.Range.Intersect(whole).Empty() {
+		if !p.Range.Intersect(extent.Range).Empty() {
 			t.Pivots = append(t.Pivots, p.Name+" ("+grid.FormatRef(s.Name, p.Range)+")")
 		}
 	}
@@ -796,11 +784,11 @@ func (t *Table) noted() []string {
 	for _, p := range t.Pivots {
 		notes = append(notes, t.Said()+" reads stored figures from pivot table "+p+"; refresh in Excel for current figures")
 	}
-	r := t.inferred
+	r := t.inferred.Range
 	if r.R1 == 0 {
 		return notes
 	}
-	if below, n := analyze.Below(t.sheet, r); n > 0 {
+	if below, n := t.inferred.Below(t.sheet); n > 0 {
 		r.R1, r.R2 = t.header, below.R2
 		how := "--table " + words.Quote("data="+grid.FormatRef(t.Sheet, r)) + " and query data (includes blank rows)"
 		if t.Book != "" {

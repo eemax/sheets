@@ -272,13 +272,13 @@ func (a *app) addTableColumn(file, table, name, before, text string) error {
 		return err
 	}
 	return a.edit(file, false, func(ed book.Editor, res *structResult) (err error) {
-		res.Done, err = addTableColumn(ed, table, name, before, text)
+		res.Done, err = a.insertTableColumn(ed, table, name, before, text)
 		return err
 	})
 }
 
-func addTableColumn(ed book.Editor, table, name, before, text string) (string, error) {
-	f, err := sheetTableRefs(ed.Workbook(), strings.TrimPrefix(text, "="))
+func (a *app) insertTableColumn(ed book.Editor, table, name, before, text string) (string, error) {
+	f, err := a.sheetTableRefs(ed.Workbook(), strings.TrimPrefix(text, "="))
 	if err != nil {
 		return "", err
 	}

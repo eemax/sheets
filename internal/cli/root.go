@@ -72,7 +72,7 @@ type app struct {
 	told   []string // doubts and faults in the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
-	// leaves are the total rows it did not take with the rows of their table.
+	// leaves are the totals and later blocks not taken with their table.
 	leaves []string
 	// filled are the columns each write said it filled in new rows.
 	filled []string
@@ -201,27 +201,46 @@ func closed(path string, wb *grid.Workbook) error {
 	return fmt.Errorf("nothing was written: %s: %w", path, input.OpenQuote(wb.OpenQuote))
 }
 
-// leftOut has it said that a total row right below r is not taken with the rows of a table,
-// for a reference that names them without their numbers.
+// resolve takes the same cells for a command's target and for a reference
+// expanded in a formula. Neither may silently stop at a break in the data.
+func (a *app) resolve(wb *grid.Workbook, ref string) (string, *grid.Range, error) {
+	sheet, r, blocks, err := analyze.ResolveWithBlocks(wb, ref)
+	if blocks != nil {
+		a.leftOutOf(wb, wb.Sheet(sheet), *r, blocks)
+	}
+	return sheet, r, err
+}
+
+// leftOut names totals and later blocks when the command inferred the end.
 func (a *app) leftOut(wb *grid.Workbook, sheet, ref string, r *grid.Range) {
 	s := wb.Sheet(sheet)
 	if s == nil || r == nil {
 		return
 	}
-	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
+	if given, err := grid.ParseRef(ref, wb.HasSheet); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
 		return
 	}
-	total, block := analyze.LeftOut(wb, s, *r)
+	if s.TableAt(*r) != nil {
+		return
+	}
+	if part := strings.ToLower(ref); r.Rows() == 1 && (strings.Contains(part, "#headers") || strings.Contains(part, "#totals")) {
+		return
+	}
+	a.leftOutOf(wb, s, *r, analyze.Regions(wb, s))
+}
+
+func (a *app) leftOutOf(wb *grid.Workbook, s *grid.Sheet, r grid.Range, blocks []analyze.Region) {
+	total, block := analyze.LeftOut(wb, s, r, blocks)
 	if total != "" && !slices.Contains(a.leaves, total) {
 		a.leaves = append(a.leaves, total)
 	}
-	if s.TableAt(*r) != nil || strings.Contains(strings.ToLower(ref), "#headers") || strings.Contains(strings.ToLower(ref), "#totals") {
-		return
-	}
-	if below, n := analyze.Below(s, block); n > 0 {
-		all := *r
+	if below, n := block.Below(s); n > 0 {
+		all := r
 		all.R2 = below.R2
-		t := fmt.Sprintf("%s stops at row %d. Rows with data in %s are left out (%d). To include the gap and those rows give %s", grid.FormatRef(sheet, *r), r.R2, below, n, cliRef(sheet, all))
+		t := fmt.Sprintf("%s stops at row %d. Rows with data in %s are left out (%d). To include the gap and those rows give %s", grid.FormatRef(s.Name, r), r.R2, below, n, cliRef(s.Name, all))
+		if total != "" {
+			t += fmt.Sprintf(" (also includes the total in row %d)", block.R2)
+		}
 		if !slices.Contains(a.leaves, t) {
 			a.leaves = append(a.leaves, t)
 		}

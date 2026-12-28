@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -45,11 +46,12 @@ type FormatResult struct {
 
 // FormattedSheet is the outcome for one sheet.
 type FormattedSheet struct {
-	Name   string           `json:"name"`
-	Tables []FormattedTable `json:"tables,omitempty"`
-	Blocks int              `json:"blocks,omitempty"` // regions without a header
-	Notes  []string         `json:"notes,omitempty"`
-	Used   string           `json:"-"` // the cells it went over
+	Name    string           `json:"name"`
+	Tables  []FormattedTable `json:"tables,omitempty"`
+	Blocks  int              `json:"blocks,omitempty"` // regions without a header
+	Notes   []string         `json:"notes,omitempty"`
+	Used    string           `json:"-"` // the cells it went over
+	Outside []string         `json:"-"` // blocks formatted apart from an inferred table
 }
 
 // FormattedTable lists the types fmt chose for a table's columns.
@@ -532,7 +534,8 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 
 	w := widths{}
 	var tables []analyze.Region
-	for _, reg := range analyze.Regions(fm.wb, s) {
+	regions := analyze.Regions(fm.wb, s)
+	for _, reg := range regions {
 		lo := inListObject(reg.Range)
 		switch {
 		case lo != "":
@@ -548,6 +551,32 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 		}
 		if reg.IsTable() || lo != "" {
 			out.Tables = append(out.Tables, ft)
+		}
+	}
+
+	// Other tables are named in the result. A block without a header
+	// gets its own formatting too, but can look like more of this table.
+	if out.Blocks > 0 {
+		for _, t := range tables {
+			if !slices.ContainsFunc(regions, func(r analyze.Region) bool {
+				return r.Range.R1 > t.Range.R2 && r.Range.C1 <= t.Range.C2 && r.Range.C2 >= t.Range.C1 &&
+					!r.IsTable() && !r.IsTitle && s.TableAt(r.Range) == nil
+			}) {
+				continue
+			}
+			below, n := t.Extent(nil).Below(s)
+			if n == 0 {
+				continue
+			}
+			all := t.Range
+			all.R1, all.R2 = t.HeaderRow, below.R2
+			note := fmt.Sprintf("%s stops at row %d. Rows with data in %s are formatted separately (%d)", grid.FormatRef(name, t.Range), t.Range.R2, below, n)
+			if s.TableAt(all) == nil && !slices.ContainsFunc(tables, func(other analyze.Region) bool {
+				return other.Range != t.Range && !other.Range.Intersect(all).Empty()
+			}) {
+				note += ". To include them in one table, give " + grid.FormatRef(name, all) + " to table add before fmt"
+			}
+			out.Outside = append(out.Outside, note)
 		}
 	}
 

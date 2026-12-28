@@ -22,12 +22,11 @@ func (a *app) editTarget(file, ref string) (book.Editor, string, *grid.Range, er
 	if err != nil {
 		return nil, "", nil, err
 	}
-	sheet, r, err := analyze.Resolve(ed.Workbook(), ref)
+	sheet, r, err := a.resolve(ed.Workbook(), ref)
 	if err != nil {
 		ed.Close()
 		return nil, "", nil, err
 	}
-	a.leftOut(ed.Workbook(), sheet, ref, r)
 	return ed, sheet, r, nil
 }
 
@@ -738,7 +737,7 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 					if !strings.Contains(fr, "!") && !strings.Contains(fr, "[") {
 						fr = grid.QuoteSheet(sheet) + "!" + fr
 					}
-					fs, rr, err := analyze.Resolve(ed.Workbook(), fr)
+					fs, rr, err := a.resolve(ed.Workbook(), fr)
 					if err != nil || rr == nil || !strings.EqualFold(fs, sheet) {
 						return fmt.Errorf("--filter %s: give a range on %s, like A1:F200, or off", filter, sheet)
 					}

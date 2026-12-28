@@ -17,33 +17,44 @@ import (
 //	Sales[#Headers]              the header row (#Data, #Totals, #All)
 //	Sales[[#Totals],[Units]]     one cell of the total row
 func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err error) {
+	sheet, r, _, err = ResolveWithBlocks(wb, ref)
+	return
+}
+
+// ResolveWithBlocks also gives the regions used to infer a table's data
+// rows, so LeftOut need not search the sheet a second time. A reference
+// to just a header or total, or to a declared table, infers no data rows.
+func ResolveWithBlocks(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, blocks []Region, err error) {
 	if name, inner, ok := structured(ref); ok && wb.Sheet(ref) == nil {
 		t, err := findTable(wb, name, inner)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		rg, err := t.cells(inner)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
-		return t.sheet, &rg, nil
+		if rg.R1 <= t.last && rg.R2 >= t.first {
+			blocks = t.blocks
+		}
+		return t.sheet, &rg, blocks, nil
 	}
 	p, err := grid.ParseRef(ref, wb.HasSheet)
 	if err != nil {
-		return "", nil, fmt.Errorf("%q: %v (give a range like Sales!B2:D9, a sheet, or a column like 'Sales[Revenue]')", ref, err)
+		return "", nil, nil, fmt.Errorf("%q: %v (give a range like Sales!B2:D9, a sheet, or a column like 'Sales[Revenue]')", ref, err)
 	}
 	if p.Sheet == "" {
 		s := wb.FirstVisible()
 		if s == nil {
-			return "", nil, fmt.Errorf("the workbook has no sheets")
+			return "", nil, nil, fmt.Errorf("the workbook has no sheets")
 		}
-		return s.Name, p.Range, nil
+		return s.Name, p.Range, nil, nil
 	}
 	s := wb.Sheet(p.Sheet)
 	if s == nil {
-		return "", nil, wb.NoWorksheet(p.Sheet)
+		return "", nil, nil, wb.NoWorksheet(p.Sheet)
 	}
-	return s.Name, p.Range, nil
+	return s.Name, p.Range, nil, nil
 }
 
 // structured splits Name[...] into the name and what the brackets hold.
@@ -115,6 +126,7 @@ type tableArea struct {
 	totals      int // 0: none
 	c1, c2      int
 	cols        []string // column names, from c1
+	blocks      []Region // only for a table inferred from the sheet
 }
 
 func findTable(wb *grid.Workbook, name, inner string) (tableArea, error) {
@@ -145,11 +157,15 @@ func findTable(wb *grid.Workbook, name, inner string) (tableArea, error) {
 		return tableArea{}, fmt.Errorf("%q is neither a sheet nor an Excel table (%s)", name, hint)
 	}
 	var found []tableArea
-	for _, reg := range Regions(wb, s) {
+	blocks := Regions(wb, s)
+	for _, reg := range blocks {
 		if !reg.IsTable() {
 			continue
 		}
 		a := tableArea{name: s.Name, sheet: s.Name, header: reg.HeaderRow, first: reg.Body.R1, last: reg.Body.R2, totals: reg.TotalRow, c1: reg.Range.C1, c2: reg.Range.C2}
+		if s.TableAt(reg.Range) == nil {
+			a.blocks = blocks
+		}
 		for c := a.c1; c <= a.c2; c++ {
 			a.cols = append(a.cols, Label(wb, s, reg.HeaderRow, c))
 		}

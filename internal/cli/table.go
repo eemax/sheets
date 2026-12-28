@@ -97,7 +97,7 @@ refused, as in Excel.`,
 				o.Name = args[2]
 			}
 			return run(args[0], func(ed book.Editor) (book.TableChange, string, error) {
-				sheet, r, err := tableRange(ed.Workbook(), args[1])
+				sheet, r, err := a.tableRange(ed.Workbook(), args[1])
 				if err != nil {
 					return book.TableChange{}, "", err
 				}
@@ -229,8 +229,8 @@ func tableSheet(wb *grid.Workbook, name string) string {
 
 // tableRange resolves the cells a new table is to have: a range as given, or
 // the block of data a sheet holds or a cell is in.
-func tableRange(wb *grid.Workbook, spec string) (string, grid.Range, error) {
-	sheet, rg, err := analyze.Resolve(wb, spec)
+func (a *app) tableRange(wb *grid.Workbook, spec string) (string, grid.Range, error) {
+	sheet, rg, regions, err := analyze.ResolveWithBlocks(wb, spec)
 	if err != nil {
 		return "", grid.Range{}, err
 	}
@@ -245,18 +245,27 @@ func tableRange(wb *grid.Workbook, spec string) (string, grid.Range, error) {
 			}
 		}
 		if r.Rows() > 1 || r.Cols() > 1 {
+			if regions != nil {
+				a.leftOutOf(wb, s, r, regions)
+			}
 			return sheet, r, nil
 		}
-		for _, reg := range analyze.Regions(wb, s) {
+		if regions == nil {
+			regions = analyze.Regions(wb, s)
+		}
+		for _, reg := range regions {
 			if reg.Range.Contains(r.R1, r.C1) && !reg.IsTitle {
-				return sheet, blockOf(reg), nil
+				block := blockOf(reg)
+				a.leftOutOf(wb, s, block, regions)
+				return sheet, block, nil
 			}
 		}
 		return sheet, r, nil
 	}
 	var blocks []string
 	var found grid.Range
-	for _, reg := range analyze.Regions(wb, s) {
+	regions = analyze.Regions(wb, s)
+	for _, reg := range regions {
 		if reg.IsTitle || s.TableAt(reg.Range) != nil || reg.Range.Rows() == 1 && !reg.IsTable() {
 			continue
 		}
@@ -267,6 +276,7 @@ func tableRange(wb *grid.Workbook, spec string) (string, grid.Range, error) {
 	case 0:
 		return "", grid.Range{}, fmt.Errorf("sheet %s holds no block of data that is not an Excel table already: name the cells, like %s!A1:E40", grid.QuoteSheet(sheet), grid.QuoteSheet(sheet))
 	case 1:
+		a.leftOutOf(wb, s, found, regions)
 		return sheet, found, nil
 	}
 	return "", grid.Range{}, fmt.Errorf("sheet %s holds %d blocks of data (%s): name the one to make a table of", grid.QuoteSheet(sheet), len(blocks), listRuns(blocks))

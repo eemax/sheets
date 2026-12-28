@@ -247,6 +247,14 @@ func TestSections(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("regions:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	first := regs[0].Extent(nil)
+	if b, n := first.Below(s); first.String() != "A1:B4" || b.String() != "A6:B13" || n != 6 {
+		t.Errorf("first %s, below %s (%d rows)", first, b, n)
+	}
+	whole := regs[0].Extent(regs[1:])
+	if b, n := whole.Below(s); whole.String() != "A1:B11" || len(whole.Sections) != 2 || b.String() != "A13:B13" || n != 1 {
+		t.Errorf("whole %s with %d more sections, below %s (%d rows)", whole, len(whole.Sections), b, n)
+	}
 }
 
 // A note below a table is not a section of it.

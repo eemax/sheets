@@ -144,7 +144,7 @@ width).`,
 			if keys {
 				first = allNames
 			}
-			res, err := writeRows(ed, args[0], ref, rows, clear, appendRows, first, nil)
+			res, err := a.writeRows(ed, args[0], ref, rows, clear, appendRows, first, nil)
 			if err != nil {
 				return err
 			}
@@ -246,7 +246,7 @@ const (
 
 // writeRows writes rows at ref, or adds them to a table. into is the table of the sheet to
 // append to, nil to find the one meant.
-func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, appendRows bool, first firstRow, into *listed) (*writeResult, error) {
+func (a *app) writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, appendRows bool, first firstRow, into *listed) (*writeResult, error) {
 	named, sure := "", false // the Excel table ref names, and not a sheet
 	if appendRows && into == nil {
 		on, table, plain, err := called(ed.Workbook(), ref)
@@ -353,7 +353,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				}
 				if at > 0 {
 					n := len(rows)
-					below, left := analyze.Below(s, table.Range)
+					below, left := table.Extent(nil).Below(s)
 					alone, err := insertTableRows(ed, wb, s, table.Range, at, n)
 					if err != nil {
 						return nil, err
@@ -449,7 +449,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 			row, col := row0+i, cols[j]
 			if v.Formula != "" {
 				v.Formula = formula.FillRow(v.Formula, row)
-				f, err := sheetTableRefs(ed.Workbook(), v.Formula)
+				f, err := a.sheetTableRefs(ed.Workbook(), v.Formula)
 				if err != nil {
 					return nil, err
 				}

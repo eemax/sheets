@@ -21,11 +21,69 @@ stdin extra.tsv
 exec sheets write b.xlsx Sales --append --json --dry-run
 stdout 'A7:B8.*Sales!A9'
 
+# Keep the same safe range when expanding a column inside a formula.
+exec sheets set b.xlsx Sales!D1 '=SUM(Sales[Qty])' Sales!D2 '=MAX(Sales[Qty])'
+stdout -count=1 'Sales!B2:B3 stops at row 3.*A7:B8.*left out \(2\).*Sales!B2:B8'
+exec sheets read b.xlsx Sales!D1 --formulas
+stdout 'SUM\(Sales!\$B\$2:\$B\$3\)'
+exec sheets set b.xlsx Sales!D1 '=SUM(Sales!B2:B8)' Sales!D2 '="Sales[Qty]"' --dry-run
+! stdout 'left out'
+exec sheets do b.xlsx -q 'set Sales!D1 =SUM(Sales[Qty])' --dry-run
+stdout 'A7:B8.*left out.*Sales!B2:B8'
+exec sheets fill b.xlsx Sales!D1:D2 '=SUM(Sales[Qty])' --dry-run --json
+stdout '"left_out":.*A7:B8.*Sales!B2:B8'
+stdin formula.tsv
+exec sheets write b.xlsx Sales!D1 --dry-run
+stdout 'A7:B8.*left out.*Sales!B2:B8'
+exec sheets script b.xlsx -e 'workbook.getWorksheet("Sales").getRange("D1").setFormula("=SUM(Sales[Qty])")' --dry-run --json
+stdout '"left_out":.*A7:B8.*Sales!B2:B8'
+exec sheets name b.xlsx 'Sales[Qty]' Quantities
+stdout 'A7:B8.*left out.*Sales!B2:B8'
+
+# Rows below a break are formatted too, but not as part of the table.
+cp b.xlsx looks.xlsx
+exec sheets fmt looks.xlsx
+stdout 'Sales!A1:B3 stops at row 3.*A7:B8.*formatted separately \(2\).*Sales!A1:B8'
+exec sheets fmt looks.xlsx --check --json
+stdout '"left_out":.*A7:B8.*Sales!A1:B8'
+exec sheets set looks.xlsx Sales!A6 Buyer Sales!B6 Units
+exec sheets fmt looks.xlsx --json
+! stdout '"left_out"'
+cp b.xlsx auto.xlsx
+exec sheets table add auto.xlsx Sales!A1
+stdout 'A7:B8.*left out.*Sales!A1:B8'
+cp b.xlsx last.xlsx
+exec sheets table add last.xlsx Sales!B3 --json
+stdout '"left_out":.*A7:B8.*Sales!A1:B8'
+
+# A declared table has explicit bounds. Only the plain reference warrants a note.
+cp b.xlsx named.xlsx
+exec sheets table add named.xlsx Sales!A1:B3 Orders
+! stdout 'left out'
+exec sheets set named.xlsx Sales!D1 '=SUM(Orders[Qty])' --dry-run --json
+! stdout '"left_out"'
+exec sheets set b.xlsx Plan!A1 Item Plan!A2 first Plan!A3 second
+exec sheets table add b.xlsx Plan!A1:A3 Targets
+exec sheets cols insert b.xlsx 'Targets[Goal]' '=SUM(Sales[Qty])'
+stdout 'A7:B8.*left out.*Sales!B2:B8'
+
 exec sheets rows delete b.xlsx Sales!4:5
 exec sheets query b.xlsx 'select sum(Qty) from Sales'
 stdout 'Sales reads A1:B6 .*4 records across 2 blocks'
 exec sheets --dry-run set b.xlsx 'Sales[Qty]' 4 --json
 stdout '"left_out":.*A5:B6.*Sales!B2:B6'
+exec sheets --dry-run set b.xlsx Sales!D1 '=SUM(Sales[Qty])' --json
+stdout '"left_out":.*A5:B6.*Sales!B2:B6'
+exec sheets --dry-run sort b.xlsx Sales Qty
+stdout 'A5:B6.*left out.*Sales!A2:B6'
+exec sheets style b.xlsx 'Sales[Qty]' bold
+stdout 'A5:B6.*left out.*Sales!B2:B6'
+cp b.xlsx cleared.xlsx
+exec sheets clear cleared.xlsx 'Sales[Qty]'
+stdout 'A5:B6.*left out.*Sales!B2:B6'
+exec sheets read cleared.xlsx Sales!B5:B6
+stdout '^5\t3$'
+stdout '^6\t4$'
 
 # Rows without a quantity still belong in the warning.
 exec sheets clear b.xlsx Sales!B5:B6
@@ -43,3 +101,5 @@ c	3
 d	4
 -- extra.tsv --
 e	5
+-- formula.tsv --
+=SUM(Sales[Qty])

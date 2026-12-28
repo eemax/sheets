@@ -690,7 +690,7 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 		text, read := r.s.plain[cellKey{strings.ToLower(r.sheet.name), row, col}]
 		v.Plain = read && text == v.Formula
 		v.Formula = formula.FillRow(v.Formula, row)
-		f, err := sheetTableRefs(r.s.state0(), v.Formula)
+		f, err := r.s.a.sheetTableRefs(r.s.state0(), v.Formula)
 		r.s.must(err)
 		v.Formula = f
 	}
@@ -1280,7 +1280,7 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 		return
 	}
 	into := t.listed() // read before the editor opens: reading saves
-	res, err := writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, noNames, into)
+	res, err := t.s.a.writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, noNames, into)
 	t.s.must(err)
 	t.s.written = append(t.s.written, res.written...)
 	for _, c := range res.written {
@@ -1369,7 +1369,7 @@ func (t *jsTable) AddColumn(index goja.Value, values goja.Value, name goja.Value
 		}
 		text = v.Formula
 	}
-	done, err := addTableColumn(t.s.editor(), t.name, header, before, text)
+	done, err := t.s.a.insertTableColumn(t.s.editor(), t.name, header, before, text)
 	t.s.must(err)
 	t.s.done = append(t.s.done, done)
 	col := &jsTableColumn{t, at, header}

@@ -84,6 +84,9 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 				if err != nil {
 					return err
 				}
+				for _, s := range fr.Sheets {
+					a.leaves = append(a.leaves, s.Outside...)
+				}
 				if a.json {
 					if err := a.printJSON(fmtResult{File: file, Preset: p.Name, Formatted: formatted, FormatResult: fr}); err != nil {
 						return err
@@ -108,6 +111,7 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 			a.trackBytes(file, fr.Before, fr.After)
 			for _, s := range fr.Sheets {
 				a.gave(s.Name, s.Used)
+				a.leaves = append(a.leaves, s.Outside...)
 			}
 			if a.json {
 				return a.printJSON(fmtResult{File: file, Preset: p.Name, Formatted: true, FormatResult: fr})
