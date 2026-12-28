@@ -209,6 +209,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   script there runs with the streaming editor and with the full one. To run
   one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without
   the level between, nothing runs and it still says `ok`).
+- **When changing an editor**, `go test ./internal/fuzz -run TestMutantsApply`
+  quickly checks whether the patches in `internal/fuzz/mutants` still apply.
+  After updating a patch to reproduce the same bug, run
+  `scripts/fuzz-mutants.sh OUT --only NAME` to verify the fuzzer still finds it.
 - **On one processor** work beside is done in turn, and other code runs: the tests over
   pieces run once more so (`PIECES` in `scripts/check.py`). Add a new one there.
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
