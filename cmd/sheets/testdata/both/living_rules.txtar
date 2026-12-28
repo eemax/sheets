@@ -71,7 +71,7 @@ exec sheets set harbour.xlsx Log!D3 140 Log!B4 Quayside
 stdout '^to check: Log!D3 \(140\) is not what its check takes \(whole 1 to 12\): give it a value the check takes, or ask before changing the check$'
 stdout '^to check: Log!B4 \(Quayside\) is not what its check takes \(a list it is not in, Berth_List\): '
 ! finish
-exec sheets set harbour.xlsx Log!D3 140 --json
+exec sheets set harbour.xlsx Log!D3 141 --json
 stdout '"to_check":\["Log!D3 '
 exec sheets set harbour.xlsx Log!D3 4 Log!B4 Slip
 ! finish
