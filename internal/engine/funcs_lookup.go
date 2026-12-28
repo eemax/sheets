@@ -127,7 +127,7 @@ func (c *ctx) approxOver(v Value, vals []Value, n int, x Value) int {
 func (c *ctx) approxColumn(v Value, vals []Value, stride, n int, x Value) int {
 	i := c.approxIndex(vals, stride, n, x, false)
 	if c.wholeRef(v) && i != c.approxIndex(vals, stride, v.Ref.Areas[0].Rows(), x, true) {
-		c.fail(unsupported("it searches a whole column that is not in order; a range with an end is computed"))
+		c.fail(unsupported("the whole-column lookup gives different answers with and without trailing blanks; use a range with an end"))
 	}
 	return i
 }

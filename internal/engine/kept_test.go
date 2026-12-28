@@ -175,6 +175,9 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"LET(_xlpm.p,A,COUNTIF(_xlpm.p,X))", "LET(_xlpm.p,A,SUM(IF(_xlpm.p=X,D)))", "LET(_xlpm.p,X,SUMPRODUCT((A=_xlpm.p)*D))", "LET(_xlpm.if,X,MAX(IF(A=_xlpm.if,D)))",
 	}
 	s := forms[r.Intn(len(forms))]
+	if form == "whole" && strings.HasPrefix(s, "VLOOKUP(") {
+		table = "$A:$F"
+	}
 	y := fmt.Sprintf("$%s%d", col(), at)
 	return letters.ReplaceAllStringFunc(s, func(l string) string {
 		return map[string]string{"X": x, "Y": y, "A": a, "D": d, "E": e, "T": table}[l]
@@ -364,17 +367,15 @@ func TestJoinedMatchAsPlain(t *testing.T) {
 }
 
 func TestWholeLookupsAsPlain(t *testing.T) {
-	for _, form := range []string{"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)"} {
+	for _, form := range []string{"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "VLOOKUP(ROW()+0.5,H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)"} {
 		b := growthBook(150, form)
-		// Leave one blank after the keys: kept VLOOKUP already treats the
-		// final cell as a repeated tail, unlike the plain reading.
-		b.rows++
-		for row := 2; row < b.rows; row++ {
+		// The final key is in the very last filled row of the sheet.
+		for row := 2; row <= b.rows; row++ {
 			b.cells[[2]int{row, 9}] = num(-float64(row))
 		}
 		quick, plain := New(b), New(b)
 		plain.Plain = true
-		for row := 2; row < b.rows; row++ {
+		for row := 2; row <= b.rows; row++ {
 			got, want := quick.Compute("Data", row, 10), plain.Compute("Data", row, 10)
 			if want.Kind != Number || got.Kind != Number || got.Num != want.Num {
 				t.Fatalf("%s row %d: got %s, want %s", form, row, told(got), told(want))

@@ -707,11 +707,10 @@ func (c *ctx) lookedUp(table, x Value, n int, approx bool) (v Value, ok bool) {
 	key := ks[0].rows(a.R1, a.R2)
 	pos := -1
 	if approx {
-		length := a.Rows()
-		if c.wholeRef(table) {
-			length = table.Ref.Areas[0].Rows()
-		}
-		pos = min(c.approxOver(table, key, length, x), len(key)-1)
+		// As in toArr, the keys stop at the last filled row. approxOver
+		// tries the trailing blanks itself: a longer length here would
+		// repeat the last key all the way down.
+		pos = c.approxOver(table, key, len(key), x)
 	} else {
 		pos = c.find(ks[0], a.R1-ks[0].r1, key, x, true)
 	}
