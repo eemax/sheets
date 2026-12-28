@@ -31,10 +31,19 @@ func requestedJSON(args []string) bool {
 // (a success in Cobra), leaving a bare group and --help alone.
 func execute(root *cobra.Command, args []string) error {
 	args = negatives(root, args)
-	if cmd, rest, err := root.Find(args); err == nil && cmd != root && cmd.HasSubCommands() {
+	root.InitDefaultCompletionCmd()
+	root.InitDefaultHelpCmd()
+	target, rest, findErr := root.Find(args)
+	if findErr == nil && target.Parent() == root && target.Name() == "help" {
+		target, rest, findErr = root.Find(rest)
+		if findErr != nil {
+			return unknownRoot(root, findErr)
+		}
+	}
+	if findErr == nil && target != root && target.HasSubCommands() {
 		for _, word := range rest {
 			if !strings.HasPrefix(word, "-") {
-				return fmt.Errorf("unknown %s command %q. Choose one of %s", cmd.Name(), word, subNames(cmd))
+				return fmt.Errorf("unknown %s command %q. Choose one of %s", target.Name(), word, subNames(target))
 			}
 		}
 	}
@@ -45,7 +54,7 @@ func execute(root *cobra.Command, args []string) error {
 	}
 	switch {
 	case cmd == root && strings.HasPrefix(err.Error(), "unknown command"):
-		return fmt.Errorf("%w. Choose one of %s", err, subNames(root))
+		return unknownRoot(root, err)
 	case strings.Contains(err.Error(), "arg(s)") && strings.Contains(err.Error(), "received"):
 		if cmd.Name() == "fmt" && cmd.Flags().NArg() > 1 {
 			return fmt.Errorf("%w. To format one sheet use sheets fmt %s --sheet %s", err, fileArgument(cmd.Flags().Arg(0)), shellQuote(cmd.Flags().Arg(1)))
@@ -53,4 +62,10 @@ func execute(root *cobra.Command, args []string) error {
 		return fmt.Errorf("%w. Usage: %s", err, cmd.UseLine())
 	}
 	return err
+}
+
+func unknownRoot(root *cobra.Command, err error) error {
+	// Cobra may already have appended a multiline list of suggestions.
+	first, _, _ := strings.Cut(err.Error(), "\n")
+	return fmt.Errorf("%s. Choose one of %s", first, subNames(root))
 }

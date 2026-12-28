@@ -399,6 +399,9 @@ func (a *app) executeStep(file string, st step, line *lineOutput) error {
 func subNames(c *cobra.Command) string {
 	var names []string
 	for _, s := range c.Commands() {
+		if s.Hidden {
+			continue
+		}
 		names = append(names, s.Name())
 	}
 	return strings.Join(names, ", ")

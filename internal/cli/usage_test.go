@@ -33,6 +33,9 @@ func TestUnknownCommands(t *testing.T) {
 		wantError([]string{group.Name(), "typo", "b.xlsx", "--json"}, names...)
 		wantError([]string{"--json", group.Name(), "typo", "b.xlsx"}, names...)
 	}
+	wantError([]string{"help", "typo", "--json"}, "read", "sheet")
+	wantError([]string{"--json", "help", "sheet", "typo"}, "rename", "move")
+	wantError([]string{"completion", "typo", "--json"}, "bash", "zsh")
 	wantError([]string{"typo", "--json"}, "read", "sheet")
 	wantError([]string{"--json", "typo"}, "read", "sheet")
 	wantError([]string{"read", "--badflag", "--json"}, "badflag")
