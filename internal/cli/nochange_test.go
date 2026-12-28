@@ -283,6 +283,7 @@ func TestStyledEntries(t *testing.T) {
 			for _, line := range []string{
 				"set B S!B3 4", "write B S!B3", "query B 'SELECT Name, Qty FROM S' --into S!A1",
 				"do B 'set S!B2 1' 'set S!B3 4'",
+				"do B 'set S!B3 17' 'set S!B3 4'",
 				`script B -e 'workbook.getWorksheet("S").getRange("A3:B3").setValues([["def",4]])'`,
 			} {
 				checkEmptySave(t, file, before, n, line, false)

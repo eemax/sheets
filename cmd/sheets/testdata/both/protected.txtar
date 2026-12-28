@@ -48,7 +48,7 @@ stdout '^warning: Rows is protected, and Excel would refuse this edit: rows with
 
 # A batch says it once, with the cells where they are at its end.
 cp protected.xlsx b.xlsx
-exec sheets do b.xlsx 'set Plan!A3 ink' 'rows insert Plan!2' 'set Plan!A5 mug Plan!B4 8' 'set Rows!A1 Thing'
+exec sheets do b.xlsx 'set Plan!A3 paint' 'rows insert Plan!2' 'set Plan!A5 mug Plan!B4 8' 'set Rows!A1 Thing'
 stdout -count=1 '^warning:'
 stdout '^warning: Plan is protected, and Excel would refuse this edit: 2 cells are locked \(A4, A5\); rows may not be inserted\. Rows is protected, and Excel would refuse this edit: A1 is locked$'
 

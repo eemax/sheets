@@ -115,7 +115,16 @@ func sameParts(before, after []byte, base *State) bool {
 	// original file. Its first stamp, references to that stamp and
 	// workbook calculation settings appear together on disk. Defer
 	// comparison of those parts to the actual files.
-	if beside && !base.FromFile() && a.files["docprops/custom.xml"] == nil && b.files["docprops/custom.xml"] != nil {
+	if a.files["docprops/custom.xml"] == nil && b.files["docprops/custom.xml"] != nil {
+		if !beside {
+			return a.onlyFirstStamp(b)
+		}
+		if a.files["xl/sharedstrings.xml"] == nil && b.files["xl/sharedstrings.xml"] != nil {
+			for _, name := range []string{"xl/sharedstrings.xml", "xl/_rels/workbook.xml.rels"} {
+				delete(a.files, name)
+				delete(b.files, name)
+			}
+		}
 		for _, name := range []string{"docprops/custom.xml", "[content_types].xml", "_rels/.rels", "xl/workbook.xml"} {
 			delete(a.files, name)
 			delete(b.files, name)
@@ -418,3 +427,94 @@ func withinTexts(d *xml.Decoder, n int) bool {
 		}
 	}
 }
+
+// A batch may type a number and put it back before its first save.
+// Recognize only the additions our two writers make in a book without
+// formulas. With formulas the stamp itself could change what is trusted.
+func (a *pkg) onlyFirstStamp(b *pkg) bool {
+	const custom = "docprops/custom.xml"
+	const shared = "xl/sharedstrings.xml"
+	addedStrings := a.files[shared] == nil && b.files[shared] != nil
+	extra := 1
+	if addedStrings {
+		extra++
+	}
+	if len(b.files) != len(a.files)+extra {
+		return false
+	}
+	for name, f := range a.files {
+		g := b.files[name]
+		if g == nil || g.Name != f.Name || versionless(&f.FileHeader) != versionless(&g.FileHeader) {
+			return false
+		}
+		switch name {
+		case "xl/workbook.xml", "_rels/.rels", "[content_types].xml", "xl/_rels/workbook.xml.rels":
+		default:
+			if f.CRC32 != g.CRC32 || f.UncompressedSize64 != g.UncompressedSize64 {
+				return false
+			}
+		}
+	}
+	st := b.stampOn()
+	if st == nil || st.legacyModes || st.unsure != "" || !b.vouches(st) {
+		return false
+	}
+	got, err := b.raw(custom)
+	want := setStamp([]byte(customXML), st.want, "")
+	if err != nil || !bytes.Equal(got, want) && !bytes.Equal(got, bytes.Replace(want, []byte(` standalone="yes"`), nil, 1)) {
+		return false
+	}
+	if addedStrings {
+		got, err = b.raw(shared)
+		if err != nil || string(got) != xml.Header+`<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0" uniqueCount="0"></sst>` {
+			return false
+		}
+	}
+	for name := range a.files {
+		u, err := a.raw(name)
+		v, e := b.raw(name)
+		if err != nil || e != nil {
+			return false
+		}
+		switch name {
+		case "xl/workbook.xml":
+			if bytes.Contains(u, []byte("fullCalcOnLoad")) {
+				return false
+			}
+			v = fullCalcBool.ReplaceAll(v, []byte(`${1}fullCalcOnLoad="1"`))
+			flag := []byte(` fullCalcOnLoad="1"`)
+			if !bytes.Contains(calcPrEl.Find(v), flag) || !bytes.Equal(u, bytes.Replace(v, flag, nil, 1)) {
+				return false
+			}
+		case "_rels/.rels":
+			if !bytes.Equal(addCustomRel(u), v) && !bytes.Equal(u, firstPropsRel.ReplaceAll(v, nil)) {
+				return false
+			}
+		case "xl/_rels/workbook.xml.rels":
+			if addedStrings {
+				v = firstStringsRel.ReplaceAll(v, nil)
+			}
+			if !bytes.Equal(u, v) {
+				return false
+			}
+		case "[content_types].xml":
+			if addedStrings {
+				v = bytes.Replace(v, []byte(`<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"></Override>`), nil, 1)
+			}
+			if !bytes.Equal(addCustomType(u), v) && !bytes.Equal(u, bytes.Replace(v, []byte(`<Override PartName="/docProps/custom.xml" ContentType="`+customType+`"></Override>`), nil, 1)) {
+				return false
+			}
+		default:
+			if !bytes.Equal(u, v) || strings.HasPrefix(name, "xl/worksheets/") && formulaTag.Match(u) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var (
+	firstPropsRel   = regexp.MustCompile(`<Relationship Id="rId[0-9]+" Target="/docProps/custom\.xml" Type="http://schemas\.openxmlformats\.org/officeDocument/2006/relationships/custom-properties"></Relationship>`)
+	firstStringsRel = regexp.MustCompile(`<Relationship Id="rId[0-9]+" Target="/xl/sharedStrings\.xml" Type="http://schemas\.openxmlformats\.org/officeDocument/2006/relationships/sharedStrings"></Relationship>`)
+	formulaTag      = regexp.MustCompile(`<(?:[^<>\s:]+:)?f[\s/>]`)
+)

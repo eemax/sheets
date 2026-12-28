@@ -98,7 +98,8 @@ exec sheets validate book.xlsx Facts!F6 date '>= 2026-01-01'
 exec sheets validate book.xlsx Facts!F7 whole '<= 9'
 exec sheets do book.xlsx -f batch.txt
 stdout '^saved book.xlsx: 50 commands$'
-stdout '^change: 40 cells written, 6 values moved, 6 new errors, 9 new unknowns, 6 features lost, lint \+6 errors$'
+# Facts!C4 already holds 3 after the sort. Retyping it writes nothing.
+stdout '^change: 39 cells written, 6 values moved, 6 new errors, 9 new unknowns, 6 features lost, lint \+6 errors$'
 stdout '^moved: Facts!D2 0 → 5, Facts!D3 0 → 12, Facts!D4 6 → 21, Facts!D5 0 → 32, Summary!A1 6 → 70 and 1 more$'
 stdout '^new errors: Facts!J4 #DIV/0!, Facts!J5 #DIV/0!, Facts!J6 #N/A, Facts!J7 #DIV/0!, Facts!J8 #NUM! and 1 more$'
 stdout '^unknown: .*: circular reference'
