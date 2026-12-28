@@ -1,0 +1,14 @@
+# Desktop Excel, sort A1:C3 with header yes, key A ascending. The empty
+# cells in C trade formats with their rows. The ones beside them in D stay.
+exec sheets set b.xlsx S!A1 Key S!B1 Qty S!A2 b S!B2 2 S!A3 a S!B3 1
+exec sheets style b.xlsx S!B2:D2 format=0.00
+exec sheets style b.xlsx S!B3:D3 format=0.000
+exec sheets sort b.xlsx S!A1:C3 Key
+exec sheets style b.xlsx S!C2 --show
+stdout 'format=0.000$'
+exec sheets style b.xlsx S!D2 --show
+stdout 'format=0.00$'
+exec sheets style b.xlsx S!C3 --show
+stdout 'format=0.00$'
+exec sheets style b.xlsx S!D3 --show
+stdout 'format=0.000$'

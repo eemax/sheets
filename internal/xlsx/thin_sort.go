@@ -202,16 +202,6 @@ func (e *Editor) sortRows(sheet string, r grid.Range, perm, to []int) (bool, err
 		}
 	}
 
-	for row, col := range touched.All() {
-		if e.changed.Has(key, row, col) {
-			continue
-		}
-		if c := t.sh.At(row, col); c == nil || c.Formula == "" && (c.IsEmpty() || c.Kind == grid.Text && c.Text == "") {
-			e.wasEmpty.Add(key, sheet, row, col)
-		} else {
-			e.wasEmpty.Drop(key, row, col)
-		}
-	}
 	type carriedCell struct {
 		row, col int
 		was      *taken

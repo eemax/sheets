@@ -148,7 +148,7 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 		}
 		part, touched, ok = sortPart(read, r, used, p.perm, func(row, col int) string { return now.Get(row, col).Formula })
 	}
-	if !ok || s.restyles(sheet, sh, touched) {
+	if !ok {
 		return none, errUpgrade
 	}
 
@@ -193,27 +193,6 @@ func qualified(ts []tableNow, text string, row, col int) string {
 		}
 	}
 	return text
-}
-
-// restyles tells whether recorded styling is over a cell the sort reached that
-// was empty: it is laid over it anew (see Editor.restyleWritten).
-func (s *StreamEditor) restyles(sheet string, sh *grid.Sheet, touched *CellSet) bool {
-	recs, _, err := rawRecords(s.data)
-	if err != nil {
-		return true
-	}
-	for _, rec := range recs {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
-			continue
-		}
-		for row, col := range touched.All() {
-			if c := sh.At(row, col); (c == nil || c.IsEmpty()) &&
-				slices.ContainsFunc(rec.Areas, func(a grid.Range) bool { return a.Contains(row, col) }) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // partRow is a row of a sheet's part: its opening tag, and its cells.

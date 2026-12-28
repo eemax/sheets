@@ -338,6 +338,10 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 		res.Notes = append(res.Notes, "each group went whole, in its order, with the row that sums it up, as in Excel")
 	}
+	// A sort starts with asSaved. Everything it put in an empty cell
+	// came with its own look, even another blank. Reapplying the style
+	// recorded at its destination would undo that part of the sort.
+	e.wasEmpty = Marks{}
 	e.recordSort(sheet, r, to)
 	// Comment threads follow their rows when saved.
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: func(row, col int) (int, int, bool) {
