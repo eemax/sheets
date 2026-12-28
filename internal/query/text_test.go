@@ -112,6 +112,27 @@ func TestTextKeysInJoins(t *testing.T) {
 	}
 }
 
+func TestTextLikeTheNumberSought(t *testing.T) {
+	wb := withCodes()
+	for where, want := range map[string]string{
+		"score=7":                 "read as 7: 2, first at D3",
+		"score=12E5":              "read as 12E5: 1, first at D5",
+		"1200000 == name;":        "read as 1200000: 1, first at A4",
+		"score=2":                 "",
+		"score='7'":               "",
+		"score=7 AND n=10":        "",
+		"score=7*2":               "",
+		"score<>7":                "",
+		"score=cast('7' as real)": "",
+	} {
+		r := ask(t, wb, "SELECT score FROM T WHERE "+where)
+		notes := strings.Join(r.Notes, "; ")
+		if !strings.Contains(notes, want) || want == "" && strings.Contains(notes, "read as ") {
+			t.Errorf("%s: %s, want %q", where, notes, want)
+		}
+	}
+}
+
 func TestCastCountsText(t *testing.T) {
 	for expr, want := range map[string]string{
 		"sum(cast(score as real)), max(cast(score as numeric)), avg(cast(score as real))":  "1.200026e+06 1200000 240005.2",

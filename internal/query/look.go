@@ -42,6 +42,7 @@ type source struct {
 	qualify                 bool // another table has the same column
 	keepTypes               bool // no SQLite affinity between join keys
 	dated                   bool
+	sought                  *textCount
 	first                   []string // of the words, for a note
 	none                    []noneAt
 
@@ -163,12 +164,16 @@ func examine(ctx context.Context, q string, read []*Table) *looked {
 			all = all || !times && !(i > 1 && l.ts[i-1].is("(") && l.ts[i-2].low == "count")
 		}
 	}
+	column, target := l.soughtNumber()
 	for _, t := range read {
 		for _, c := range t.Columns {
 			s := &source{t: t, c: c, n: len(l.list), used: all || names[strings.ToLower(c.Name)]}
 			l.list = append(l.list, s)
 			l.sources[t] = append(l.sources[t], s)
 			k := strings.ToLower(c.Name)
+			if k == column {
+				s.sought = target
+			}
 			l.columns[k] = append(l.columns[k], s)
 			l.named[k] = append(l.named[k], s)
 		}
@@ -235,8 +240,9 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 						}
 						continue
 					}
-					if numberIn(v) != nil {
+					if n := numberIn(v); n != nil {
 						s.numericText++
+						s.sought.see(n, r)
 					}
 					if s.words++; s.words <= 2 {
 						s.first = append(s.first, example())
@@ -599,6 +605,9 @@ func (s *source) aboutText() string {
 	}
 	if s.numericText > 0 {
 		examples += fmt.Sprintf("; text cells: %d, numeric-looking: %d", s.words, s.numericText)
+		if n := s.sought; n != nil && n.count > 0 {
+			examples += fmt.Sprintf("; read as %s: %d, first at %s", n.literal, n.count, grid.CellName(n.first, s.c.col))
+		}
 	}
 	return what + " (" + examples + ")"
 }
