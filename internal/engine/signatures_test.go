@@ -25,7 +25,7 @@ func TestSignatures(t *testing.T) {
 		if fns[name] == nil || written[name] {
 			t.Errorf("signatures.txt has %s, which the engine does not", name)
 		}
-		if !formula.IsFunction(name) && name != "ISO.CEILING" { // it lists none of its own
+		if !formula.IsFunction(name) { // it lists none of its own
 			t.Errorf("Excel has no function %s", name)
 		}
 	}
