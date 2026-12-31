@@ -191,13 +191,21 @@ func parse(s string, raw bool) Value {
 // file: a text #N/A would be passed over by a sum that the error stops.
 var enterable = map[string]bool{"#N/A": true, "#DIV/0!": true, "#VALUE!": true, "#REF!": true, "#NAME?": true, "#NUM!": true, "#NULL!": true}
 
-// InBook is v as a workbook's cell is given it. Formula literals lose
+// NumberInBook is a number on entry into a workbook. Formula literals lose
 // digits past the 15th before subnormals become zero (engine.typedNumber).
 // The first 15-digit number at or above 2^-1022 is therefore the first
 // that survives entry. Do this here, not in Parse: CSV keeps every bit.
+func NumberInBook(n float64) float64 {
+	if math.Abs(n) < 2.22507385850721e-308 {
+		return 0
+	}
+	return n
+}
+
+// InBook is v as a workbook's cell is given it.
 func (v Value) InBook() Value {
-	if v.Kind == grid.Number && !v.Result && math.Abs(v.Num) < 2.22507385850721e-308 {
-		v.Num = 0
+	if v.Kind == grid.Number && !v.Result {
+		v.Num = NumberInBook(v.Num)
 	}
 	if v.Kind == grid.Error && v.Formula == "" {
 		if !enterable[v.Text] {

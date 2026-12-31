@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/work"
 )
 
@@ -42,6 +43,7 @@ type source struct {
 	qualify                 bool // another table has the same column
 	keepTypes               bool // no SQLite affinity between join keys
 	dated                   bool
+	offset                  bool // text timestamp with a UTC offset
 	sought                  *lookupCount
 	first                   []string // of the words, for a note
 	none                    []noneAt
@@ -234,6 +236,9 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 						continue
 					}
 					s.texts++
+					if !s.offset && input.OffsetTime(v) {
+						s.offset = true
+					}
 					example := func() string {
 						return fmt.Sprintf("%s %q", grid.CellName(r, s.c.col), grid.Truncate(v, 20))
 					}
@@ -718,6 +723,9 @@ func (l *looked) rewrite() {
 	l.sortEdits()
 	l.keyed()
 	for _, s := range l.list {
+		if s.offset {
+			l.note("%s: timestamps with a UTC offset compare and sort by spelling, not by instant. SQL date functions can return NULL (e.g. for +0000). Convert to one UTC format first", s.said())
+		}
 		if s.used && s.elapsed > 0 && l.decides[s] {
 			l.note("%s holds elapsed time, which is a number of days in what SQL calculates: %s*24 is hours", s.said(), Quote(s.c.Name))
 		}

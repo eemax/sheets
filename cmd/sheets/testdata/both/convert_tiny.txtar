@@ -1,0 +1,13 @@
+# Enter numbers at workbook precision only on the way into a workbook.
+exec sheets convert data.csv same.csv
+cmp data.csv same.csv
+exec sheets convert data.csv book.xlsx
+stdout '3 numbers.*zero.*data!A2'
+exec sheets set book.xlsx data!E2 '=A2*1E307' F2 '=A2=1E-308' G2 '=B2=0' H2 '=C2=0' I2 '=D2*1E307>0'
+exec sheets read book.xlsx data!E2:I2 --format tsv
+stdout '^0\tTRUE\tTRUE\tTRUE\tTRUE$'
+cmp data.csv same.csv
+
+-- data.csv --
+A,B,C,D
+1E-308,-1E-308,2.2250738585072014E-308,2.22507385850721E-308

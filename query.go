@@ -32,6 +32,11 @@ type Answer struct {
 //	sheets.Query("SELECT o.Item, o.Units * p.Price FROM orders.Sheet1 o JOIN prices.List p ON p.Item = o.Item",
 //		map[string]*sheets.Workbook{"orders": orders, "prices": prices})
 //
+// Sheet columns compare text without regard to case like UNIQUE, including
+// in WHERE, JOIN, GROUP BY, DISTINCT and ORDER BY. For exact spelling use
+// Name COLLATE BINARY <> upper(Name). SQLite expressions such as trim(Name)
+// lose the column's collation; use trim(Name) COLLATE sheets_text to restore it.
+//
 // All is read as the workbooks stand, changes not saved yet too, and nothing is
 // written: not to them, and not to the disk. Every row is given; LIMIT in the SQL takes
 // fewer. Up to ten workbooks can be read by one statement, of any number given.

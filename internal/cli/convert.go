@@ -10,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
@@ -91,14 +92,17 @@ encoding and line breaks; formatting needs .xlsx.`,
 					}
 					return fmt.Errorf("%s is already a %s workbook. To duplicate it, keep the same extension", from, source)
 				}
+				res.Warnings = append(append(res.Warnings, keptIn(wb)...), a.formulaTexts(wb, from, to)...)
 				for _, s := range wb.Sheets {
 					u := s.Used()
 					res.Sheet, res.Rows, res.Cols = s.Name, u.R2, u.C2
 					if u.Empty() {
 						res.Rows, res.Cols = 0, 0
 					}
+					if warning := enterNumbers(s, u); warning != "" {
+						res.Warnings = append(res.Warnings, warning)
+					}
 				}
-				res.Warnings = append(append(res.Warnings, keptIn(wb)...), a.formulaTexts(wb, from, to)...)
 				if out, err = xlsx.FromWorkbookAs(wb, to); err != nil {
 					return err
 				}
@@ -232,6 +236,27 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
 	f.BoolVar(&replace, "replace", false, "replace an existing destination instead of requiring a new name")
 	return cmd
+}
+
+// The stream writer takes cells directly, without the editors' InBook
+// step. Apply the same rule to this sheet freshly parsed from the CSV.
+func enterNumbers(s *grid.Sheet, used grid.Range) string {
+	var tiny int
+	var first string
+	s.Each(used, func(r, col int, c *grid.Cell) {
+		if c.Kind != grid.Number || c.Num == 0 || input.NumberInBook(c.Num) != 0 {
+			return
+		}
+		if tiny == 0 {
+			first = grid.QuoteSheet(s.Name) + "!" + grid.CellName(r, col)
+		}
+		tiny++
+		c.Num = 0
+	})
+	if tiny == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s too small for Excel, stored as zero (first at %s)", plural(tiny, "number"), first)
 }
 
 // replaced says what stands where a file is to go; "" for nothing, or the same.

@@ -16,7 +16,9 @@ import (
 // compares. In a sheet a text among numbers is "n/a" or "tbd", which is neither. So a query
 // is given with these around what may be such a text; a person never sees them (unwrapped).
 const (
-	asKeyValue = "sheets_key"     // compare without converting either side
+	// Unary + removes SQLite's column affinity without removing its
+	// collation as an identity function would. Tag it for unwrapped.
+	asKeyValue = "+/*sheets_key*/"
 	asNumber   = "sheets_num"     // an actual number; else NULL
 	asLiteral  = "sheets_literal" // quoted number in a numeric test, not a cell
 	asDay      = "sheets_day"     // a date or a time; else NULL
@@ -27,10 +29,11 @@ const (
 )
 
 // SQLite already compares numeric keys at full precision and fields
-// separately. On columns from a sheet, give GROUP BY, DISTINCT and
-// joins the text equality of UNIQUE too. Unlike SQLite's NOCASE this
+// separately. Sheet columns have the text equality of UNIQUE for all
+// comparisons, not just grouping and joins. Unlike SQLite's NOCASE this
 // sees the whole text, including what comes after an embedded NUL.
-// An explicit COLLATE (e.g. BINARY for exact spellings) still wins.
+// SQLite's own rules apply: COLLATE BINARY asks for exact spellings;
+// trim(name) has no collation unless given one with COLLATE sheets_text.
 const sheetCollation = "sheets_text"
 
 func init() {
@@ -45,7 +48,6 @@ func init() {
 			return fn(args[0]), nil
 		})
 	}
-	one(asKeyValue, func(v driver.Value) driver.Value { return v })
 	one(asNumber, func(v driver.Value) driver.Value {
 		if _, ok := v.(string); ok {
 			return nil
