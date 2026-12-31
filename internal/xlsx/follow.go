@@ -42,7 +42,7 @@ type follower struct {
 	home    string // the sheet's name as opened ("" for the workbook's own parts)
 	steps   []followStep
 	copied  bool // it is a copy, made since
-	columns bool // a column edit invalidated the optional row spans
+	columns int  // first column whose movement can invalidate a row span
 }
 
 func (w *follower) add(s followStep) { w.steps = append(w.steps, s) }
@@ -283,8 +283,18 @@ func (w *follower) sheet(b []byte) []byte {
 		}
 	}
 	head, was := w.dataTables(b[:i]), b[i:]
-	if w.columns && bytes.Contains(head, []byte(` spans="`)) {
-		head = rowTag.ReplaceAllFunc(head, func(tag []byte) []byte { return spansAttr.ReplaceAll(tag, nil) })
+	if w.columns != 0 && bytes.Contains(head, []byte(` spans="`)) {
+		head = rowTag.ReplaceAllFunc(head, func(tag []byte) []byte {
+			return spansAttr.ReplaceAllFunc(tag, func(attr []byte) []byte {
+				_, tail, ok := strings.Cut(string(attr), ":")
+				if ok {
+					if last, err := strconv.Atoi(strings.TrimSuffix(tail, `"`)); err == nil && last < w.columns {
+						return attr
+					}
+				}
+				return nil
+			})
+		})
 	}
 	now := w.tail(customViews.ReplaceAllFunc(was, w.viewFilters))
 	if len(head) == i && bytes.Equal(now, was) {

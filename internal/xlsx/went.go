@@ -43,7 +43,9 @@ func (w *Went) Beside(sh *grid.Sheet) {
 // recordOp notes a change of rows, columns or sheets.
 func (e *Editor) recordOp(op LineOp) {
 	if w := e.patches.follow[op.Sheet]; w != nil && op.Cols && op.N != 0 {
-		w.columns = true
+		if w.columns == 0 || op.At < w.columns {
+			w.columns = op.At
+		}
 	}
 	e.lineOps = append(e.lineOps, op)
 	e.given = op.MoveGiven(e.given)
