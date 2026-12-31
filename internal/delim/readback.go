@@ -290,6 +290,9 @@ func (w *writer) checked(rows int) ([]byte, *loss, error) {
 	if f.Open > 0 {
 		return nil, nil, input.OpenQuote(f.Open)
 	}
+	if f.directive != "" && (w.f == nil || w.f.directive == "") {
+		return nil, nil, fmt.Errorf("the first row would be read as a sep= directive, not as data; nothing was saved. Quote the first field or keep a heading above it")
+	}
 	if !w.d.Plain && f.text != string(w.out) {
 		return nil, nil, fmt.Errorf("the file's encoding or byte order mark would change its text on reading it back; nothing was saved. Convert the file to .xlsx to keep the text")
 	}

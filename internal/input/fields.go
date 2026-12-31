@@ -1,6 +1,9 @@
 package input
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Fields splits delimited text into rows and fields, for every way in: a CSV file, a .tsv
 // one, what is given on standard input. As Excel has it, a field that begins with a quote is
@@ -11,6 +14,27 @@ import "strings"
 type Fields struct {
 	Sep string
 	CR  bool // a carriage return alone ends a line too (see BareCR)
+}
+
+// Separator reads Excel's sep= directive, if it is the entire first
+// line after the byte order mark. The result includes the length of the
+// line break; a quoted field or a longer line is ordinary data.
+func Separator(text string) (sep rune, skip int) {
+	if len(text) < 5 || !strings.EqualFold(text[:4], "sep=") {
+		return 0, 0
+	}
+	sep, n := utf8.DecodeRuneInString(text[4:])
+	if sep == utf8.RuneError || sep == '"' || sep < ' ' && sep != '\t' {
+		return 0, 0
+	}
+	end := 4 + n
+	if end == len(text) {
+		return sep, end
+	}
+	if br := (Fields{CR: true}).Break(text[end:]); br > 0 {
+		return sep, end + br
+	}
+	return 0, 0
 }
 
 // BareCR tells whether text holds a carriage return with no line feed after it, which ends a

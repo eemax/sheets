@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 )
 
 // writer writes a sheet as a delimited file, over the one it was read from where
@@ -64,6 +65,12 @@ func (w *writer) fresh(rows int) error {
 
 // field writes one, in quotes or as it is.
 func (w *writer) field(t string, quoted bool) {
+	if len(w.out) == 0 && !w.d.Tabs {
+		// A first value, alone or with an empty second field, can
+		// otherwise turn into a separator directive.
+		_, skip := input.Separator(t)
+		quoted = quoted || skip > 0 || strings.EqualFold(t, "sep=")
+	}
 	// Another stray mark in a new value could make a one-column file
 	// look split. Quote that value, not the rows we left alone.
 	protect := w.fix.quote || w.limit == 1
@@ -172,6 +179,12 @@ func (w *writer) withBlanks(is []rowNow) []rowNow {
 
 func (w *writer) rows(is []rowNow) error {
 	w.is = is
+	if line := w.f.directive; line != "" {
+		w.out = append(w.out, line...)
+		if len(is) > 0 && !strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, "\r") {
+			w.out = append(w.out, w.nl...)
+		}
+	}
 	for r, now := range is {
 		last := r == len(is)-1 && w.f.tail == ""
 		if err := w.row(r+1, now, last); err != nil {

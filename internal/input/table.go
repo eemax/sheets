@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -59,6 +60,15 @@ func Records(data []byte, format string, raw bool) ([][]string, string, error) {
 }
 func tableRecords(data []byte, format string, raw bool) ([][]string, string, error) {
 	data = bytes.TrimPrefix(data, bom)
+	sep, skipped := ",", 0
+	if format == "" || format == "auto" || format == "csv" {
+		// At most four letters, a separator and CRLF. Don't copy a
+		// whole file to look at its first line.
+		if mark, skip := Separator(string(data[:min(len(data), 4+utf8.UTFMax+2)])); skip > 0 {
+			format, sep, skipped = "csv", string(mark), 1
+			data = data[skip:]
+		}
+	}
 	if format == "" || format == "auto" {
 		format = sniff(data)
 	}
@@ -66,16 +76,19 @@ func tableRecords(data []byte, format string, raw bool) ([][]string, string, err
 	case "json":
 		return nil, format, nil
 	case "csv":
-		if !raw {
+		if sep == "," && !raw {
 			data = quoteFormulas(data)
 		}
-		recs, err := records(data, ",")
-		return recs, format, err
 	case "tsv":
-		recs, err := records(data, "\t")
-		return recs, format, err
+		sep = "\t"
+	default:
+		return nil, "", fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
 	}
-	return nil, "", fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
+	rows, open := Fields{Sep: sep}.Rows(string(data))
+	if open > 0 {
+		return nil, format, OpenQuote(open + skipped)
+	}
+	return rows, format, nil
 }
 
 // CSV writes rows so that Records gives them back from it, read as CSV. An empty row is ""
@@ -83,7 +96,11 @@ func tableRecords(data []byte, format string, raw bool) ([][]string, string, err
 func CSV(rows [][]string) []byte {
 	var out bytes.Buffer
 	w := csv.NewWriter(&out)
-	for _, r := range rows {
+	for i, r := range rows {
+		if i == 0 && len(r) == 2 && strings.EqualFold(r[0], "sep=") && r[1] == "" {
+			out.WriteString(`"` + r[0] + `",` + "\n") // data, not a directive
+			continue
+		}
 		if len(r) > 1 {
 			w.Write(r) // into memory: it cannot fail
 			continue
@@ -130,16 +147,6 @@ func quotedColumn(t []byte) bool {
 		}
 	}
 	return true
-}
-
-// records splits text (Fields). A quote that is never closed has the rest of the text in its
-// field, which nobody means: it is refused.
-func records(data []byte, sep string) ([][]string, error) {
-	rows, open := Fields{Sep: sep}.Rows(string(data))
-	if open > 0 {
-		return nil, OpenQuote(open)
-	}
-	return rows, nil
 }
 
 // OpenQuote refuses text with a quote that opens on a line and is never closed.

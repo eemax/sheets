@@ -1,0 +1,44 @@
+# A separator directive isn't a row. Keep it through edits, even when
+# one column is all that is left, with decimal commas in that column.
+exec sheets read costs.csv --json
+stdout '"Key","Cost"'
+stdout '"A",12.5'
+! stdout 'sep='
+exec sheets query costs.csv 'SELECT SUM(Cost) FROM costs'
+stdout '^22.5$'
+exec sheets set costs.csv B2 33
+cmp costs.csv edited.csv
+exec sheets convert costs.csv prices.xlsx
+exec sheets read prices.xlsx costs!B2 --format csv
+stdout '^33$'
+exec sheets convert prices.xlsx back.csv --like costs.csv
+cmp back.csv edited.csv
+exec sheets cols delete costs.csv A
+cmp costs.csv single.csv
+exec sheets query costs.csv 'SELECT SUM(Cost) FROM costs'
+stdout '^43$'
+exec sheets set costs.csv A2 25.5
+cmp costs.csv single-edited.csv
+exec sheets undo costs.csv
+cmp costs.csv single.csv
+
+-- costs.csv --
+sep=;
+Key;Cost
+A;12,50
+B;10,00
+-- edited.csv --
+sep=;
+Key;Cost
+A;33,00
+B;10,00
+-- single.csv --
+sep=;
+Cost
+33,00
+10,00
+-- single-edited.csv --
+sep=;
+Cost
+25,50
+10,00

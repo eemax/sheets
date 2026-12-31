@@ -59,6 +59,9 @@ type File struct {
 	width  int    // the usual number of fields in a row
 	used   int    // the last column with a field that is not empty
 	offset bool   // a timestamp with a UTC offset
+	// The sep= line belongs to the file, not the sheet. Keep its
+	// spelling and line break even when the first row changes.
+	directive string
 	// sheet and looks are its values, once made to be edited (Editing), and
 	// the format each was written in, by its cell's Fmt. Encode compares
 	// with them: nothing may change them.
@@ -184,15 +187,18 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 	} else {
 		f.Dialect.Tabs = strings.EqualFold(filepath.Ext(path), ".tsv")
 	}
-	// An edit does not turn a guess into knowledge. The next version
-	// may still be ambiguous, or its new rows may settle the question.
-	if known == nil || known.guess != "" {
+	at := 0
+	if sep, skip := input.Separator(text); !f.Dialect.Tabs && skip > 0 {
+		f.Dialect.Comma, f.Dialect.guess = sep, ""
+		f.directive, at = text[:skip], skip
+	} else if known == nil || known.guess != "" {
+		// An edit does not turn a guess into knowledge. The next version
+		// may still be ambiguous, or its new rows may settle the question.
 		f.Dialect.Comma, f.Dialect.guess = sniff(text, f.Dialect.Tabs)
 	}
 	f.in.Sep = string(f.Dialect.Comma)
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
 	widths := map[int]int{}
-	at := 0
 	for {
 		// A blank line is an empty row, but after the last one.
 		blanks := len(f.rows)
@@ -230,6 +236,9 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 		end := f.tail
 		if len(f.rows) > 0 {
 			_, _, end = f.raws(0, nil)
+		}
+		if end == "" && f.directive != "" {
+			end = f.directive[4+len(f.in.Sep):]
 		}
 		end = end[:f.in.Break(end)]
 		f.Dialect.CRLF, f.Dialect.CR = end == "\r\n", end == "\r"
