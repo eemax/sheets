@@ -863,7 +863,7 @@ func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[s
 		return nil, err
 	}
 	// What Excel would refuse of it is said now, by the full way, not when it is saved.
-	if fixed, clean, err := guardSaying("", data, st.rowless, nil, true, func(_, _ string) {}); err != nil || !clean || !sameBytes(fixed, st.rowless) {
+	if fixed, clean, err := guardParts("", data, st.rowless, nil, true, nil, false); err != nil || !clean || !sameBytes(fixed, st.rowless) {
 		r.whole("Excel would refuse the file as it is")
 		return nil, errThin
 	}

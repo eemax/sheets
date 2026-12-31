@@ -22,7 +22,7 @@ func (o *opening) cleanDeleted(data []byte) ([]byte, error) {
 	if err := o.cleanParts(parts); err != nil {
 		return nil, fmt.Errorf("checking for leftover parts: %w", err)
 	}
-	if err := o.cleanTexts(parts); err != nil {
+	if err := o.cleanTexts(parts, nil); err != nil {
 		return nil, fmt.Errorf("checking for leftover text: %w", err)
 	}
 	if len(parts) == 0 {
@@ -76,7 +76,13 @@ func walkSaved(b []byte, visit func(*scanner, int, int)) error {
 			return err
 		}
 		if x.dec != nil {
-			visit(x, x.pos+start, x.pos+int(x.dec.InputOffset()))
+			end := x.pos + int(x.dec.InputOffset())
+			start += x.pos
+			// RawToken may have skipped a comment or processing instruction.
+			if x.kind == startToken {
+				start += bytes.LastIndexByte(b[start:end], '<')
+			}
+			visit(x, start, end)
 		} else {
 			visit(x, start, x.pos)
 		}
@@ -85,7 +91,7 @@ func walkSaved(b []byte, visit func(*scanner, int, int)) error {
 
 var bookNumber = regexp.MustCompile(`\[([0-9]+)\]`)
 
-func (o *opening) cleanTexts(parts map[string][]byte) error {
+func (o *opening) cleanTexts(parts map[string][]byte, shared []byte) error {
 	sst := strings.ToLower(o.rel("/sharedStrings"))
 	var links []string
 	if o.rel("/externalLink") != "" {
@@ -95,13 +101,19 @@ func (o *opening) cleanTexts(parts map[string][]byte) error {
 		return nil
 	}
 	var used []bool
-	var shared []byte
+
 	if sst != "" {
 		var err error
-		if shared, err = o.p.readSized(sst); err != nil {
-			return err
+		if shared == nil {
+			if shared, err = o.p.readSized(sst); err != nil {
+				return err
+			}
 		}
-		used = make([]bool, bytes.Count(shared, []byte("<si")))
+		items := bytes.Count(shared, []byte("<si"))
+		if items == 0 && len(links) == 0 && !bytes.Contains(shared, []byte(":si")) {
+			return nil
+		}
+		used = make([]bool, items)
 	}
 	inUse := make([]bool, len(links))
 	scan := func(part string, cells bool) error {
@@ -161,7 +173,7 @@ func (o *opening) cleanTexts(parts map[string][]byte) error {
 	}
 	if len(links) > 0 {
 		for key := range o.p.files {
-			if _, gone := parts[key]; gone {
+			if patch, changed := parts[key]; changed && patch == nil {
 				continue
 			}
 			if key == strings.ToLower(o.wbPath) || strings.HasSuffix(key, ".xml") && (strings.Contains(key, "/tables/") || strings.Contains(key, "/charts/") || strings.Contains(key, "/drawings/")) {

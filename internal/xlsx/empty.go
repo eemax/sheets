@@ -149,10 +149,7 @@ func sameParts(before, after []byte, base *State) bool {
 			otherStamp = true
 		case "_rels/.rels", "xl/workbook.xml":
 		case "xl/sharedstrings.xml":
-			if g.UncompressedSize64 <= f.UncompressedSize64 {
-				return false
-			}
-			extraTexts = true
+			extraTexts = g.UncompressedSize64 > f.UncompressedSize64
 		default:
 			if beside && strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml") {
 				// The used range on a sheet without its rows is provisional.
@@ -206,7 +203,16 @@ func sameParts(before, after []byte, base *State) bool {
 		// else in that part (including the list of unknowns) is identical.
 		switch name {
 		case "xl/sharedstrings.xml":
-			if !extraTexts || !a.unusedTexts(u, v) {
+			if !extraTexts && len(stringsChanged) > 0 {
+				// A text restored inline by a later command can have lost
+				// its shared slot. Prove the change is exactly what collecting
+				// unused slots from the old table would do on the new sheets.
+				o, err := openPackage(after)
+				parts := map[string][]byte{}
+				if err != nil || o.cleanTexts(parts, u) != nil || !bytes.Equal(parts[name], v) {
+					return false
+				}
+			} else if !extraTexts || !a.unusedTexts(u, v) {
 				return false
 			}
 		case "_rels/.rels":

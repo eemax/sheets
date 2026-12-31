@@ -751,19 +751,26 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 // guardSaying is guard; sound, where before is known to hold nothing Excel
 // refuses. clean tells that of after.
 func guardSaying(name string, before, after []byte, known map[uint32][]byte, sound bool, say func(path, note string)) (out []byte, clean bool, err error) {
+	return guardParts(name, before, after, known, sound, say, true)
+}
+
+// A rowless workbook cannot tell us which shared strings are still in use.
+func guardParts(name string, before, after []byte, known map[uint32][]byte, sound bool, say func(path, note string), complete bool) (out []byte, clean bool, err error) {
 	o, err := openPackage(after)
 	if err != nil {
 		return after, false, nil // no workbook: not for this to say
 	}
-	original := after
-	after, err = o.cleanDeleted(after)
-	if err != nil {
-		return nil, false, err
-	}
-	if !sameBytes(after, original) {
-		o, err = openPackage(after)
+	if complete && !sameBytes(before, after) {
+		original := after
+		after, err = o.cleanDeleted(after)
 		if err != nil {
 			return nil, false, err
+		}
+		if !sameBytes(after, original) {
+			o, err = openPackage(after)
+			if err != nil {
+				return nil, false, err
+			}
 		}
 	}
 	o.known = known
