@@ -37,17 +37,14 @@ func TestScriptsHeld(t *testing.T) {
 // heldMain is main, comparing.
 func heldMain() {
 	fault.Loud(true) // else a panic would pass for a refusal
+	if os.Getenv("SHEETS_HELD") == "" || os.Getenv("SHEETS_STREAM") != "always" {
+		main()
+		return
+	}
 	cli.EndOnSignal(os.Stderr)
 	args := os.Args[1:]
-	held := os.Getenv("SHEETS_HELD") != "" && os.Getenv("SHEETS_STREAM") == "always"
-	var stdin []byte
-	if held {
-		stdin, _ = io.ReadAll(os.Stdin)
-	}
-	var compare func(out string, code int) error
-	if held {
-		compare = runHeld(args, stdin)
-	}
+	stdin, _ := io.ReadAll(os.Stdin)
+	compare := runHeld(args, stdin)
 	in := io.Reader(os.Stdin)
 	if len(stdin) > 0 {
 		in = bytes.NewReader(stdin)

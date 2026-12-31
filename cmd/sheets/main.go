@@ -5,7 +5,9 @@ import (
 	"os"
 	"runtime/debug"
 	"slices"
+	"time"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/cli"
 )
 
@@ -17,7 +19,16 @@ func main() {
 		debug.SetGCPercent(40)
 	}
 	cli.EndOnSignal(os.Stderr)
-	os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(cli.Process(stopScript))
+}
+
+// The script has only changed its in-memory batch. Release the claim,
+// but don't wait indefinitely for a stalled disk or stderr pipe.
+func stopScript(report func()) {
+	time.AfterFunc(100*time.Millisecond, func() { os.Exit(1) })
+	claim.Abandon()
+	report()
+	os.Exit(1)
 }
 
 // large tells whether an argument is a file of a quarter of a megabyte or more.

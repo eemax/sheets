@@ -41,6 +41,8 @@ type app struct {
 	json            bool
 	tty             bool
 	dryRun          bool
+	// Only the standalone process can end a script that ignores interrupts.
+	scriptTimeout func(report func())
 	// batch is set for the commands of a batch (sheets do): they print no
 	// next-step hints, and no change report (the batch prints one).
 	batch     bool
@@ -79,7 +81,17 @@ type app struct {
 }
 
 // Main runs the CLI and returns the process exit code.
-func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
+func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runMain(args, stdin, stdout, stderr, nil)
+}
+
+// Process runs the standalone command. On a script that won't stop,
+// scriptTimeout prints the error with report and exits the process.
+func Process(scriptTimeout func(report func())) int {
+	return runMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, scriptTimeout)
+}
+
+func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTimeout func(report func())) (code int) {
 	// Keep the previous version of every file sheets overwrites.
 	command := "sheets " + strings.Join(args, " ")
 	cs := &claims{}
@@ -113,6 +125,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 		return code
 	}
 	a := &app{claims: cs, batchTime: timing, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}
+	a.scriptTimeout = scriptTimeout
 	return a.finish(run(a, args))
 }
 

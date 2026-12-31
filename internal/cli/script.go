@@ -528,10 +528,42 @@ func (s *scriptSession) renamed(from, to string) {
 	s.sheets[strings.ToLower(to)] = r
 }
 
+func scriptTimeoutError(timeout time.Duration) error {
+	return fmt.Errorf("script stopped: the script ran longer than %s (--timeout)", timeout)
+}
+
+// Interrupt stops JavaScript and End reaches workbook calls and their
+// workers. Some built-ins, such as a backtracking regexp, see neither.
+// Give the normal error path a moment to unwind, then have the standalone
+// command exit. A program holding a workbook must wait for the call.
+func (a *app) scriptTimer(timeout time.Duration, end func()) func() {
+	if a.scriptTimeout == nil {
+		timer := time.AfterFunc(timeout, end)
+		return func() { timer.Stop() }
+	}
+	finished, done := make(chan struct{}), make(chan struct{})
+	timer := time.AfterFunc(timeout, func() {
+		defer close(done)
+		end()
+		select {
+		case <-finished:
+		case <-time.After(20 * time.Millisecond):
+			a.scriptTimeout(func() {
+				a.printError(fmt.Errorf("%w; nothing was saved", scriptTimeoutError(timeout)))
+			})
+		}
+	})
+	// Disarm or join the timer before the batch can reach the disk.
+	return func() {
+		if !timer.Stop() {
+			close(finished)
+			<-done
+		}
+	}
+}
+
 // run gives JavaScript, native workbook calls and the final in-memory
-// save the same deadline. Interrupt alone cannot stop a Go method. End
-// reaches those methods and their workers too, without ending a caller
-// that may want to go on using the workbook.
+// save the same deadline.
 func (s *scriptSession) run(name, js string, args []string, timeout time.Duration) (out json.RawMessage, err error) {
 	run := func() {
 		out, err = s.execute(name, js, args)
@@ -547,8 +579,7 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 	w := work.Child()
 	defer context.AfterFunc(work.Context(), w.End)()
 	start := time.Now()
-	timer := time.AfterFunc(timeout, w.End)
-	defer timer.Stop()
+	defer s.a.scriptTimer(timeout, w.End)()
 	defer func() {
 		p := recover()
 		if p != nil {
@@ -558,7 +589,7 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 		}
 		work.Poll() // the parent's cancellation is not a script timeout
 		if time.Since(start) >= timeout {
-			out, err = nil, fmt.Errorf("script stopped: the script ran longer than %s (--timeout)", timeout)
+			out, err = nil, scriptTimeoutError(timeout)
 		} else if p != nil {
 			panic(p)
 		}
