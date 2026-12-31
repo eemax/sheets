@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -17,9 +18,9 @@ import (
 // Opening a file (including one with debris left by another writer) and
 // undoing a save leave every byte alone. At the next save, only unreferenced
 // data goes. In particular no sheet has to be renumbered or recompressed.
-func (o *opening) cleanDeleted(data []byte) ([]byte, error) {
+func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	parts := make(map[string][]byte)
-	if err := o.cleanParts(parts); err != nil {
+	if err := o.cleanParts(parts, before); err != nil {
 		return nil, fmt.Errorf("checking for leftover parts: %w", err)
 	}
 	if err := o.cleanTexts(parts, nil); err != nil {
@@ -39,7 +40,7 @@ func (o *opening) cleanDeleted(data []byte) ([]byte, error) {
 }
 
 // quickEdit doesn't go through the guard again on materialization.
-func cleanWritten(data []byte, err error) ([]byte, error) {
+func cleanWritten(before, data []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func cleanWritten(data []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return o.cleanDeleted(data)
+	return o.cleanDeleted(before, data)
 }
 
 // Walk the same XML the reader sees, retaining byte offsets so even rich
@@ -249,12 +250,16 @@ func (o *opening) cleanTexts(parts map[string][]byte, shared []byte) error {
 // Small relationship parts establish ownership. A drawing, image or
 // pivot cache may have several owners. A cache index in workbook.xml
 // alone does not own the cache once its last pivot table has gone.
-func (o *opening) cleanParts(parts map[string][]byte) error {
-	live := map[string]bool{}
+func (o *opening) reachable(live, drop map[string]bool) error {
 	cacheIDs := map[string]bool{}
 	var queue []string
 	add := func(name string) {
 		key := strings.ToLower(name)
+		if o.p.files[key] == nil && strings.Contains(name, "%") {
+			if decoded, err := url.PathUnescape(name); err == nil {
+				key = strings.ToLower(decoded)
+			}
+		}
 		if !live[key] {
 			live[key] = true
 			queue = append(queue, key)
@@ -266,6 +271,7 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 		add(part)
 	}
 	var book xWorkbook
+	owners := map[string]bool{}
 	var caches []xRel
 	for _, r := range o.rels {
 		if strings.HasSuffix(r.Type, "/pivotCacheDefinition") {
@@ -273,8 +279,31 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 		}
 	}
 	if len(caches) > 0 {
-		if err := o.p.decode(o.wbPath, &book); err != nil {
+		data, err := o.p.readSized(o.wbPath)
+		if err != nil {
 			return err
+		}
+		if err := xml.Unmarshal(data, &book); err != nil {
+			return err
+		}
+		root, err := readNode(data)
+		if err != nil {
+			return err
+		}
+		// A timeline, slicer or future extension may name the same
+		// relationship outside the ordinary pivotCaches index.
+		index := root.kid("pivotCaches")
+		for _, n := range root.kids {
+			if n == index {
+				continue
+			}
+			n.each(func(v *node) {
+				for _, a := range v.attrs {
+					if strings.HasSuffix(a.name, ":id") {
+						owners[a.value] = true
+					}
+				}
+			})
 		}
 	}
 	walk := func() error {
@@ -297,7 +326,7 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 				if r.TargetMode == "External" {
 					continue
 				}
-				if part == strings.ToLower(o.wbPath) && strings.HasSuffix(r.Type, "/pivotCacheDefinition") {
+				if part == strings.ToLower(o.wbPath) && strings.HasSuffix(r.Type, "/pivotCacheDefinition") && !owners[r.ID] {
 					continue
 				}
 				if len(caches) > 0 && strings.HasSuffix(r.Type, "/pivotTable") {
@@ -317,18 +346,25 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 	if err := walk(); err != nil {
 		return err
 	}
-	drop := map[string]bool{}
 	for _, r := range caches {
 		for _, c := range book.Caches {
 			if r.ID == c.ID && cacheIDs[c.CacheID] {
 				add(r.Target)
 			}
 		}
-		if !live[strings.ToLower(r.Target)] {
+		if !owners[r.ID] && !live[strings.ToLower(r.Target)] {
 			drop[r.ID] = true
 		}
 	}
-	if err := walk(); err != nil {
+	return walk()
+}
+
+// An edit can disconnect a whole graph of parts, including parts not
+// understood here. A part no longer reached by any owner goes with its
+// last owner. Only known debris can be collected without that evidence.
+func (o *opening) cleanParts(parts map[string][]byte, before []byte) error {
+	live, drop := map[string]bool{}, map[string]bool{}
+	if err := o.reachable(live, drop); err != nil {
 		return err
 	}
 	change := func(part string, edit func(*node) bool) error {
@@ -369,12 +405,25 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 			return err
 		}
 	}
+	var previous map[string]bool
 	for name := range o.p.files {
-		if live[name] {
+		if live[name] || name == "[content_types].xml" {
 			continue
 		}
-		// Restrict collection to the known sheet-owned parts. In particular,
-		// an unfamiliar producer's custom parts are never presumed disposable.
+		// Defer opening the old graph until a part actually lacks an
+		// owner. Most edits leave every relationship intact.
+		if previous == nil && len(before) > 0 {
+			previous = map[string]bool{}
+			if old, err := openPackage(before); err == nil {
+				if err := old.reachable(previous, map[string]bool{}); err != nil {
+					return err
+				}
+			}
+		}
+		if previous[name] {
+			parts[name] = nil
+			continue
+		}
 		for _, prefix := range []string{"xl/worksheets/", "xl/comments", "xl/threadedcomments/", "xl/drawings/", "xl/charts/", "xl/pivottables/", "xl/pivotcache/", "xl/tables/", "xl/externallinks/"} {
 			if strings.HasPrefix(name, prefix) {
 				parts[name] = nil

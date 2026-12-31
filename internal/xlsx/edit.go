@@ -761,7 +761,7 @@ func (e *Editor) Render() ([]byte, error) {
 	// sheet. Make the same numbers available as after a disk save.
 	for _, op := range e.lineOps {
 		if op.Gone {
-			if buf, err = cleanWritten(buf, nil); err != nil {
+			if buf, err = cleanWritten(e.data, buf, nil); err != nil {
 				return nil, err
 			}
 			break
