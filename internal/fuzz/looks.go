@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"sort"
 	"strconv"
@@ -853,6 +854,33 @@ func sizes(line, what string, want, got map[int]string, name func(int) string) s
 	return ""
 }
 
+// An outline on a whole column can put a cell in the last row.
+// When the defaults agree, every cell absent from both files agrees
+// by construction. Compare the union in that case, still naming the
+// first difference in reading order.
+func differentLook(a, b *sheetLook) (row, col int) {
+	rows, cols := max(a.r2, b.r2)+1, max(a.c2, b.c2)+1
+	if int64(rows)*int64(cols) > 4*int64(len(a.cells)+len(b.cells)+64) && maps.Equal(a.rows, b.rows) && maps.Equal(a.cols, b.cols) {
+		for _, s := range []*sheetLook{a, b} {
+			for p := range s.cells {
+				r, c := p[0], p[1]
+				if (row == 0 || r < row || r == row && c < col) && a.at(r, c).look != b.at(r, c).look {
+					row, col = r, c
+				}
+			}
+		}
+		return row, col
+	}
+	for r := 1; r <= rows; r++ {
+		for c := 1; c <= cols; c++ {
+			if a.at(r, c).look != b.at(r, c).look {
+				return r, c
+			}
+		}
+	}
+	return 0, 0
+}
+
 // compareLooks says how the styles two editors saved differ, "" when they are
 // the same.
 func compareLooks(stream, full map[string]*sheetLook, name func(string) string) string {
@@ -866,12 +894,8 @@ func compareLooks(stream, full map[string]*sheetLook, name func(string) string) 
 		if b == nil {
 			continue // the sheets are compared before
 		}
-		for r := 1; r <= max(a.r2, b.r2)+1; r++ {
-			for c := 1; c <= max(a.c2, b.c2)+1; c++ {
-				if x, y := a.at(r, c).look, b.at(r, c).look; x != y {
-					return fmt.Sprintf("%s!%s: the streaming editor's file styles it [%s], the full editor's [%s]", name(k), grid.CellName(r, c), x, y)
-				}
-			}
+		if r, c := differentLook(a, b); r != 0 {
+			return fmt.Sprintf("%s!%s: the streaming editor's file styles it [%s], the full editor's [%s]", name(k), grid.CellName(r, c), a.at(r, c).look, b.at(r, c).look)
 		}
 		if msg := sizes("row", "height", b.heights, a.heights, strconv.Itoa); msg != "" {
 			return name(k) + ": in the streaming editor's file, by the full editor's, " + msg
