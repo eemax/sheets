@@ -194,6 +194,12 @@ func sightCellsOf(t *testing.T, data []byte) (map[string]string, []string) {
 				}
 			}
 		}
+		// GetRowVisible reports false beyond the last stored row, even
+		// for a visible blank with a column format. Extend the in-memory
+		// copy past the probe so that only real hidden flags count.
+		if err := f.SetRowVisible(sheet, 21, true); err != nil {
+			t.Fatal(err)
+		}
 		for row := 1; row <= 20; row++ {
 			seen, _ := f.GetRowVisible(sheet, row)
 			for col := 1; col <= 14; col++ {
