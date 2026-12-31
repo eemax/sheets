@@ -63,7 +63,7 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 		return nil
 	}
 	// Typed cells: the file is written of them when it is asked for.
-	if (b.thin == nil || !b.thin.file && !b.thin.batch) && s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
+	if (b.thin == nil || !b.thin.file && !b.thin.batch) && s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(pl.tables) == 0 && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
 		st, err := s.next(pl)
 		if err != nil {
 			return err
@@ -117,6 +117,7 @@ func (s *StreamEditor) Render() ([]byte, error) {
 
 // savePlan is what a save worked out before it writes the file.
 type savePlan struct {
+	tables    map[string][]byte    // parts changed by moving rows or setting calculated columns
 	looks     map[string]*newLooks // by lower-cased sheet
 	styles    string               // the styles part
 	stylesXML []byte               // as it is to be, where that differs
@@ -138,7 +139,9 @@ func (s *StreamEditor) work() (*savePlan, error) {
 		if err := s.growAll(); err != nil {
 			return nil, err
 		}
-		s.qualifyWritten()
+		if err := s.qualifyWritten(); err != nil {
+			return nil, err
+		}
 	} else {
 		s.unfilled = nil
 	}
@@ -174,7 +177,7 @@ func (s *StreamEditor) work() (*savePlan, error) {
 	// Editor.restyleWritten), each over the cell's own format. So the
 	// cells' formats are read first.
 	stylesPart, themePart := s.styleParts()
-	pl := &savePlan{styles: stylesPart}
+	pl := &savePlan{styles: stylesPart, tables: s.tableParts()}
 	if pl.looks, pl.sb, err = s.cellFormats(stylesPart, themePart); err != nil {
 		return nil, err
 	}
@@ -247,19 +250,6 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 				}}})
 			}
 		}
-	}
-	tables := map[string][]byte{}
-	if len(s.ops) > 0 {
-		rw := s.rangeRewrites()
-		for _, t := range s.tables {
-			if b, ok := tablePartNow(t, rw); ok {
-				tables[strings.ToLower(t.part)] = b
-			}
-		}
-	}
-
-	if s.filtered != nil && s.filtered.part != "" {
-		tables[strings.ToLower(s.filtered.part)] = s.filtered.table
 	}
 
 	homes := map[string]string{}
@@ -423,8 +413,8 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			change = func(b []byte) []byte { return fullCalc(s.filtered.names(s.rewriteNames(b))) }
 		case lower == strings.ToLower(stylesPart) && stylesXML != nil:
 			change = func([]byte) []byte { return stylesXML }
-		case tables[lower] != nil:
-			change = func([]byte) []byte { return tables[lower] }
+		case pl.tables[lower] != nil:
+			change = func([]byte) []byte { return pl.tables[lower] }
 		case strings.HasPrefix(name, "xl/charts/chart") && strings.HasSuffix(name, ".xml"):
 			change = func(b []byte) []byte { return freshCaches(b, s.rangeRewrites(), &res.touched) }
 		case attached[name] != nil:

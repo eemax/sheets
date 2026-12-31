@@ -385,7 +385,9 @@ func columnFormulas(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, c anal
 	for r := reg.Body.R1; r <= reg.Body.R2; r++ {
 		cell := s.At(r, c.Col)
 		if cell == nil || cell.IsEmpty() {
-			if valuesIn(s, reg.Range, r) > 1 && readsData(s, formula.Shift(dom.text, r-dom.row, 0), r, c.Col) {
+			// Inside an Excel table a single value is data, not a section heading.
+			inTable := s.TableAt(grid.Range{R1: r, C1: c.Col, R2: r, C2: c.Col}) != nil
+			if (inTable || valuesIn(s, reg.Range, r) > 1) && readsData(s, formula.Shift(dom.text, r-dom.row, 0), r, c.Col) {
 				missing = append(missing, ref(r, c.Col))
 			}
 			continue
@@ -429,7 +431,8 @@ func valuesIn(s *grid.Sheet, block grid.Range, r int) int {
 // readsData tells whether a formula written in row r would read values of
 // that row: what it would compute from is there.
 func readsData(s *grid.Sheet, f string, r, col int) bool {
-	for _, c := range formula.SameRowColumns(f, r) {
+	cols := formula.SameRowColumns(f, r)
+	for _, c := range append(cols, formula.SameRowTableColumns(f, s, r, col)...) {
 		if cell := s.At(r, c); c != col && cell != nil && !cell.IsEmpty() {
 			return true
 		}

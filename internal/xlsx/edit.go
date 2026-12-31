@@ -56,6 +56,7 @@ type Editor struct {
 	// columns, every formula where it now stands (nil before one; empty
 	// when none is left).
 	changed   Marks
+	entries   Marks // formulas typed, not moved or filled by a table (see table_entries.go)
 	recompute map[cellKey]bool
 	// shown are the sheets, lower-cased, whose rows or filter were hidden
 	// or shown: SUBTOTAL and AGGREGATE read them anew.
@@ -399,7 +400,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if !v.IsEmpty() {
 		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
-	e.dates.typed(k, v)
+	e.noteEntry(k, v)
 	return e.typedLook(sheet, row, col, v, first)
 }
 

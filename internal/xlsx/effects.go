@@ -236,14 +236,17 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 		}
 		e.ownFmt = m
 	}
-	if e.blanks.Len() > 0 {
+	for _, marks := range []*Marks{&e.blanks, &e.entries} {
+		if marks.Len() == 0 {
+			continue
+		}
 		var m Marks
-		for k, name := range e.blanks.all() {
+		for k, name := range marks.all() {
 			if k2, ok := move(k); ok {
 				m.add(k2, name)
 			}
 		}
-		e.blanks = m
+		*marks = m
 	}
 	if len(e.spilled) > 0 {
 		m := map[cellKey]*spillCell{}

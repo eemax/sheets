@@ -268,11 +268,17 @@ func (e *Editor) growAll() error {
 		near[k.sheet] = true
 	}
 	for _, sheet := range e.f.GetSheetList() {
-		if !near[strings.ToLower(sheet)] {
-			continue
+		nextTo := near[strings.ToLower(sheet)]
+		if nextTo {
+			if err := e.growBeside(sheet); err != nil {
+				return err
+			}
 		}
-		if err := e.growBeside(sheet); err != nil {
+		if err := e.rememberColumns(sheet); err != nil {
 			return err
+		}
+		if !nextTo {
+			continue
 		}
 		err := growTables(e, sheet, func(body grid.Range, n int) error { return e.takeRows(sheet, body, n) })
 		if err != nil {
@@ -388,29 +394,28 @@ func (e *Editor) handDown(sheet string, r grid.Range, were map[int]int) error {
 func (e *Editor) qualifyWritten() error {
 	for _, sheet := range e.f.GetSheetList() {
 		ts := e.tablesOn(sheet)
+		k := strings.ToLower(sheet)
+		written := []*CellSet{e.changed.On(k), e.handed.On(k)}
 		if len(ts) == 0 {
-			continue
+			written = []*CellSet{e.entries.On(k)}
 		}
-		var written []cellKey
-		for _, cells := range []*CellSet{e.changed.On(strings.ToLower(sheet)), e.handed.On(strings.ToLower(sheet))} {
+		for _, cells := range written {
 			if cells == nil {
 				continue
 			}
 			for row, col := range cells.All() {
-				written = append(written, cellKey{strings.ToLower(sheet), row, col})
-			}
-		}
-		for _, c := range written {
-			for _, t := range ts {
-				if !t.ref.Contains(c.row, c.col) {
+				t := tableHere(ts, row, col)
+				entered := e.entries.Has(k, row, col)
+				if t == nil && !entered {
 					continue
 				}
-				f := e.formulaNow(sheet, c.row, c.col)
-				if !strings.Contains(f, "[") || t.asColumn(f, c.row, c.col) {
-					continue
+				f := e.formulaNow(sheet, row, col)
+				now, err := t.writtenFormula(sheet, row, col, f, entered)
+				if err != nil {
+					return err
 				}
-				if now := formula.QualifyTable(f, t.name); now != f {
-					if err := e.rewriteFormula(sheet, c.row, c.col, now); err != nil {
+				if now != f {
+					if err := e.rewriteFormula(sheet, row, col, now); err != nil {
 						return err
 					}
 				}
@@ -435,20 +440,36 @@ func (t tableNow) asColumn(f string, row, col int) bool {
 }
 
 // qualifyWritten is Editor.qualifyWritten.
-func (s *StreamEditor) qualifyWritten() {
-	for k, cells := range s.edits {
-		sh := s.wb.Sheet(k)
-		if sh == nil {
+func (s *StreamEditor) qualifyWritten() error {
+	for _, sh := range s.wb.Sheets {
+		k := strings.ToLower(sh.Name)
+		cells := s.edits[k]
+		if len(cells) == 0 {
 			continue
 		}
-		for _, t := range s.tablesNow(sh.Name) {
-			for pos, c := range cells {
-				if strings.Contains(c.v.Formula, "[") && t.ref.Contains(pos[0], pos[1]) && !t.asColumn(c.v.Formula, pos[0], pos[1]) {
-					c.v.Formula = formula.QualifyTable(c.v.Formula, t.name)
-				}
+		ts := s.tablesNow(sh.Name)
+		for row, col := range s.changed.On(k).All() {
+			c := cells[[2]int{row, col}]
+			if c == nil || !strings.Contains(c.v.Formula, "[") {
+				continue
+			}
+			var err error
+			c.v.Formula, err = tableHere(ts, row, col).writtenFormula(sh.Name, row, col, c.v.Formula, c.v.Entered)
+			if err != nil {
+				return err
 			}
 		}
 	}
+	return nil
+}
+
+func tableHere(ts []tableNow, row, col int) *tableNow {
+	for i := range ts {
+		if ts[i].ref.Contains(row, col) {
+			return &ts[i]
+		}
+	}
+	return nil
 }
 
 // The streaming editor as one.

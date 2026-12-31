@@ -128,10 +128,15 @@ func TestTableColumnNames(t *testing.T) {
 // Formulas inside a table name its columns without the table's name, in
 // cells and in the table's own definitions; they follow renames too.
 func TestRenameInsideTable(t *testing.T) {
-	path := writeBook(t, [][]string{{"Name", "Units", "Price", "Total"}, {"Ada", "2", "3", "=[@Units]*[@Price]"}, {"Bob", "4", "5", "=[@Units]*[@Price]"}})
+	path := writeBook(t, [][]string{{"Name", "Units", "Price", "Total"}, {"Ada", "2", "3"}, {"Bob", "4", "5"}})
 	f, _ := excelize.OpenFile(path)
 	if err := f.AddTable("Data", &excelize.Table{Range: "A1:D3", Name: "Orders"}); err != nil {
 		t.Fatal(err)
+	}
+	for _, at := range []string{"D2", "D3"} {
+		if err := f.SetCellFormula("Data", at, "[@Units]*[@Price]"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.SetCellFormula("Data", "F1", "SUM(Orders[Units])")
 	f.Save()

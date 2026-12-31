@@ -133,6 +133,39 @@ func TableToCells(f, sheet string, row, col int, t Table) string {
 // NamesOwnRow tells whether a formula asks an Excel table, by its name, for the
 // row the formula is in: Sales[@Units].
 func NamesOwnRow(f, table string) bool {
+	return ownRows(f, func(name, spec string) bool { return strings.EqualFold(name, table) })
+}
+
+// SameRowTableColumns gives the columns read by [@Units] and Sales[@Units]
+// on this sheet. A whole-column reference like Sales[Units] is not one.
+func SameRowTableColumns(f string, sheet *grid.Sheet, row, col int) []int {
+	var cols []int
+	if !strings.Contains(f, "[") {
+		return nil
+	}
+	ownRows(f, func(name, spec string) bool {
+		for _, t := range sheet.Tables {
+			if name == "" && !t.Range.Contains(row, col) || name != "" && !strings.EqualFold(t.Name, name) {
+				continue
+			}
+			table := Table{Ref: t.Range, Totals: t.Totals, Columns: t.Columns}
+			if !t.Headless {
+				table.Headers = 1
+			}
+			if rg, err := table.cells(spec, row); err == nil {
+				for c := rg.C1; c <= rg.C2; c++ {
+					cols = append(cols, c)
+				}
+			}
+			break
+		}
+		return false
+	})
+	return cols
+}
+
+// ownRows visits references to the formula's row until visit says to stop.
+func ownRows(f string, visit func(name, spec string) bool) bool {
 	ts := lex(f)
 	for i := 0; i < len(ts); i++ {
 		if end, other := otherBook(ts, i); other {
@@ -140,8 +173,8 @@ func NamesOwnRow(f, table string) bool {
 			continue
 		}
 		name, spec, end, ok := tableAt(ts, i)
-		if ok && spec != "" && strings.EqualFold(name, table) {
-			if rows, _, err := parseSpec(spec); err == nil && len(rows) > 0 && strings.EqualFold(rows[0], "#This Row") {
+		if ok && spec != "" {
+			if rows, _, err := parseSpec(spec); err == nil && len(rows) > 0 && strings.EqualFold(rows[0], "#This Row") && visit(name, spec) {
 				return true
 			}
 		}

@@ -871,7 +871,7 @@ func (e *Editor) calculated(i, at int, text string) error {
 		return fmt.Errorf("internal error: Excel table %s has no column %d", t.name, at+1)
 	}
 	el := string(t.xml[els[at][0]:els[at][1]])
-	el = strings.TrimSuffix(el, "/>") + "><calculatedColumnFormula>" + string(xmlEscape(formula.ToFile(text))) + "</calculatedColumnFormula></tableColumn>"
+	el = setCalculated(el, text)
 	t.xml = append(append(append([]byte{}, t.xml[:els[at][0]]...), el...), t.xml[els[at][1]:]...)
 	return nil
 }

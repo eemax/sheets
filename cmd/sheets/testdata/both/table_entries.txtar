@@ -1,0 +1,86 @@
+# A whole column set after table creation is its calculated column.
+exec sheets write t.xlsx S!A1 -i rows.tsv
+exec sheets table add t.xlsx S!A1:C5 --name Tab
+cp t.xlsx plain.xlsx
+cp t.xlsx script.xlsx
+cp t.xlsx grow.xlsx
+exec sheets set t.xlsx 'Tab[c]' '=[@a]*[@b]' S!E1 '=SUM(Tab[c])'
+part t.xlsx xl/tables/table1.xml
+stdout '<calculatedColumnFormula>Tab\[\[#This Row\],\[a\]\]\*Tab\[\[#This Row\],\[b\]\]</calculatedColumnFormula>'
+exec sheets rows insert t.xlsx S!4
+exec sheets set t.xlsx S!A4 10 S!B4 10
+exec sheets read t.xlsx S!E1
+stdout '^1	200$'
+exec sheets lint t.xlsx
+! stdout 'missing-formula'
+
+# An override leaves the definition alone; another whole fill replaces it.
+exec sheets set t.xlsx S!C3 '=1'
+exec sheets set t.xlsx S!A7 11 S!B7 10
+exec sheets read t.xlsx S!C7
+stdout '^7	110$'
+exec sheets set t.xlsx S!C2:C7 '=A{r}+B{r}'
+part t.xlsx xl/tables/table1.xml
+stdout '<calculatedColumnFormula>A2\+B2</calculatedColumnFormula>'
+! stdout '#This Row'
+exec sheets rows insert t.xlsx S!3
+exec sheets read t.xlsx S!C3 --formulas
+stdout '=A3\+B3'
+
+# Partial fills never define a calculated column. Lint sees the missing
+# formula from the row's own inputs, even without a table part formula.
+exec sheets set plain.xlsx S!C2:C3 '=[@a]*[@b]' S!C5 '=[@a]*[@b]'
+part plain.xlsx xl/tables/table1.xml
+! stdout 'calculatedColumnFormula'
+cp plain.xlsx mixed.xlsx
+exec sheets set mixed.xlsx S!C2:C5 '=A2*B2' S!C4 '=A4+B4'
+part mixed.xlsx xl/tables/table1.xml
+! stdout 'calculatedColumnFormula'
+exec sheets lint plain.xlsx --json
+stdout '"rule":"missing-formula".*"cells":\["C4"\]'
+exec sheets set plain.xlsx S!A4 '' S!B4 ''
+exec sheets lint plain.xlsx
+! stdout 'missing-formula'
+
+# A literal and a qualified reference are legal outside the table.
+exec sheets set t.xlsx S!E2 '=Tab[@a]' S!E3 '="[@a]"'
+cp t.xlsx before.xlsx
+! exec sheets set t.xlsx S!A2 99 S!E2 '=[@a]*2'
+stderr 'S!E2: .*outside an Excel table'
+cmp t.xlsx before.xlsx
+! exec sheets set absent.xlsx S!A1 Price S!A2 5 S!B2 '=[@Price]*2'
+stderr 'S!B2: .*outside an Excel table'
+! exists absent.xlsx
+! exec sheets set t.xlsx S!C9 '=[@a]'
+stderr 'outside an Excel table'
+
+# If new data joins the same table in this command it gets the formula too.
+exec sheets set grow.xlsx 'Tab[c]' '=[@a]*[@b]' S!A6 20 S!B6 10
+exec sheets read grow.xlsx S!C6
+stdout '^6	200$'
+exec sheets rows insert grow.xlsx S!3
+exec sheets read grow.xlsx S!C3 --formulas
+stdout 'Tab\[\[#This Row\],\[a\]\]'
+
+# A script goes through the same entries and the same refusal.
+exec sheets table total script.xlsx Tab c=sum
+exec sheets script script.xlsx new.js
+exec sheets read script.xlsx S!C6
+stdout '^6	42$'
+exec sheets read script.xlsx S!C7
+stdout '^7	142$'
+! exec sheets script script.xlsx bad.js
+stderr 'outside an Excel table'
+
+-- new.js --
+const t = workbook.getTable("Tab");
+workbook.getWorksheet("S").getRange("C2:C5").setFormula("=[@a]*[@b]");
+t.addRow(-1, [6,7]);
+-- bad.js --
+workbook.getWorksheet("S").getRange("F4").setFormula("=[@a]");
+-- rows.tsv --
+a	b	c
+1	2
+3	4
+5	6
+7	8
