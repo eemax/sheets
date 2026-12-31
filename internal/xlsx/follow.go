@@ -39,9 +39,10 @@ type followStep struct {
 
 // follower brings what a sheet's parts say up to the edits made.
 type follower struct {
-	home   string // the sheet's name as opened ("" for the workbook's own parts)
-	steps  []followStep
-	copied bool // it is a copy, made since
+	home    string // the sheet's name as opened ("" for the workbook's own parts)
+	steps   []followStep
+	copied  bool // it is a copy, made since
+	columns bool // a column edit invalidated the optional row spans
 }
 
 func (w *follower) add(s followStep) { w.steps = append(w.steps, s) }
@@ -282,6 +283,9 @@ func (w *follower) sheet(b []byte) []byte {
 		}
 	}
 	head, was := w.dataTables(b[:i]), b[i:]
+	if w.columns && bytes.Contains(head, []byte(` spans="`)) {
+		head = rowTag.ReplaceAllFunc(head, func(tag []byte) []byte { return spansAttr.ReplaceAll(tag, nil) })
+	}
 	now := w.tail(customViews.ReplaceAllFunc(was, w.viewFilters))
 	if len(head) == i && bytes.Equal(now, was) {
 		return append(head, now...)
