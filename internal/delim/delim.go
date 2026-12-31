@@ -88,6 +88,27 @@ func (f *File) Len() int           { return len(f.rows) }
 func (f *File) Cols() int          { return f.used } // up to the last field that holds something
 func (f *File) Row(i int) []string { return f.fields(i, nil) }
 
+// Spelling gives a field as written (quotes included) and as read before
+// type inference. Both are in the decoded text. Rows and columns start at 1;
+// an empty field is present, a missing field on a short row isn't.
+func (f *File) Spelling(row, col int) (raw, field string, ok bool) {
+	if row < 1 || row > len(f.rows) || col < 1 || col > f.rows[row-1].fields {
+		return "", "", false
+	}
+	f.in.Each(f.raw(row-1), func(r, s string) bool {
+		col--
+		if col != 0 {
+			return true
+		}
+		raw, field, ok = r, s, true
+		return false
+	})
+	return
+}
+
+// DecimalComma tells which decimal mark was used to read the fields.
+func (f *File) DecimalComma() bool { return f.Dialect.DecimalComma }
+
 func (f *File) fields(i int, buf []string) []string {
 	sp := f.rows[i]
 	if sp.fields == 0 {
@@ -552,7 +573,11 @@ func beside(s string) bool {
 }
 
 // Workbook is the file as a workbook of one sheet, named sheet.
-func (f *File) Workbook(sheet string) *grid.Workbook { return f.workbook(sheet, false) }
+func (f *File) Workbook(sheet string) *grid.Workbook {
+	wb := f.workbook(sheet, false)
+	wb.CSV = f
+	return wb
+}
 
 // Editing is the file as a workbook to change and write back: a plain
 // number also carries the decimals it was written with, which a new value

@@ -617,6 +617,12 @@ type Workbook struct {
 	// OpenQuote is the line of a CSV file on which a quote opens that is never closed, else 0:
 	// the rest of the file is one value here. It is read, and nothing is made of it.
 	OpenQuote int
+	// CSV gives the file's spelling before its fields were read as values.
+	// Nil for a workbook that did not come from delimited text.
+	CSV interface {
+		Spelling(row, col int) (raw, field string, ok bool)
+		DecimalComma() bool
+	}
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver
