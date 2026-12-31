@@ -7,10 +7,11 @@
 
 - SQLite tables use sheet names (`Sales`, then `Sales_2`) or Excel table names.
   Quote headings with spaces (`"Order ID"`). See `--schema` for types.
-  Grouping and joining sheet columns ignore case like UNIQUE.
-  Use `COLLATE BINARY` for exact text.
-- Recognised sections share one table. Use `GROUP BY _section` for totals
-  by heading. Check notes for rows below a gap. To include them, use
+  Sheet columns ignore case in comparisons, including WHERE, JOIN, GROUP BY,
+  DISTINCT and ORDER BY. Use `Name COLLATE BINARY <> upper(Name)` to find
+  lowercase letters. To ignore case after a function use `trim(Name) COLLATE sheets_text`.
+- Sections share a table. Use `GROUP BY _section` for totals
+  by heading. Check notes for gaps. To include them, use
   `--table data=Sales!A1:D90` and select from `data` (blank rows too).
 - Numbers are numbers (percentages as fractions: 12.5% is 0.125; time that counts
   past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and

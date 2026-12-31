@@ -49,19 +49,19 @@ figures are stored values.
   sheets query book.xlsx 'SELECT Region, SUM(Revenue) AS Revenue FROM Sales GROUP BY Region ORDER BY 2 DESC'
   sheets query book.xlsx 'SELECT _row, * FROM Sales WHERE Units > 100'
 
-Values: numbers are numbers (percentages as fractions: 12.5% is 0.125; time that
-counts past a day, 36:00, as days), dates are ISO text ('2026-07-01', so date(),
-strftime() and comparisons work), TRUE is 1 and blanks are NULL. As in Excel, 1/2 is
-0.5. SUM, AVG, numeric MIN/MAX and numeric comparisons skip text.
-CAST(Units AS REAL) includes numeric text (and numeric prefixes). COUNT includes
-text. COUNT(Units+0) skips it. Code='007' looks for text. Joins, CASE and IN
-can match text keys. Sorts put text after numbers. After UNION, give
-each output column a distinct name. Total rows are left out and named. _row is
-the sheet row of a record; * leaves it out.
+Percentages are fractions, durations in days, dates ISO text, TRUE 1 and
+blanks NULL. Offset timestamps compare by spelling. 1/2 gives 0.5.
+SUM, AVG, numeric MIN/MAX and numeric comparisons skip text. CAST(Units AS REAL)
+takes numeric prefixes. COUNT includes text. COUNT(Units+0) skips it.
+Code='007' matches text. Sheet columns ignore case even in WHERE.
+Use Name COLLATE BINARY for exact text, trim(Name) COLLATE sheets_text
+to ignore case in an expression. Text sorts after numbers. Give UNION
+outputs distinct names. Total rows are omitted and named. Select _row
+for the sheet row (* skips it).
 
-A cell without a value (a result nobody knows, an error) is NULL to the SQL, so a sum
-leaves it out: the cells are named, and shown as ? or their error. --into refuses a
-result that hangs on one, unless --leave-out-unknown says to write it.
+An unknown or error is NULL in SQL. Sums skip it. The report names those
+cells and shows ? or the error. Saving a result that depends on one with
+--into requires --leave-out-unknown.
 
 Queries stop after one minute. Only --into writes. Over 100 rows, text
 previews on a terminal and fails in a pipe. Use --format csv, tsv or json

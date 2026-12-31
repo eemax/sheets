@@ -52,4 +52,6 @@
 - Not there: charts, conditional formats and
   validation (use `chart add` or `set`, `cond`, `validate` after the script).
   Positions count from 0, as in Office Scripts.
-- No files or network. `--timeout` (default 1m) covers native edits and the in-memory save.
+- No files or network. `--timeout` (1m) covers edits and the in-memory save.
+  The CLI can stop even inside a JavaScript built-in. A program holding a
+  workbook must wait for an uninterruptible built-in to return.

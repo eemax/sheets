@@ -268,6 +268,9 @@ from here when there is time; the reasons still apply unless noted.
   below the table in its columns (a value in A9 under a table A1:B5 with
   data to row 3: the new row goes to row 6). With nothing there it fills them
   first, whatever stands beside them.
+- **A script timeout inside a JavaScript built-in.** The CLI exits without
+  saving. Within a host program an uninterruptible call (such as a
+  backtracking regexp) must return before the timeout can be reported.
 - **A script's `removeDuplicates`, and a range's `delete("Up")` or
   `insert("Down")`,** move whole sheet rows, and refuse a range that does not
   span the sheet's used columns. Excel moves the range's cells alone, so what

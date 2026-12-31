@@ -73,10 +73,11 @@ Repair a copy after `damage_warning`. Ambiguous addresses block edits.
 
 - SQLite tables use sheet names (`Sales`, then `Sales_2`) or Excel table names.
   Quote headings with spaces (`"Order ID"`). See `--schema` for types.
-  Grouping and joining sheet columns ignore case like UNIQUE.
-  Use `COLLATE BINARY` for exact text.
-- Recognised sections share one table. Use `GROUP BY _section` for totals
-  by heading. Check notes for rows below a gap. To include them, use
+  Sheet columns ignore case in comparisons, including WHERE, JOIN, GROUP BY,
+  DISTINCT and ORDER BY. Use `Name COLLATE BINARY <> upper(Name)` to find
+  ASCII lowercase. To ignore case after a function use `trim(Name) COLLATE sheets_text`.
+- Sections share a table. Use `GROUP BY _section` for totals
+  by heading. Check notes for gaps. To include rows below a gap, use
   `--table data=Sales!A1:D90` and select from `data` (blank rows too).
 - Numbers are numbers (percentages as fractions: 12.5% is 0.125; time that counts
   past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
@@ -152,7 +153,8 @@ naming a table that does not exist is refused.
   percentages (`12.5%`), currency (`$1,200.50`, `250 kr`), numbers (`1,234`,
   `1e-7`, `1.5E10`), booleans (`TRUE`), errors (`#N/A`) and formulas (`=...`).
   Use ISO dates and a decimal point. `07/01/2026`, `1,5` and timestamps with
-  UTC offsets stay text. Offset timestamps sort by spelling.
+  UTC offsets stay text. Comparisons and sorting use spelling. SQL date
+  functions can reject these strings.
   Workbook entries below `2.22507385850721e-308` in magnitude become
   zero like formula literals. CSV fields keep their spelling.
 - Leading zeros, integers over 15 digits and codes like `12E5` stay text.
@@ -380,7 +382,9 @@ naming a table that does not exist is refused.
 - Not there: charts, conditional formats and
   validation (use `chart add` or `set`, `cond`, `validate` after the script).
   Positions count from 0, as in Office Scripts.
-- No files or network. `--timeout` (default 1m) covers native edits and the in-memory save.
+- No files or network. `--timeout` (1m) covers edits and the in-memory save.
+  The CLI can stop even inside a JavaScript built-in. A program holding a
+  workbook must wait for an uninterruptible built-in to return.
 
 ## Excel tables
 
@@ -593,7 +597,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets convert book.xlsx sales.csv --like original.csv
 
 - CSV and TSV have one sheet named for the file. Excel's initial `sep=;`
-  sets the separator before row 1 and survives edits. Unchanged fields keep
+  sets the separator before row 1 and survives edits. For a directive on
+  standard input use `write --from csv`. Unchanged fields keep
   their bytes, including quotes. Edits retain decimal convention, encoding
   and line endings. UTF-16 needs clear byte order.
 - A lone separator under one heading could be text. Check `file_warning`
@@ -1018,8 +1023,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 
 - `--dry-run` previews edits. Unchanged files take no undo slot.
   If the Excel owner file is present, check who else is editing.
-- Saving removes unused shared text, linked caches and orphaned sheet
-  parts, including leftovers from earlier writers. Opening leaves them alone.
+- Saving removes disconnected parts, unused shared text, linked values,
+  link addresses and note authors. It reports leftovers collected from
+  earlier writers. Opening leaves them alone.
 - Local undo and cached copies retain deleted data. To clear both, remove the
   `sheets` folder in the user cache (or its `SHEETS_CACHE_DIR` override) while idle.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes

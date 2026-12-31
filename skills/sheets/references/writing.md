@@ -21,7 +21,8 @@
   percentages (`12.5%`), currency (`$1,200.50`, `250 kr`), numbers (`1,234`,
   `1e-7`, `1.5E10`), booleans (`TRUE`), errors (`#N/A`) and formulas (`=...`).
   Use ISO dates and a decimal point. `07/01/2026`, `1,5` and timestamps with
-  UTC offsets stay text. Offset timestamps sort by spelling.
+  UTC offsets stay text. Comparisons and sorting use spelling. SQL date
+  functions can reject these strings.
   Workbook entries below `2.22507385850721e-308` in magnitude become
   zero like formula literals. CSV fields keep their spelling.
 - Leading zeros, integers over 15 digits and codes like `12E5` stay text.

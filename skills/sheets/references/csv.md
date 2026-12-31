@@ -7,7 +7,8 @@
     sheets convert book.xlsx sales.csv --like original.csv
 
 - CSV and TSV have one sheet named for the file. Excel's initial `sep=;`
-  sets the separator before row 1 and survives edits. Unchanged fields keep
+  sets the separator before row 1 and survives edits. For a directive on
+  standard input use `write --from csv`. Unchanged fields keep
   their bytes, including quotes. Edits retain decimal convention, encoding
   and line endings. UTF-16 needs clear byte order.
 - A lone separator under one heading could be text. Check `file_warning`
