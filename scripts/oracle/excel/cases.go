@@ -233,7 +233,14 @@ func CaseBook(d *Data, cases []Case) ([]byte, error) {
 		if c.Dynamic {
 			k = Dynamic
 		}
-		w.Formula(r, col, c.Formula, k)
+		// Reproduce the exact input of the recordings. Excel accepted
+		// the older prefixed spelling of these calls and saved both
+		// without the prefix. New typed workbooks use Excel's spelling.
+		f := c.Formula
+		if strings.HasPrefix(f, "NETWORKDAYS.INTL(") || strings.HasPrefix(f, "WORKDAY.INTL(") {
+			f = "_xlfn." + f
+		}
+		w.Formula(r, col, f, k)
 	}
 	return w.Bytes()
 }
