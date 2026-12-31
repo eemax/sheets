@@ -48,8 +48,23 @@ func (l *Locks) read(p *pkg, part string, b, tail []byte) {
 // without changing their sizes or hiding any of them.
 type lockSizes struct {
 	hiddenRows, hiddenCols []grid.Run
-	heights                []RowSize
-	widths                 []ColSize
+	heights, widths        []lockSize
+}
+
+type lockSize struct {
+	From, To int
+	size     float64
+}
+
+func addSize(s []lockSize, from, to int, size float64) []lockSize {
+	if from > to {
+		return s
+	}
+	if n := len(s); n != 0 && s[n-1].To+1 == from && s[n-1].size == size {
+		s[n-1].To = to
+		return s
+	}
+	return append(s, lockSize{from, to, size})
 }
 
 func sizesOf(v *readSheet) (z lockSizes) {
@@ -60,12 +75,7 @@ func sizesOf(v *readSheet) (z lockSizes) {
 		if r.Height == 0 || r.Fitted {
 			continue
 		}
-		r.Style, r.Hidden = 0, false
-		if n := len(z.heights); n > 0 && z.heights[n-1].To == r.From-1 && z.heights[n-1].Height == r.Height {
-			z.heights[n-1].To = r.To
-		} else {
-			z.heights = append(z.heights, r)
-		}
+		z.heights = addSize(z.heights, r.From, r.To, r.Height)
 	}
 	for _, c := range v.Cols {
 		if c.Hidden {
@@ -74,12 +84,7 @@ func sizesOf(v *readSheet) (z lockSizes) {
 		if c.Width == v.DefaultWidth {
 			continue
 		}
-		c.Style, c.Hidden = 0, false
-		if n := len(z.widths); n > 0 && z.widths[n-1].To == c.From-1 && z.widths[n-1].Width == c.Width {
-			z.widths[n-1].To = c.To
-		} else {
-			z.widths = append(z.widths, c)
-		}
+		z.widths = addSize(z.widths, c.From, c.To, c.Width)
 	}
 	return z
 }
@@ -88,8 +93,9 @@ func sizesOf(v *readSheet) (z lockSizes) {
 // structural edit. Given means a look, rule or note not already reported
 // with the locked cells that received it.
 type LockEdit struct {
-	Lines, Sorted, Given bool
-	Following            bool // references may have moved, here or on another sheet
+	Steps         []LockStep // line changes and sorts, in order, on this sheet
+	Styled, Given bool
+	Following     bool // references may have moved, here or on another sheet
 }
 
 // Refused compares things outside the cells. In particular, permission to
@@ -98,14 +104,15 @@ type LockEdit struct {
 func (l *Locks) Refused(now *Locks, edit LockEdit) []string {
 	a, b := l.view, now.view
 	var out []string
+	lines := slices.ContainsFunc(edit.Steps, func(w LockStep) bool { return w.N != 0 })
 	tables := !slices.EqualFunc(a.Tables, b.Tables, func(x, y grid.NamedTable) bool {
-		return x.Name == y.Name && x.Style == y.Style && x.Totals == y.Totals && (edit.Lines || x.Range == y.Range)
+		return x.Name == y.Name && x.Style == y.Style && x.Totals == y.Totals && (lines || x.Range == y.Range)
 	})
 	if tables {
 		out = append(out, "tables may not be changed")
 	}
 	filtering := !maps.Equal(l.filters, now.filters)
-	buttons := !edit.Lines && a.Filter != b.Filter
+	buttons := !lines && a.Filter != b.Filter
 	if filtering && !tables {
 		buttons = buttons || !maps.EqualFunc(l.filters, now.filters, func(string, string) bool { return true })
 	}
@@ -118,12 +125,13 @@ func (l *Locks) Refused(now *Locks, edit LockEdit) []string {
 	if !l.May("objects") && (len(l.charts) != len(now.charts) || !edit.Following && !reflect.DeepEqual(l.charts, now.charts)) {
 		out = append(out, "charts may not be changed")
 	}
-	if edit.Lines || edit.Sorted {
-		return out
-	}
 	from, to := sizesOf(a), sizesOf(b)
-	group := !slices.Equal(a.Outline.Rows, b.Outline.Rows) || !slices.Equal(a.Outline.Cols, b.Outline.Cols) ||
-		!filtering && !reflect.DeepEqual(a.Outline, b.Outline)
+	outline := a.Outline
+	for _, w := range edit.Steps {
+		w.move(&from, &outline)
+	}
+	group := !slices.Equal(outline.Rows, b.Outline.Rows) || !slices.Equal(outline.Cols, b.Outline.Cols) ||
+		!lines && !filtering && !reflect.DeepEqual(outline, b.Outline)
 	if group {
 		out = append(out, "groups may not be changed")
 	}
@@ -141,10 +149,14 @@ func (l *Locks) Refused(now *Locks, edit LockEdit) []string {
 		out = append(out, "columns may not be formatted, hidden or shown")
 	}
 	if edit.Given {
-		if !l.May("objects") && !slices.Equal(a.Notes, b.Notes) {
+		if edit.Styled && !l.May("formatCells") {
+			out = append(out, "cells may not be formatted")
+		}
+		a = edit.carried(a)
+		if !l.May("objects") && !sameCarried(a.Notes, b.Notes) {
 			out = append(out, "notes may not be changed")
 		}
-		if !l.May("insertHyperlinks") && !slices.Equal(a.Links, b.Links) {
+		if !l.May("insertHyperlinks") && !sameCarried(a.Links, b.Links) {
 			out = append(out, "hyperlinks may not be changed")
 		}
 		if !reflect.DeepEqual(a.Validations, b.Validations) {

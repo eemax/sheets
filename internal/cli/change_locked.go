@@ -142,18 +142,28 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 			}
 		}
 	}
-	given, moved, sorted := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	given, styled := map[string]bool{}, map[string]bool{}
+	// The lock on a cell governs its value. Formatting it needs its own
+	// permission even when the value is open to everyone. A note or a
+	// hyperlink is also in given, but neither is a request to format.
+	if len(s.given) != 0 {
+		for _, st := range xlsx.StyledSince(s.before, s.after) {
+			styled[strings.ToLower(st.Sheet)] = true
+		}
+	}
 	for _, g := range s.given {
 		if g.Copied {
 			continue
 		}
+		// A cell on a newly inserted line has no earlier address, but
+		// the sheet's permissions still apply there.
+		given[strings.ToLower(g.Sheet)] = true
 		r := g.Range
 		was, ok := before(cellPos{strings.ToLower(g.Sheet), r.R1, r.C1}, len(s.ops))
 		l := locks[was.sheet]
 		if !ok || l == nil {
 			continue
 		}
-		given[was.sheet] = true
 		at := grid.Range{R1: was.row, C1: was.col, R2: was.row + r.Rows() - 1, C2: was.col + r.Cols() - 1}
 		if !l.May("formatCells") && l.AnyLocked(at) {
 			f := on(was.sheet)
@@ -164,17 +174,25 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 	}
 	// A sort needs permission even when every cell is unlocked. When it
 	// has permission, blank cells that were not written count too.
+	steps := map[string][]xlsx.LockStep{}
+	bulk := deleted
+	if len(s.went) != len(s.ops) { // a sort may separate runs of deletions
+		bulk = nil
+	}
 	step := 0
-	for _, w := range s.went {
+	for i := range s.went {
+		w := &s.went[i]
+		was, ok := before(cellPos{sheet: strings.ToLower(w.Sheet)}, step)
+		if ok && locks[was.sheet] != nil && (w.Sorted || w.N != 0) && (bulk == nil || i == 0) {
+			steps[was.sheet] = append(steps[was.sheet], xlsx.LockStep{Went: w, Deleted: bulk})
+		}
 		if !w.Sorted {
 			if step < len(s.ops) && w.LineOp == s.ops[step] {
 				step++
 			}
 			continue
 		}
-		was, ok := before(cellPos{sheet: strings.ToLower(w.Sheet)}, step)
 		if l := locks[was.sheet]; ok && l != nil {
-			sorted[was.sheet] = true
 			if !l.May("sort") {
 				on(was.sheet).add("sorting is not allowed")
 			} else if on(was.sheet).cells == 0 {
@@ -195,7 +213,6 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 		if !ok || l == nil {
 			continue
 		}
-		moved[was.sheet] = true
 		if op.R2 > 0 || op.C2 > 0 {
 			on(was.sheet).add("tables may not be changed")
 			continue
@@ -225,9 +242,10 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 	}
 	for sheet, l := range locks {
 		f := on(sheet)
-		edit := xlsx.LockEdit{Lines: moved[sheet], Sorted: sorted[sheet], Given: given[sheet] && len(f.given) == 0,
+		name := named(sheet)
+		edit := xlsx.LockEdit{Steps: steps[sheet], Given: given[name] && len(f.given) == 0, Styled: styled[name],
 			Following: len(s.ops)+len(s.names) > 0}
-		for _, why := range l.Refused(still[named(sheet)], edit) {
+		for _, why := range l.Refused(still[name], edit) {
 			f.add(why)
 		}
 	}
