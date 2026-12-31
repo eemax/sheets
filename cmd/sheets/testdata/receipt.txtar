@@ -150,7 +150,7 @@ Here: 1 chart lost (F2), 1 input changed (B2), 3 values moved (D2, B7, D7).
 |---|---|
 | ![Data!A1:G8 before](receipt-1-before.png) | ![Data!A1:G8 after](receipt-1-after.png) |
 
-- before: not drawn: conditional formats other than banding
+- before: not drawn: text box "TextBox 2" at F2; conditional formats other than banding
 - after: not drawn: conditional formats other than banding
 
 ### 2. `Summary!A1:C8`
