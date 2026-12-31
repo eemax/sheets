@@ -14,17 +14,26 @@ import (
 	"github.com/eemax/sheets/internal/work"
 )
 
-// Clean the final package, never the rowless copy used during an edit.
+// The relationships, names and comment lists stand outside sheetData.
+// Keep these identical in a held version and in its file.
+func (o *opening) cleanMetadata(parts map[string][]byte, before []byte) error {
+	if err := o.cleanParts(parts, before); err != nil {
+		return fmt.Errorf("checking for leftover parts: %w", err)
+	}
+	if err := o.cleanLinks(parts); err != nil {
+		return fmt.Errorf("checking for leftover links and authors: %w", err)
+	}
+	return nil
+}
+
+// Check shared text and linked values only in the final package.
 // Opening a file (including one with debris left by another writer) and
 // undoing a save leave every byte alone. At the next save, only unreferenced
 // data goes. In particular no sheet has to be renumbered or recompressed.
 func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	parts := make(map[string][]byte)
-	if err := o.cleanParts(parts, before); err != nil {
-		return nil, fmt.Errorf("checking for leftover parts: %w", err)
-	}
-	if err := o.cleanLinks(parts); err != nil {
-		return nil, fmt.Errorf("checking for leftover links and authors: %w", err)
+	if err := o.cleanMetadata(parts, before); err != nil {
+		return nil, err
 	}
 	if err := o.cleanTexts(parts, nil); err != nil {
 		return nil, fmt.Errorf("checking for leftover text: %w", err)

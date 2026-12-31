@@ -15,7 +15,7 @@ func (u *Unpacked) InheritedCleanup() []string {
 	}
 	o.p.shared = u
 	parts := map[string][]byte{}
-	if o.cleanParts(parts, nil) != nil || o.cleanLinks(parts) != nil || o.cleanTexts(parts, nil) != nil {
+	if o.cleanMetadata(parts, nil) != nil || o.cleanTexts(parts, nil) != nil {
 		return nil
 	}
 	var orphan, links, comments bool

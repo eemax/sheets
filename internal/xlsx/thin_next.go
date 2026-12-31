@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"hash/maphash"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -661,7 +662,7 @@ func (s *thinSheet) rowSizes(rows []lineLook) []RowSize {
 // it wrote.
 func (r *thinRows) next(list []zipPart, was []byte, results map[string]map[string]grid.Cell, added map[int]addedFocus, trail Trail) (*State, error) {
 	p := pkgOf(list)
-	_, _, sheets, err := p.workbookParts()
+	wbPath, relsPath, sheets, err := p.workbookParts()
 	if err != nil {
 		return nil, err
 	}
@@ -692,7 +693,33 @@ func (r *thinRows) next(list []zipPart, was []byte, results map[string]map[strin
 			return nil, errThin
 		}
 	}
+	// Only shared strings and external values need the rows to prove
+	// ownership. The other metadata must already match the eventual
+	// file, including author indices before another note is added.
 	p = pkgOf(list)
+	rels, err := p.rels(relsPath, path.Dir(wbPath))
+	if err != nil {
+		return nil, err
+	}
+	o := opening{p: p, wbPath: wbPath, rels: rels, sheets: sheets}
+	changes := map[string][]byte{}
+	if err := o.cleanMetadata(changes, was); err != nil {
+		return nil, err
+	}
+	if len(changes) != 0 {
+		kept := list[:0]
+		for _, part := range list {
+			if b, ok := changes[strings.ToLower(part.name)]; ok {
+				if b == nil {
+					continue
+				}
+				part.data = b
+			}
+			kept = append(kept, part)
+		}
+		list = kept
+		p = pkgOf(list)
+	}
 	wb, lays, _, err := r.workbook(p, r.was)
 	if err != nil {
 		return nil, err
