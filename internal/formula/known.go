@@ -46,9 +46,14 @@ var classic = setOf(`
 	VARA VARP VARPA VDB VLOOKUP WEEKDAY WEEKNUM WEIBULL WORKDAY WORKDAY.INTL XIRR XNPV YEAR
 	YEARFRAC YIELD YIELDDISC YIELDMAT ZTEST`)
 
-// IsFunction reports whether Excel knows a function by this name.
+// IsFunction recognizes the catalogue and calls marked in the file as
+// newer functions or add-ins, even those the catalogue does not yet name.
 func IsFunction(name string) bool {
-	n := strings.ToUpper(bare(name))
+	return listed(bare(name)) || hasMark(name, xlfn) || hasMark(name, xll)
+}
+
+func listed(name string) bool {
+	n := strings.ToUpper(name)
 	_, fut := future[n]
 	return classic[n] || fut
 }
@@ -75,7 +80,7 @@ func UnknownFunctions(f string, isName func(string) bool) []string {
 	return out
 }
 
-// Functions lists every function Excel knows, by its plain name.
+// Functions lists the worksheet catalogue, by plain name.
 func Functions() []string {
 	out := make([]string, 0, len(classic)+len(future))
 	for f := range classic {
@@ -88,7 +93,7 @@ func Functions() []string {
 	return out
 }
 
-// CalledFunctions lists the functions a formula calls, by plain name, upper
+// CalledFunctions lists the functions a formula calls, by BareName, upper
 // case, including a LAMBDA kept in a workbook name and a function passed by
 // name. MAP(A1,_xleta.ENCODEURL) needs Excel just as ENCODEURL(A1) does.
 func CalledFunctions(f string) []string {

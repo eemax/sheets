@@ -23,7 +23,7 @@ var future = func() map[string]string {
 		FILTERXML FLOOR.MATH FLOOR.PRECISE FORECAST.ETS FORECAST.ETS.CONFINT
 		FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMATNUMBER FORMULATEXT GAMMA
 		GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS
-		IMAGE IMCOSH IMCOT IMCSC IMCSCH IMSEC IMSECH IMSINH IMTAN ISFORMULA ISOMITTED
+		IMAGE IMCOSH IMCOT IMCSC IMCSCH IMPORTCSV IMPORTTEXT IMSEC IMSECH IMSINH IMTAN ISFORMULA ISOMITTED
 		ISOWEEKNUM LAMBDA LET LOGNORM.DIST LOGNORM.INV LONGTEXT MAKEARRAY MAP MAXIFS MINIFS
 		MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV
 		NORM.S.DIST NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC
@@ -43,7 +43,7 @@ var future = func() map[string]string {
 // dynamic arrays so the result spills into neighbouring cells.
 var spilling = setOf(`
 	BYCOL BYROW CHOOSECOLS CHOOSEROWS COPILOT DROP EXPAND FILTER FREQUENCY GROUPBY GROWTH
-	HSTACK LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT MUNIT PIVOTBY PY RANDARRAY
+	HSTACK IMPORTCSV IMPORTTEXT LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT MUNIT PIVOTBY PY RANDARRAY
 	REDUCE REGEXEXTRACT SCAN SEQUENCE SORT SORTBY STOCKHISTORY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND
 	TRIMRANGE _TRO_ALL _TRO_LEADING _TRO_TRAILING UNIQUE VSTACK WRAPCOLS WRAPROWS`)
 
@@ -58,6 +58,7 @@ func setOf(s string) map[string]bool {
 // Prefixes used in stored formulas.
 const (
 	xlfn = "_xlfn."
+	xll  = "_xll."
 	xlws = "_xlws."
 	xlpm = "_xlpm."
 	xlop = "_xlop." // a parameter of LAMBDA that may be left out: [b]
@@ -128,15 +129,30 @@ func join(ts []token) string {
 	return b.String()
 }
 
-// bare strips storage prefixes from a word.
-func bare(w string) string {
+func hasMark(w, mark string) bool {
+	return len(w) > len(mark) && strings.EqualFold(w[:len(mark)], mark)
+}
+
+// BareName removes storage marks, except where the mark itself tells us the
+// call is a function and not a misspelling or a workbook name. Keep _xll.
+// even on a familiar name: an add-in's SUM need not be Excel's.
+func BareName(w string) string {
+	if len(w) == 0 || w[0] != '_' {
+		return w
+	}
+	stored := w
 	for _, p := range []string{xlfn, xlws, xlpm} {
-		if len(w) > len(p) && strings.EqualFold(w[:len(p)], p) {
+		if hasMark(w, p) {
 			w = w[len(p):]
 		}
 	}
+	if hasMark(stored, xlfn) && !listed(w) {
+		return stored
+	}
 	return w
 }
+
+func bare(w string) string { return BareName(w) }
 
 // ToFile converts a formula as written by a person into the form the file
 // format stores: future functions get their _xlfn. prefix and LET/LAMBDA
@@ -228,7 +244,7 @@ func Unprefixed(stored string) []string {
 	return out
 }
 
-// FromFile removes storage prefixes so formulas read as typed in Excel.
+// FromFile removes the storage prefixes we can restore on writing.
 func FromFile(f string) string {
 	if !strings.Contains(f, "_") {
 		return f

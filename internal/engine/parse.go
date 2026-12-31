@@ -357,16 +357,8 @@ func nameRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`_.\?`, r) || r > 127 && r != utf8.RuneError && !unicode.IsSpace(r)
 }
 
-// bareName drops the prefixes files carry for newer functions (_xlfn.)
-// and LAMBDA parameters (_xlpm.).
-func bareName(w string) string {
-	for _, p := range []string{"_xlfn.", "_xlws.", "_xlpm.", "_xlfn._xlws."} {
-		if len(w) > len(p) && strings.EqualFold(w[:len(p)], p) {
-			w = w[len(p):]
-		}
-	}
-	return w
-}
+// bareName keeps the same marks as the formula reader.
+func bareName(w string) string { return formula.BareName(w) }
 
 // wordToken is a name or a function, with what its marks say of it.
 func wordToken(kind tokKind, word string) token {
