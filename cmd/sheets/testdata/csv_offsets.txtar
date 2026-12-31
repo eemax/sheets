@@ -1,0 +1,36 @@
+# One wall clock time, two instants. A CSV, a conversion and a write
+# all keep the zones as text; sorting keeps each with its own amount.
+exec sheets query events.csv 'SELECT Stamp,SUM(Qty) FROM events GROUP BY Stamp'
+stderr 'timestamps with a UTC offset are text'
+stdout '^2025-03-20T00:30:00\+07:00\t7$'
+stdout '^2025-03-20T00:30:00-04:00\t8$'
+exec sheets convert events.csv data.xlsx
+stderr 'timestamps with a UTC offset are text'
+exec sheets write data.xlsx More!A1 -i events.csv
+stdout 'timestamps with a UTC offset are stored as text'
+exec sheets query data.xlsx 'SELECT COUNT(DISTINCT Stamp) FROM events'
+stdout '^2$'
+exec sheets query data.xlsx 'SELECT COUNT(DISTINCT Stamp) FROM More'
+stdout '^2$'
+exec sheets set data.xlsx events!C2 '=ISTEXT(A2)' More!C2 '=ISTEXT(A2)'
+exec sheets read data.xlsx events!C2
+stdout 'TRUE'
+exec sheets read data.xlsx More!C2
+stdout 'TRUE'
+exec sheets sort events.csv events Stamp
+stderr 'timestamps with a UTC offset are text'
+cmp events.csv sorted.csv
+exec sheets sort events.csv events Stamp
+stderr 'timestamps with a UTC offset are text'
+exec sheets sort data.xlsx events Stamp
+exec sheets read data.xlsx events!A1:B3 --format csv
+cmp stdout sorted.csv
+
+-- events.csv --
+Stamp,Qty
+2025-03-20T00:30:00+07:00,7
+2025-03-20T00:30:00-04:00,8
+-- sorted.csv --
+Stamp,Qty
+2025-03-20T00:30:00-04:00,8
+2025-03-20T00:30:00+07:00,7

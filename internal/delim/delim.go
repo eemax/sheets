@@ -51,13 +51,14 @@ type File struct {
 	Open int
 	// Odd is the line of the first byte that is no character of the file's encoding, else 0.
 	// Such bytes stay as they are.
-	Odd   int
-	text  string
-	in    input.Fields
-	rows  []span
-	tail  string // blank lines after the last row
-	width int    // the usual number of fields in a row
-	used  int    // the last column with a field that is not empty
+	Odd    int
+	text   string
+	in     input.Fields
+	rows   []span
+	tail   string // blank lines after the last row
+	width  int    // the usual number of fields in a row
+	used   int    // the last column with a field that is not empty
+	offset bool   // a timestamp with a UTC offset
 	// sheet and looks are its values, once made to be edited (Editing), and
 	// the format each was written in, by its cell's Fmt. Encode compares
 	// with them: nothing may change them.
@@ -79,6 +80,9 @@ func (f *File) Told() (out []string) {
 	}
 	if f.Odd > 0 {
 		out = append(out, fmt.Sprintf("line %d holds a byte that is no UTF-8, as the rest of the file is: it stays as it is, and shows as \uFFFD", f.Odd))
+	}
+	if f.offset {
+		out = append(out, "timestamps with a UTC offset are text: they sort by spelling, not by instant")
 	}
 	return out
 }
@@ -206,6 +210,9 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 		_, next, open := f.in.Each(text[at:], func(_, field string) bool {
 			if n++; field != "" {
 				f.used = max(f.used, n)
+				if !f.offset && input.OffsetTime(field) {
+					f.offset = true
+				}
 			}
 			return n <= mostFields
 		})

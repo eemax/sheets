@@ -25,6 +25,7 @@ type keptColumn struct {
 	cutAt           string
 	old             []string // dates before 1900
 	early           []string // dates before 1904
+	offset          string   // first timestamp with a UTC offset
 	rows            [2]int   // written, first and last
 }
 
@@ -54,6 +55,9 @@ func (k keptTexts) add(sheet string, row, col int, v input.Value) {
 	if v.Old {
 		c.old = append(c.old, grid.CellName(row, col))
 	}
+	if v.Offset && c.offset == "" {
+		c.offset = grid.CellName(row, col)
+	}
 	if v.Old || v.Before1904() {
 		c.early = append(c.early, grid.CellName(row, col))
 	}
@@ -77,6 +81,9 @@ func (k keptTexts) say(wb *grid.Workbook) (out []string) {
 	for sheet, cols := range k {
 		s := wb.Sheet(sheet)
 		for col, c := range cols {
+			if c.offset != "" {
+				out = append(out, grid.QuoteSheet(sheet)+"!"+c.offset+": timestamps with a UTC offset are stored as text: they sort by spelling, not by instant")
+			}
 			if c.cut != "" {
 				out = append(out, fmt.Sprintf("%s: a number holds 15 to 17 digits, and %s has more: the last are lost. If it is an id, give it as text (a JSON string)", grid.QuoteSheet(sheet)+"!"+c.cutAt, c.cut))
 			}

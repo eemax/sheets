@@ -88,6 +88,10 @@ func editCSV(path string, create bool) (Editor, error) {
 	if c.Values, err = xlsx.OpenValues(path, wb, c.created); err != nil {
 		return nil, err
 	}
+	if c.orig != nil {
+		// A sort that finds the rows already in order never calls Save.
+		c.Values.Workbook().Told = c.orig.Told()
+	}
 	return c, nil
 }
 

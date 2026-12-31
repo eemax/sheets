@@ -28,6 +28,7 @@ type Value struct {
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
 	Kept    bool        // a text that reads as a number, and is taken for an id: 007, 12E5, 4111111111111111
 	Old     bool        // a date before 1900, which Excel has no number for: text, as it keeps it
+	Offset  bool        // a timestamp with a UTC offset: text, as a serial would lose the offset
 	Cut     bool        // a whole number with more digits than a number holds: Typed has them
 	Typed   string      // a number as typed, where it would be written otherwise: 2.10, 007, 2026-03-01
 }
@@ -35,15 +36,28 @@ type Value struct {
 // IsEmpty reports whether writing v clears the cell.
 func (v Value) IsEmpty() bool { return v.Kind == grid.Empty && v.Formula == "" }
 
+const timestamp = `^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?`
+
 var (
 	reParenNeg = regexp.MustCompile(`^\((\d{1,3}(,\d{3})+|\d+)(\.\d+)?\)$`)
 	rePercent  = regexp.MustCompile(`^[+-]?(\d+(\.\d+)?|\.\d+)\s?%$`)
 	reDate     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	reDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$`)
+	reDateTime = regexp.MustCompile(timestamp + `$`)
+	reOffset   = regexp.MustCompile(timestamp + `(Z|[+-]\d{2}:?\d{2})$`)
 	// 1,5 and 1 200,50: which number is meant hangs on the language.
 	reOtherWay = regexp.MustCompile(`^[+-]?(\d+,\d+|\d{1,3}([ \x{a0}\x{202f}]\d{3})+([.,]\d+)?|\d{1,3}(\.\d{3})+,\d+)$`)
 	reTime     = regexp.MustCompile(`^\d{1,4}:\d{2}(:\d{2}(\.\d{1,9})?)?$`)
 )
+
+// OffsetTime tells whether a timestamp names a zone. An Excel serial
+// would keep the wall clock only, merging different instants.
+func OffsetTime(s string) bool {
+	if len(s) < len("2006-01-02T15:04Z") {
+		return false
+	}
+	t := strings.TrimSpace(s)
+	return len(t) >= 17 && t[4] == '-' && t[7] == '-' && reOffset.MatchString(t)
+}
 
 // Before1904 tells a date that a workbook counting days from 1904 has no number for.
 func (v Value) Before1904() bool {
@@ -159,6 +173,9 @@ func parse(s string, raw bool) Value {
 				return Value{Kind: grid.Number, Num: n, Fmt: f}
 			}
 			return Value{Kind: grid.Text, Text: s, Old: true}
+		}
+		if OffsetTime(t) {
+			return Value{Kind: grid.Text, Text: s, Offset: true}
 		}
 	}
 	if i := strings.IndexByte(t, ':'); i > 0 && i <= 4 && reTime.MatchString(t) {
@@ -383,7 +400,7 @@ func currencyValue(n float64, dec int, sym string, neg bool) Value {
 
 func parseDateTime(t string) (time.Time, bool) {
 	t = strings.Replace(t, " ", "T", 1)
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04", "2006-01-02T15:04Z07:00", "2006-01-02T15:04:05Z0700"} {
+	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04"} {
 		if d, err := time.Parse(layout, t); err == nil {
 			return d, true
 		}
