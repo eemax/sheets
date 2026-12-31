@@ -5,8 +5,9 @@
     sheets fmt book.xlsx --as Revenue=currency --as 'Q3!D=percent'
     sheets fmt book.xlsx --check          # exit 1 if fmt would change anything
 
-`fmt` removes existing formatting and applies one consistent style, then
-lays over it what `style`, `cond` and `view` set:
+`fmt` refreshes results and warns about unresolved ones. Tiny numbers get
+extra precision or scientific notation. It replaces formatting with the
+house style, then reapplies `style`, `cond` and `view` edits.
 - a dark header row with filters, labels left-aligned clear of the filter
   buttons
 - banded data rows

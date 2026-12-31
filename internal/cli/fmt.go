@@ -29,10 +29,9 @@ func (a *app) fmtCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fmt <file>",
 		Short: "Strip formatting and apply the house style",
-		Long: `Remove existing cell formatting and apply the house style: a dark header
-row with filters, banded data rows, thin borders, a bold total row, frozen
-header, fitted column widths and consistent number formats (thousands
-separators, negatives in parentheses, ISO dates).
+		Long: `Refresh formula results and apply the house style. A dark frozen header
+with filters, banded rows, thin borders, bold totals, fitted widths, ISO
+dates, thousands separators and negatives in parentheses.
 
 A workbook sweep skips sheets with pivot tables. Recorded style, cond
 and view edits go over the house style unless --reset. Running fmt twice

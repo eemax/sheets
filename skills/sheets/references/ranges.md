@@ -19,9 +19,10 @@
   cells become `#REF!` and are listed.
 - Plain copies keep rich text and links. Use Excel to replace text within runs.
 - In a script, `sheet.getUsedRange().removeDuplicates([0], true)` deduplicates
-  whole rows by the first column after the header.
+  by the first column after the header. Include the full used width.
 - `sort` moves only the selected columns, formats and notes included.
-  Check for adjoining columns left behind. Blanks sort last. Formulas
+  Check for adjoining columns left behind. Blanks sort last. For Swedish
+  order (Å, Ä, Ö after Z), sort in Excel with Swedish regional settings. Formulas
   reading another row by position can prevent a sort.
 - `fill` goes on as Excel's fill handle does, from the first cells of the range,
   or the one or two values given: months, weekdays, quarters, `Week 1`, dates,

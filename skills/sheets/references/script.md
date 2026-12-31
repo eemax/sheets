@@ -21,7 +21,8 @@
   After an unknown read (including a search), any edit needs
   `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
   Dates read as serials, `getTexts` as displayed. Writes parse typed input
-  (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
+  (`"=SUM(A1:A9)"`, `"2026-07-01"`) and skip null.
+  **Local midnight can change the day.** Use `new Date(Date.UTC(2026,0,1))`.
 - A script saves once, nothing on a throw. A read after writes costs a
   save in memory. `cells_written` counts distinct destinations, including
   copied values. An unchanged file has `saved: false`.
@@ -51,4 +52,4 @@
 - Not there: charts, conditional formats and
   validation (use `chart add` or `set`, `cond`, `validate` after the script).
   Positions count from 0, as in Office Scripts.
-- No files or network; `--timeout` (default 1m) stops a runaway loop.
+- No files or network. `--timeout` (default 1m) covers native edits and the in-memory save.

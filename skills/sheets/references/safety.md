@@ -6,6 +6,10 @@
 
 - `--dry-run` previews edits. Unchanged files take no undo slot.
   If the Excel owner file is present, check who else is editing.
+- Saving removes unused shared text, linked caches and orphaned sheet
+  parts, including leftovers from earlier writers. Opening leaves them alone.
+- Local undo and cached copies retain deleted data. To clear both, remove the
+  `sheets` folder in the user cache (or its `SHEETS_CACHE_DIR` override) while idle.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes
   back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
   creation moves the file away for up to 30 days. An outside change

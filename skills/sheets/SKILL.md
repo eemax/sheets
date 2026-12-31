@@ -10,12 +10,9 @@ metadata:
 
 # sheets
 
-`sheets` reads, writes and formats Excel workbooks (.xlsx, .xlsm), and
-reads and edits CSV and TSV files. Use it instead of writing openpyxl or
-pandas code: its output is compact, it keeps what a workbook already holds
-(formulas, formatting, charts, Excel tables, notes), it stores current
-formula results when it saves, and reports missing undo history (`undo_warning`). If the
-`sheets` command is missing, install it with
+Use `sheets` to inspect and edit .xlsx, .xlsm, CSV and TSV files.
+Check the change report even on success. Watch for missing history
+(`undo_warning`). Install if missing with
 `go install github.com/eemax/sheets/cmd/sheets@latest`.
 
 ## Look first
@@ -93,7 +90,8 @@ reads give computed values, and it saves once.
    script left out and adds the prefix Excel needs to newer functions
    (`#NAME?` in Excel otherwise).
 3. With history, `sheets diff book.xlsx` shows cell changes and
-   `sheets undo book.xlsx` reverses one edit, batch or script.
+   `sheets undo book.xlsx` reverses one edit, batch or script. Local history
+   retains deleted data. See [references/safety.md](references/safety.md) to clear it.
    Keep a copy and run
    `sheets check book.xlsx --against before.xlsx`: each moved value with
    its cause; it fails on values moved without one, and charts,
@@ -110,7 +108,8 @@ reads give computed values, and it saves once.
   percentage, `$1,200.50` currency, `1,234` a number, `TRUE` a boolean,
   `=...` a formula. Only ISO dates and decimal points count: `07/01/2026`
   and `1,5` stay text, so convert them first. Leading zeros (`007`) stay
-  text; `'` or `--raw` forces text.
+  text. Even quoted JSON dates, percentages, errors and formulas are parsed.
+  Use `write --raw` for literal text.
 - Put formulas, conditions, table references and anything with spaces in
   single quotes: the shell expands `$`, matches `*`, `?` and `[...]` to
   file names, redirects at `<` and `>`, and in zsh expands a leading `=`.
@@ -122,10 +121,9 @@ reads give computed values, and it saves once.
   becomes `#REF!`, and the output lists it.
 - The sheets calculator computes and stores formula results as Excel
   would (about 270 functions, LAMBDA, GROUPBY and array formulas included).
-  Links to other workbooks and a few rare functions get theirs when Excel
-  opens the file (`?`, with the reason). So does a formula reading text that
-  only some languages read as a number or date (`1,200`, `03/05/2026`):
-  write numbers and ISO dates as values. GROUPBY, PIVOTBY and the REGEX
+  Unknowns show as `?` with a reason. Leave language-dependent comparisons
+  and ambiguous text (`1,200`, `03/05/2026`) to Excel. Write numbers and
+  ISO dates as values. GROUPBY, PIVOTBY and the REGEX
   functions need Microsoft 365, LAMBDA that or Excel 2024; an older Excel
   shows `#NAME?`, so give its reader SUMIFS.
 - `--append` adds rows above a total row, whose sums then take them in,
@@ -149,7 +147,7 @@ reads give computed values, and it saves once.
 - With hundreds of thousands of rows, styling, column and sheet edits take
   seconds each: put them in one `do` batch.
 - Every command takes `--json`, and every command that changes a file
-  takes `--dry-run`. A command that fails exits with status 1.
+  takes `--dry-run`. Failure exits 1, or 3 for a busy or changed file (retry).
 
 ## More detail
 

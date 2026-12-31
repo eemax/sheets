@@ -6,15 +6,14 @@
     sheets convert book.xlsx sales.csv --sheet Sales
     sheets convert book.xlsx sales.csv --like original.csv
 
-- A .csv or .tsv is one sheet named after the file. An isolated unquoted
-  pipe, semicolon or tab under a single heading can be text. Check stderr
-  or `file_warning` in JSON. Quote literal separators before adding
-  columns to an ambiguous file. Edits retain
-  delimiter, decimal commas, quotes, encoding, line breaks and untouched
-  rows, and are read back before saving. UTF-16 needs a clear byte order.
-- A CSV file holds values only: formulas are saved as their results, and
-  formatting, charts or more sheets need `convert` to .xlsx first. Its
-  change report counts the cells written, and nothing more.
+- CSV and TSV have one sheet named for the file. Excel's initial `sep=;`
+  sets the separator before row 1 and survives edits. Unchanged fields keep
+  their bytes, including quotes. Edits retain decimal convention, encoding
+  and line endings. UTF-16 needs clear byte order.
+- A lone separator under one heading could be text. Check `file_warning`
+  and quote literal separators before adding columns.
+- CSV stores values only. Its change report counts cells written.
+  Convert to .xlsx for formulas, charts, formatting or more sheets.
 - So `set` on a CSV computes from the values as they were, and a column
   can change in place: `sheets set prices.csv 'D2:D41' '=ROUND(D{r}*1.05,2)'`
   raises every price by 5%. New values take the style of their column
@@ -22,10 +21,9 @@
 - `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
   its commas as Excel splits it, and says so; the `write -i … --clear` it names
   enters them as formulas.
-- An edit that would make the rest of a CSV file read otherwise, or lose what a field
-  cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
-  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
-  `sheet copy --from`).
+- Edits are read back before saving. A field changing another's reading
+  or losing information blocks the save. An unclosed quote blocks edits,
+  conversion, query output and sheet copies.
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
   `--leave-out-unknown` leaves their fields empty. Use a new filename or explicitly `--replace`.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`

@@ -8,7 +8,7 @@
     sheets chart set book.xlsx Sales!H2 --add Net           # or --drop, --x, --y, --type
     sheets chart set book.xlsx Old!B2 --house --title 'Norway leads'   # any chart, drawn anew in the style
     sheets chart list book.xlsx
-    sheets chart delete book.xlsx Sales!H2
+    sheets chart delete book.xlsx Sales!H2   # anchor from chart list
 
 - **Say what the chart shows, and it draws the rest.** Look at the data
   first, then give `--title` as the point it makes, a sentence in the

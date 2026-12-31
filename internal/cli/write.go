@@ -77,13 +77,12 @@ func (a *app) writeCmd() *cobra.Command {
 cell (default A1 of the first sheet). A missing file is created.
 ` + newSheetHelp + `
 
-Input is TSV, CSV, or JSON (an array of arrays, or an array of objects whose
-keys become the header row); the format is detected unless --from is given. A blank line is an
-empty row.
+TSV, CSV and JSON are detected unless --from is given. Use JSON arrays of
+rows or objects (keys become headers). A blank line is a row.
 
-Values are typed: 2026-07-01 is a date, 12.5% a percentage, $1,200 currency,
-=SUM(A1:A9) a formula, TRUE a boolean. Ids (007, long digit strings,
-12E5) stay text. Prefix a value with ' or pass --raw to keep any as text.
+Dates (2026-07-01), 12.5%, $1,200, #N/A and =SUM(A1:A9) are parsed even
+in JSON strings. TRUE is boolean, "TRUE" in JSON is text. 007, long IDs and
+offset timestamps stay text. Force text with ' or --raw.
 
 In formulas, {r} stands for the row the value lands on, so the patterns
 'sheets peek' prints can be written back: =C{r}*D{r} on row 7 becomes

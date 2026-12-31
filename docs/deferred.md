@@ -38,14 +38,13 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Larger pieces of work
 
-- **The rest of Excel's functions.** The engine (`internal/engine`)
-  computes about 270; the others are unknown, so their results wait for
-  Excel. Missing are mostly statistical distributions (NORM.DIST, T.DIST,
-  BINOM.DIST, ...), engineering (BIN2DEC, IMSUM, BESSEL...), bond pricing
-  (PRICE, YIELD, COUP...), the database functions (DSUM, ...), matrices
-  (MINVERSE), EXPAND and ARRAYTOTEXT (whose answers are there: `cases/expand.txt`). Over 800 real workbooks they barely occur: CELL (15
-  formulas) and FILTERXML (8) are the only ones seen. Each new function
-  needs Excel's answers in `internal/engine/testdata/excel`.
+- **The rest of Excel's functions.** Recognized worksheet functions get their
+  file prefixes and keep trusted Excel results until inputs change. Many
+  distributions, engineering, bond, database and matrix functions still
+  need Excel to calculate them. Add recorded cases before implementing one.
+- **One formula's memory.** Intermediate arrays are limited to 4,194,304
+  values and generated text to 128 MiB. Exceeding either gives unknown.
+  Workbook storage and shared indexes are separate.
 - **More of the patterns Excel takes.** Look-ahead and look-behind, references
   back to a group, atomic groups and possessive repeats are unknown in REGEXTEST,
   REGEXEXTRACT and REGEXREPLACE: the matcher (`internal/engine/regex.go`) is
@@ -66,13 +65,9 @@ from here when there is time; the reasons still apply unless noted.
   loss that was written there since, and `lint` says nothing. It needs the axes read
   with the charts, and a rule for the many made so on purpose (a logarithmic one, an axis that
   starts high).
-- **TEXT in Excel's language.** `TEXT(A2,"mmmm")` gives English month and
-  day names; Excel writes them in its own language (186 cells of the
-  corpus, mostly Spanish). The file does not say which language Excel
-  used, so the result stays English.
-- **Text read by Excel's language.** Text like `1,200` or `03/05/2026` is
-  read as a number or date differently by language, so a result
-  depending on it is unknown. A `--locale` setting could make it known.
+- **Excel's language.** TEXT with local names, ambiguous numbers and dates,
+  and comparisons or lookups decided by language can be unknown. A workbook
+  does not say which language to use.
 - **LibreOffice as a second calculator, and .xls/.ods through it (step
   7).** Not built. LibreOffice is installed now (2026-10-24, approved by
   the user), and the evals use it to grade. As a calculator behind the

@@ -19,15 +19,12 @@
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.
-- `read` prints at most 50 rows (`-n` to change) and 30 columns
-  (`--max-cols`), then gives the command for the next page.
-  `--formulas` shows formulas instead of values.
-  `--format tsv|csv` gives plain data, numbers with every digit, all of the range unless
-  `-n` says less; `--json` works on every command, and pages as text does.
-- Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
-  numbers without thousands separators, TRUE/FALSE, error codes like
-  #DIV/0!. Numbers show up to 15 significant digits, without the noise of
-  binary arithmetic (24836587.21, not 24836587.2099999); the file keeps
+- `read` pages by 50 rows and 30 columns (`-n`, `--max-cols`).
+  Use `--formulas` for formulas, `--full` for full precision.
+  `--format tsv|csv` gives every digit and the whole range unless limited.
+  Every command takes `--json`. JSON pages like text.
+- Dates print as ISO, percentages with %, numbers with up to 15 significant
+  digits and no thousands separators, booleans as TRUE/FALSE. Files keep
   every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
   90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
   seconds (1:30:00), which is how to type it.
@@ -40,24 +37,17 @@
   `=XLOOKUP(A2,Rates!A:A,Rates!B:B)`. Refresh that copy when prices change.
   For a one-off join use `query --with`. External references can read only
   the values saved in the file.
-- `?` marks a formula with no result yet, with the reason: a function the
-  calculator lacks (CELL, statistical distributions such as NORM.DIST, bond
-  pricing), a pattern it does not follow (look-ahead `(?=…)`,
-  back-references `\1`), cells of another workbook the file keeps no
-  values of, or a formula reading one. Excel computes it on open. A
-  result that depends on Excel's language is not guessed either: text
-  such as `1,200`,
-  `1.5`, `03/05/2026` or `May 2026` reads as a number or date differently
-  in other languages, so a formula computing with it is left to Excel.
-  So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
-  tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
-  criterion holding a date as text (`"<1/2/2020"`). A code kept as text (`2.3`,
-  `1.10`) works as a criterion; keep such a column all text, as `2.30` against
-  `2.3`, or against a number, depends on the language. Write numbers and ISO
-  dates as values, and the calculator computes. Nor is a result that
-  hangs on how Windows and the Mac order text, where they differ: which
-  of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).
-  Circular references are reported and get no result.
+- `?` means unknown. Excel can compute unsupported functions (CELL,
+  NORM.DIST), regex look-ahead and back-references, missing linked
+  values and formulas over the memory limit. Circular references get no result.
+  A supported Excel function can be unknown here even inside IFERROR.
+  A trusted Excel result survives until its inputs change.
+- Excel's language can decide how to read `1,200`, `1.5`, `03/05/2026`,
+  `May 2026` or a criterion like `"<1/2/2020"`. Enter numbers and ISO dates
+  as values. TEXT with month or day names, AM/PM, locale tags other than
+  `[$-409]` or local codes like `ÅÅÅÅ` can also be unknown.
+  The same goes for comparisons and approximate lookups that depend on
+  text order across languages or platforms (`Öl` vs `Zebra`, `co-op` vs `coop`).
 - A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
   does with that workbook closed: from the values this file keeps of it.
   Its tables are `#REF!` then. A result Excel stored stays, whatever the

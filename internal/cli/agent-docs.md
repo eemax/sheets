@@ -1,8 +1,8 @@
 # sheets: guide for agents
 
-`sheets` reads, writes and formats .xlsx files, and reads and edits CSV.
+`sheets` edits .xlsx, .xlsm, CSV and TSV.
 Run the commands on `to finish:` lines to complete an edit.
-A `damage_warning` means results may be incomplete. Repair a copy first.
+Repair a copy after `damage_warning`. Ambiguous addresses block edits.
 
 ## Reading
 
@@ -25,15 +25,12 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.
-- `read` prints at most 50 rows (`-n` to change) and 30 columns
-  (`--max-cols`), then gives the command for the next page.
-  `--formulas` shows formulas instead of values.
-  `--format tsv|csv` gives plain data, numbers with every digit, all of the range unless
-  `-n` says less; `--json` works on every command, and pages as text does.
-- Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
-  numbers without thousands separators, TRUE/FALSE, error codes like
-  #DIV/0!. Numbers show up to 15 significant digits, without the noise of
-  binary arithmetic (24836587.21, not 24836587.2099999); the file keeps
+- `read` pages by 50 rows and 30 columns (`-n`, `--max-cols`).
+  Use `--formulas` for formulas, `--full` for full precision.
+  `--format tsv|csv` gives every digit and the whole range unless limited.
+  Every command takes `--json`. JSON pages like text.
+- Dates print as ISO, percentages with %, numbers with up to 15 significant
+  digits and no thousands separators, booleans as TRUE/FALSE. Files keep
   every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
   90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
   seconds (1:30:00), which is how to type it.
@@ -46,24 +43,17 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
   `=XLOOKUP(A2,Rates!A:A,Rates!B:B)`. Refresh that copy when prices change.
   For a one-off join use `query --with`. External references can read only
   the values saved in the file.
-- `?` marks a formula with no result yet, with the reason: a function the
-  calculator lacks (CELL, statistical distributions such as NORM.DIST, bond
-  pricing), a pattern it does not follow (look-ahead `(?=…)`,
-  back-references `\1`), cells of another workbook the file keeps no
-  values of, or a formula reading one. Excel computes it on open. A
-  result that depends on Excel's language is not guessed either: text
-  such as `1,200`,
-  `1.5`, `03/05/2026` or `May 2026` reads as a number or date differently
-  in other languages, so a formula computing with it is left to Excel.
-  So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
-  tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
-  criterion holding a date as text (`"<1/2/2020"`). A code kept as text (`2.3`,
-  `1.10`) works as a criterion; keep such a column all text, as `2.30` against
-  `2.3`, or against a number, depends on the language. Write numbers and ISO
-  dates as values, and the calculator computes. Nor is a result that
-  hangs on how Windows and the Mac order text, where they differ: which
-  of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).
-  Circular references are reported and get no result.
+- `?` means unknown. Excel can compute unsupported functions (CELL,
+  NORM.DIST), regex look-ahead and back-references, missing linked
+  values and formulas over the memory limit. Circular references get no result.
+  A supported Excel function can be unknown here even inside IFERROR.
+  A trusted Excel result survives until its inputs change.
+- Excel's language can decide how to read `1,200`, `1.5`, `03/05/2026`,
+  `May 2026` or a criterion like `"<1/2/2020"`. Enter numbers and ISO dates
+  as values. TEXT with month or day names, AM/PM, locale tags other than
+  `[$-409]` or local codes like `ÅÅÅÅ` can also be unknown.
+  The same goes for comparisons and approximate lookups that depend on
+  text order across languages or platforms (`Öl` vs `Zebra`, `co-op` vs `coop`).
 - A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
   does with that workbook closed: from the values this file keeps of it.
   Its tables are `#REF!` then. A result Excel stored stays, whatever the
@@ -81,10 +71,10 @@ A `damage_warning` means results may be incomplete. Repair a copy first.
     sheets query book.xlsx 'SELECT _row, * FROM Sales WHERE Units > 100'
     sheets query book.xlsx 'SELECT ...' --into Summary        # write the result as a new table
 
-- Every table `sheets` detects is a SQL table (SQLite dialect) named after
-  its sheet (`Sales`; a second table on that sheet is `Sales_2`) or its
-  Excel table name. Columns are the header labels; quote names with
-  spaces: `"Order ID"`. `--schema` lists tables and columns with types.
+- SQLite tables use sheet names (`Sales`, then `Sales_2`) or Excel table names.
+  Quote headings with spaces (`"Order ID"`). See `--schema` for types.
+  Grouping and joining sheet columns ignore case like UNIQUE.
+  Use `COLLATE BINARY` for exact text.
 - Recognised sections share one table. Use `GROUP BY _section` for totals
   by heading. Check notes for rows below a gap. To include them, use
   `--table data=Sales!A1:D90` and select from `data` (blank rows too).
@@ -158,31 +148,23 @@ naming a table that does not exist is refused.
 - Input for `write` is TSV, CSV or JSON. JSON can be an array of arrays, or
   an array of objects whose keys become the header row. The format is
   detected automatically.
-- Values are typed from their text: `2026-07-01` is a date,
-  `2026-07-01 13:30` a datetime, `12.5%` a percentage, `$1,200.50` or
-  `250 kr` currency, `1,234` a number, `TRUE` a boolean, `=...` a formula.
-  Ids stay text: leading zeros (`007`), more than 15 digits without a
-  decimal point, digits around a bare `E` (`12E5`, which Excel would make
-  1200000). Decimals of any length and exponents with a sign or a point
-  (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
-  there as strings (`"007"`, `"12"` and `"TRUE"` in JSON stay text). An error typed as
-  Excel spells it (`#N/A`) is that error. A text left among numbers is warned of. Prefix
-  with `'` or pass `--raw` to force text (else the code `2.10` is a number).
-- Only ISO dates are recognised: `07/01/2026` stays text, because it means
-  July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
-  before writing.
-- Numbers use a decimal point. `1,5` (a decimal comma) stays text; `1,500`
-  is fifteen hundred. Convert European-style numbers before writing.
+- Input types include dates (`2026-07-01`), datetimes (`2026-07-01 13:30`),
+  percentages (`12.5%`), currency (`$1,200.50`, `250 kr`), numbers (`1,234`,
+  `1e-7`, `1.5E10`), booleans (`TRUE`), errors (`#N/A`) and formulas (`=...`).
+  Use ISO dates and a decimal point. `07/01/2026`, `1,5` and timestamps with
+  UTC offsets stay text. Offset timestamps sort by spelling.
+- Leading zeros, integers over 15 digits and codes like `12E5` stay text.
+  JSON numbers are always numeric. Quote IDs. JSON `"12"` and `"TRUE"`
+  stay text, but quoted dates, percentages, errors and formulas are parsed.
+  Prefix with `'` or use `write --raw` for literal text.
 - `--append` accepts rows without headers. Name an Excel table or a sheet.
   A header row or JSON keys can name columns in any order. Rows go
   above the total row (whose sums then cover them), or below the table,
   moving notes under it down; what stands beside it stays. Its charts and
   formulas covering a column whole (`=SUM(Sales!$D$2:$D$61)`) take them in.
-- Appended rows get the formulas of the columns that compute, as Excel
-  fills them: an Excel table's calculated column, or a column whose last
-  rows hold one formula filled down. Give only the input columns; a value
-  you give for a formula column is kept. The output names the columns it
-  filled.
+- Set a formula over an Excel table's whole data column to fill future rows.
+  `[@Price]` needs a table. Appends also extend consistent formulas at the
+  end of plain ranges. Supplied values win. The report names filled columns.
 - New cells take the look of the rows above them, as in Excel: appended
   rows, and cells typed (`set`, `write`) right below a table, or a plain
   range whose last three rows (or four of five) look alike. Typed below a
@@ -364,7 +346,8 @@ naming a table that does not exist is refused.
   After an unknown read (including a search), any edit needs
   `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
   Dates read as serials, `getTexts` as displayed. Writes parse typed input
-  (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
+  (`"=SUM(A1:A9)"`, `"2026-07-01"`) and skip null.
+  **Local midnight can change the day.** Use `new Date(Date.UTC(2026,0,1))`.
 - A script saves once, nothing on a throw. A read after writes costs a
   save in memory. `cells_written` counts distinct destinations, including
   copied values. An unchanged file has `saved: false`.
@@ -394,7 +377,7 @@ naming a table that does not exist is refused.
 - Not there: charts, conditional formats and
   validation (use `chart add` or `set`, `cond`, `validate` after the script).
   Positions count from 0, as in Office Scripts.
-- No files or network; `--timeout` (default 1m) stops a runaway loop.
+- No files or network. `--timeout` (default 1m) covers native edits and the in-memory save.
 
 ## Excel tables
 
@@ -564,9 +547,10 @@ naming a table that does not exist is refused.
   cells become `#REF!` and are listed.
 - Plain copies keep rich text and links. Use Excel to replace text within runs.
 - In a script, `sheet.getUsedRange().removeDuplicates([0], true)` deduplicates
-  whole rows by the first column after the header.
+  by the first column after the header. Include the full used width.
 - `sort` moves only the selected columns, formats and notes included.
-  Check for adjoining columns left behind. Blanks sort last. Formulas
+  Check for adjoining columns left behind. Blanks sort last. For Swedish
+  order (Å, Ä, Ö after Z), sort in Excel with Swedish regional settings. Formulas
   reading another row by position can prevent a sort.
 - `fill` goes on as Excel's fill handle does, from the first cells of the range,
   or the one or two values given: months, weekdays, quarters, `Week 1`, dates,
@@ -605,15 +589,14 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets convert book.xlsx sales.csv --sheet Sales
     sheets convert book.xlsx sales.csv --like original.csv
 
-- A .csv or .tsv is one sheet named after the file. An isolated unquoted
-  pipe, semicolon or tab under a single heading can be text. Check stderr
-  or `file_warning` in JSON. Quote literal separators before adding
-  columns to an ambiguous file. Edits retain
-  delimiter, decimal commas, quotes, encoding, line breaks and untouched
-  rows, and are read back before saving. UTF-16 needs a clear byte order.
-- A CSV file holds values only: formulas are saved as their results, and
-  formatting, charts or more sheets need `convert` to .xlsx first. Its
-  change report counts the cells written, and nothing more.
+- CSV and TSV have one sheet named for the file. Excel's initial `sep=;`
+  sets the separator before row 1 and survives edits. Unchanged fields keep
+  their bytes, including quotes. Edits retain decimal convention, encoding
+  and line endings. UTF-16 needs clear byte order.
+- A lone separator under one heading could be text. Check `file_warning`
+  and quote literal separators before adding columns.
+- CSV stores values only. Its change report counts cells written.
+  Convert to .xlsx for formulas, charts, formatting or more sheets.
 - So `set` on a CSV computes from the values as they were, and a column
   can change in place: `sheets set prices.csv 'D2:D41' '=ROUND(D{r}*1.05,2)'`
   raises every price by 5%. New values take the style of their column
@@ -621,10 +604,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
   its commas as Excel splits it, and says so; the `write -i … --clear` it names
   enters them as formulas.
-- An edit that would make the rest of a CSV file read otherwise, or lose what a field
-  cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
-  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
-  `sheet copy --from`).
+- Edits are read back before saving. A field changing another's reading
+  or losing information blocks the save. An unclosed quote blocks edits,
+  conversion, query output and sheet copies.
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
   `--leave-out-unknown` leaves their fields empty. Use a new filename or explicitly `--replace`.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
@@ -647,7 +629,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - Run `sheets check --fix` on workbooks from other tools. openpyxl
   leaves results empty, XlsxWriter stores zeros, and either may omit
   the `_xlfn.` prefix Excel needs for newer functions.
-- `check` writes nothing. It counts formulas by their stored results
+- `check` flags missing content types and filename/type mismatches.
+  It writes nothing. It counts formulas by their stored results
   (vouched for, missing, or stale: the file asks Excel to recalculate on
   open), and reports:
   - `missing-result` and `stale-result` (errors): results `--fix` would
@@ -978,7 +961,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets chart set book.xlsx Sales!H2 --add Net           # or --drop, --x, --y, --type
     sheets chart set book.xlsx Old!B2 --house --title 'Norway leads'   # any chart, drawn anew in the style
     sheets chart list book.xlsx
-    sheets chart delete book.xlsx Sales!H2
+    sheets chart delete book.xlsx Sales!H2   # anchor from chart list
 
 - **Say what the chart shows, and it draws the rest.** Look at the data
   first, then give `--title` as the point it makes, a sentence in the
@@ -1020,9 +1003,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets render book.xlsx 'Sales!A1:H30' -o check.png
     sheets render book.xlsx Sales -o page.html    # an HTML page for people
 
-- Look at the picture before handing over the file. Update it with
-  `-o check.png --replace`. Unknowns show as `?`.
-- Fonts approximate Excel. Check `not_drawn` for pictures and omitted styles.
+- Check the picture and `not_drawn` for omissions such as sparklines
+  or rich text. Fonts approximate Excel. Unknowns show as `?`.
+  To update, use `-o check.png --replace`.
 
 ## Safety: dry runs and undo
 
@@ -1032,6 +1015,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 
 - `--dry-run` previews edits. Unchanged files take no undo slot.
   If the Excel owner file is present, check who else is editing.
+- Saving removes unused shared text, linked caches and orphaned sheet
+  parts, including leftovers from earlier writers. Opening leaves them alone.
+- Local undo and cached copies retain deleted data. To clear both, remove the
+  `sheets` folder in the user cache (or its `SHEETS_CACHE_DIR` override) while idle.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes
   back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
   creation moves the file away for up to 30 days. An outside change
@@ -1044,8 +1031,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets fmt book.xlsx --as Revenue=currency --as 'Q3!D=percent'
     sheets fmt book.xlsx --check          # exit 1 if fmt would change anything
 
-`fmt` removes existing formatting and applies one consistent style, then
-lays over it what `style`, `cond` and `view` set:
+`fmt` refreshes results and warns about unresolved ones. Tiny numbers get
+extra precision or scientific notation. It replaces formatting with the
+house style, then reapplies `style`, `cond` and `view` edits.
 - a dark header row with filters, labels left-aligned clear of the filter
   buttons
 - banded data rows
@@ -1108,10 +1096,12 @@ Detection rules:
   `border=SIDES[:STYLE][:COLOR]` (all, outline, inner, top, bottom; thin,
   medium, thick, double), `width=N|auto height=N`, `merge`, `reset`. A
   fill without `color=` gets black or white text, whichever reads.
+- `style Sales!A:C bold` sets column defaults, including future rows.
+  `clear Sales!A:C --format` clears them.
 - A number format on a column (`Sales[Revenue]`) reaches its total row.
   Rows added with `write --append` take the look, conditional formats and
   validation of the rows above.
-- `cond` conditions: `'< 0'`, `'>= 100'`, `'= East'`,
+- `cond` conditions: `'< 0'`, `'> =$H$1'` (cell), `'= East'`,
   `'between 1 and 10'`, `'top 10'`, `'bottom 5%'`, `'above average'`,
   `duplicates`, `unique`, `blank`, `errors`, `'contains x'`,
   `'begins with x'`, a formula

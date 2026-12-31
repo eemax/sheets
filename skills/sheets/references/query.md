@@ -5,10 +5,10 @@
     sheets query book.xlsx 'SELECT _row, * FROM Sales WHERE Units > 100'
     sheets query book.xlsx 'SELECT ...' --into Summary        # write the result as a new table
 
-- Every table `sheets` detects is a SQL table (SQLite dialect) named after
-  its sheet (`Sales`; a second table on that sheet is `Sales_2`) or its
-  Excel table name. Columns are the header labels; quote names with
-  spaces: `"Order ID"`. `--schema` lists tables and columns with types.
+- SQLite tables use sheet names (`Sales`, then `Sales_2`) or Excel table names.
+  Quote headings with spaces (`"Order ID"`). See `--schema` for types.
+  Grouping and joining sheet columns ignore case like UNIQUE.
+  Use `COLLATE BINARY` for exact text.
 - Recognised sections share one table. Use `GROUP BY _section` for totals
   by heading. Check notes for rows below a gap. To include them, use
   `--table data=Sales!A1:D90` and select from `data` (blank rows too).

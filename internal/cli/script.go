@@ -72,19 +72,16 @@ or it is plain code using the global workbook. Arguments from --arg go to
 main after the workbook (JSON values, or text). What main returns is
 printed as JSON; console.log prints too.
 
-Reads give what the cells hold now: values, and formula results computed
-by the sheets calculator, the script's own changes included. One it cannot
-compute is null and named, and what was written after reading it is saved only
-with --leave-out-unknown. Dates are
-serial numbers, as in Excel (getTexts gives them formatted). Writes take
-values as typed input: "=SUM(A1:A9)" is a formula, "2026-07-01" a date,
+Reads include the script's changes. Unknowns return null and block saving
+unless --leave-out-unknown. Dates read as serials (getTexts for display).
+Use new Date(Date.UTC(2026,0,1)) to avoid shifting dates. Writes parse input: "=SUM(A1:A9)" is a formula, "2026-07-01" a date,
 "12%" a percentage. In formulas, {r} stands for the row.
 
 The file is saved once at the end; nothing is saved if
 the script throws. Tables are Excel tables, or a sheet's table named after
 its sheet; addRows appends to a table's end, filling its formula
 columns, above its total row. Scripts run without file or network access,
-for at most --timeout.
+for at most --timeout, including native edits.
 
   sheets script book.xlsx cleanup.ts
   sheets script book.xlsx report.ts --arg 2026 --arg '"West"'`,

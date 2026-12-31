@@ -63,8 +63,8 @@ func (a *app) styleCmd() *cobra.Command {
   sheets style book.xlsx 'Sales[#Totals]' border=top:double
   sheets style book.xlsx Sales!B:D width=14
 
-` + targetHelp + ` Whole rows and columns style their used part. A number format
-given a column (Sales[Revenue]) reaches the table's total row too.
+` + targetHelp + ` Whole columns set defaults. Whole rows style the used part.
+A format on Sales[Revenue] includes its total.
 
 Properties:
   bold italic underline strike wrap      (nobold, nowrap, ... undo them)

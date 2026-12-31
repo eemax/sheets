@@ -17,31 +17,23 @@
 - Input for `write` is TSV, CSV or JSON. JSON can be an array of arrays, or
   an array of objects whose keys become the header row. The format is
   detected automatically.
-- Values are typed from their text: `2026-07-01` is a date,
-  `2026-07-01 13:30` a datetime, `12.5%` a percentage, `$1,200.50` or
-  `250 kr` currency, `1,234` a number, `TRUE` a boolean, `=...` a formula.
-  Ids stay text: leading zeros (`007`), more than 15 digits without a
-  decimal point, digits around a bare `E` (`12E5`, which Excel would make
-  1200000). Decimals of any length and exponents with a sign or a point
-  (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
-  there as strings (`"007"`, `"12"` and `"TRUE"` in JSON stay text). An error typed as
-  Excel spells it (`#N/A`) is that error. A text left among numbers is warned of. Prefix
-  with `'` or pass `--raw` to force text (else the code `2.10` is a number).
-- Only ISO dates are recognised: `07/01/2026` stays text, because it means
-  July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
-  before writing.
-- Numbers use a decimal point. `1,5` (a decimal comma) stays text; `1,500`
-  is fifteen hundred. Convert European-style numbers before writing.
+- Input types include dates (`2026-07-01`), datetimes (`2026-07-01 13:30`),
+  percentages (`12.5%`), currency (`$1,200.50`, `250 kr`), numbers (`1,234`,
+  `1e-7`, `1.5E10`), booleans (`TRUE`), errors (`#N/A`) and formulas (`=...`).
+  Use ISO dates and a decimal point. `07/01/2026`, `1,5` and timestamps with
+  UTC offsets stay text. Offset timestamps sort by spelling.
+- Leading zeros, integers over 15 digits and codes like `12E5` stay text.
+  JSON numbers are always numeric. Quote IDs. JSON `"12"` and `"TRUE"`
+  stay text, but quoted dates, percentages, errors and formulas are parsed.
+  Prefix with `'` or use `write --raw` for literal text.
 - `--append` accepts rows without headers. Name an Excel table or a sheet.
   A header row or JSON keys can name columns in any order. Rows go
   above the total row (whose sums then cover them), or below the table,
   moving notes under it down; what stands beside it stays. Its charts and
   formulas covering a column whole (`=SUM(Sales!$D$2:$D$61)`) take them in.
-- Appended rows get the formulas of the columns that compute, as Excel
-  fills them: an Excel table's calculated column, or a column whose last
-  rows hold one formula filled down. Give only the input columns; a value
-  you give for a formula column is kept. The output names the columns it
-  filled.
+- Set a formula over an Excel table's whole data column to fill future rows.
+  `[@Price]` needs a table. Appends also extend consistent formulas at the
+  end of plain ranges. Supplied values win. The report names filled columns.
 - New cells take the look of the rows above them, as in Excel: appended
   rows, and cells typed (`set`, `write`) right below a table, or a plain
   range whose last three rows (or four of five) look alike. Typed below a

@@ -50,11 +50,9 @@ func (a *app) readCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "read <file> [range]",
 		Short: "Print cells with row numbers and column letters",
-		Long: `Print a range of cells. The range may be Sheet!A1:D20, Sheet, A1:D20 (first
-sheet), whole columns (Sheet!A:C) or whole rows (Sheet!5:20). Output is
-capped (--limit rows, --max-cols columns) and ends with the command for the
-next page. --format csv and tsv, which other programs read, give all of the range
-where neither says otherwise.
+		Long: `Print Sheet!A1:D20, Sheet, A1:D20 (first sheet), Sheet!A:C or Sheet!5:20.
+Pages end with the next command. --format csv and tsv give the whole range
+unless --limit or --max-cols says otherwise.
 
 Values are shown plainly: ISO dates, percentages with %, numbers without
 thousands separators. --formulas shows formulas instead of their values.`,

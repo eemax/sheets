@@ -12,7 +12,8 @@
 - Run `sheets check --fix` on workbooks from other tools. openpyxl
   leaves results empty, XlsxWriter stores zeros, and either may omit
   the `_xlfn.` prefix Excel needs for newer functions.
-- `check` writes nothing. It counts formulas by their stored results
+- `check` flags missing content types and filename/type mismatches.
+  It writes nothing. It counts formulas by their stored results
   (vouched for, missing, or stale: the file asks Excel to recalculate on
   open), and reports:
   - `missing-result` and `stale-result` (errors): results `--fix` would

@@ -25,10 +25,12 @@
   `border=SIDES[:STYLE][:COLOR]` (all, outline, inner, top, bottom; thin,
   medium, thick, double), `width=N|auto height=N`, `merge`, `reset`. A
   fill without `color=` gets black or white text, whichever reads.
+- `style Sales!A:C bold` sets column defaults, including future rows.
+  `clear Sales!A:C --format` clears them.
 - A number format on a column (`Sales[Revenue]`) reaches its total row.
   Rows added with `write --append` take the look, conditional formats and
   validation of the rows above.
-- `cond` conditions: `'< 0'`, `'>= 100'`, `'= East'`,
+- `cond` conditions: `'< 0'`, `'> =$H$1'` (cell), `'= East'`,
   `'between 1 and 10'`, `'top 10'`, `'bottom 5%'`, `'above average'`,
   `duplicates`, `unique`, `blank`, `errors`, `'contains x'`,
   `'begins with x'`, a formula

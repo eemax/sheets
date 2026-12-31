@@ -763,8 +763,7 @@ use; the web's is beside it in the recorded files.
   those they stand for: ² for 2, № for No, ア for あ. A formula that meets such a
   pair is worked out in both orders, and is unknown only where the results differ.
 - **Only an English Excel was asked.** Here `="Öl"<"Zebra"` is TRUE.
-  A Swedish Excel may put å, ä and ö after z, as Swedish does, and sheets answers
-  as the English one: a sorted list of Swedish names is worth a look there.
+  Swedish puts å, ä and ö after z. A result depending on that choice is unknown.
 - **DATE with a year from 10000 on**, and months that bring it back: #NUM! on
   desktop, a date on the web.
 - **CHAR and CODE above 127:** the Mac's own character set against Windows'
@@ -785,10 +784,6 @@ is worth asking once: what holds for Windows here is what the web says.
 
 ## 6. Smaller things
 
-- **iso-ceiling:** lint says `ISO.CEILING is not an Excel function (#NAME? in
-  Excel)`. Both Excels calculate it: `=ISO.CEILING(4.3)` is 5.
-- **intl-prefix:** sheets writes `_xlfn.` before NETWORKDAYS.INTL and
-  WORKDAY.INTL; Excel stores them without. Excel accepts both.
 - **csv-wrap:** a cell with a line break, from a CSV through `fmt`, does not
   wrap (pack file 18): Excel shows one line.
 - **The corpus's own files:** 1,377 formulas in 11 workbooks hold a result
