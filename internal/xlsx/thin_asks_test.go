@@ -21,7 +21,7 @@ import (
 // says why that does no harm.
 var besideCalls = strings.Fields(`
 	Pkg.Store Pkg.Load Pkg.Range Pkg.Delete Drawings.Load Drawings.Range Drawings.Delete
-	Relationships.Load Relationships.Range ContentTypes.Overrides Theme
+	Relationships.Load Relationships.Range ContentTypes.Overrides Theme Styles
 	WorkBook SetDefinedName DeleteDefinedName SetCalcProps
 	GetComments DeleteComment Comments VMLDrawing SetCellHyperLink GetCellHyperLink GetHyperLinkCells
 	AddDataValidation DeleteDataValidation GetDataValidations NewConditionalStyle
@@ -31,6 +31,7 @@ var besideCalls = strings.Fields(`
 	Sheet.Load
 `)
 
+// Styles holds the workbook-wide formats, independent of the sheet rows.
 // Sheet.Load asks whether a sheet was read, no more.
 
 // besideGiven are the functions excelize's file may be handed to, under the same rule.
