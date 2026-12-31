@@ -1,0 +1,9 @@
+exec sheets set cost.xlsx Data!A1 key B1 qty A2 x B2 1 A3 y B3 2 H1 2
+exec sheets cond cost.xlsx Data!B2:B3 '> =$H$1' color=red
+exec sheets validate cost.xlsx Data!B2:B3 custom '=B2<$H$1'
+cp cost.xlsx old.xlsx
+exec sheets do cost.xlsx 'cols insert Data!B' 'sheet rename Data Interim' 'rows insert Interim!2' 'sheet rename Interim Items'
+stdout '0 features lost'
+! stdout 'lost: '
+exec sheets check cost.xlsx --against old.xlsx
+! stdout 'lost: '

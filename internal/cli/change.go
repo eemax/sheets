@@ -1025,7 +1025,23 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 		for _, op := range s.names {
 			fa = renameFeatures(fa, op)
 		}
-		lost, changed := compareFeaturesAcross(fa, fb, s.renamed(), tableRenames(fa, fb, s.renamed()), s.shiftRef, s.uncounted)
+		// Feature comparison supplies the current home of an unqualified
+		// reference. Replay the session from its original sheet, including
+		// any line edits made before the sheet was renamed.
+		renamed := s.renamed()
+		original := map[string]string{}
+		for first, now := range renamed {
+			if now != "" {
+				original[strings.ToLower(now)] = first
+			}
+		}
+		shift := func(home, ref string) string {
+			if first, ok := original[strings.ToLower(home)]; ok {
+				home = first
+			}
+			return s.shiftRef(home, ref)
+		}
+		lost, changed := compareFeaturesAcross(fa, fb, renamed, tableRenames(fa, fb, renamed), shift, s.uncounted)
 		if s.uncounted && len(lost) > 0 {
 			// An undo: what the edit it undid renamed or moved (a sheet, the
 			// lines a chart stands on) is not the session's to follow, so the
