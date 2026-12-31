@@ -1,7 +1,8 @@
-"""Exercise the real seed reservation with the long Go run replaced."""
+"""Check job selection and seed reservation without running the Go suite."""
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,23 @@ import unittest
 from unittest.mock import patch
 
 import check
+
+
+class Jobs(unittest.TestCase):
+    def test_partition(self):
+        for package in ("./internal/cli", "./internal/xlsx"):
+            jobs = [args for args, _ in check.ordinary(check.SWEEPS) if args[-1] == package]
+            timed = check.TIMED[package].split()
+            names = ["Test" + letter + "New" for letter in "AEFPQZ_"]
+            names += ["ExampleOpen", "FuzzEdit", *timed]
+            for sweep in check.SWEEPS[package]:
+                names.extend(sweep.split())
+            for name in names:
+                def selected(args):
+                    return (("-run" not in args or re.match(args[args.index("-run")+1], name))
+                            and ("-skip" not in args or not re.match(args[args.index("-skip")+1], name)))
+                count = len([args for args in jobs if selected(args)])
+                self.assertEqual(count, 0 if name in timed else 1, (package, name))
 
 
 class Rotation(unittest.TestCase):

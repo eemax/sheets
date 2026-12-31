@@ -118,7 +118,7 @@ def summarize(label, events, slow, expect=()):
 
 
 # Run the most expensive sweeps as separate test binaries. Each of these
-# packages gets a job for everything else, including future tests.
+# packages gets jobs for everything else, including future tests.
 SWEEPS = {
     "./internal/cli": [
         "TestThinAsFile",
@@ -148,6 +148,14 @@ def ordinary(packages):
     jobs, rest = [], []
     for pkg, sweeps in SWEEPS.items():
         without = " ".join([TIMED[pkg], *sweeps])
+        # Even without the named sweeps, these packages can time out
+        # under the detector on a busy machine. Partition by top-level
+        # name and leave the complement (including examples) in the
+        # original job. A subtest always stays with its parent.
+        if pkg in ("./internal/cli", "./internal/xlsx"):
+            for group in ("Test[A-E].*", "Test[F-P].*"):
+                jobs.append((["-run", match(group), "-skip", match(without), pkg], []))
+                without += " " + group
         jobs.append((["-skip", match(without), pkg], []))
     for pkg, sweeps in SWEEPS.items():
         for names in sweeps:
