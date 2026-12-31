@@ -56,7 +56,7 @@ func TestNoStylesPart(t *testing.T) {
 	if again := withStyles(withStyles(data)); !bytes.Equal(again, withStyles(data)) {
 		t.Error("a file with a styles part is changed")
 	}
-	if _, _, err := formatBytes(data, FormatOptions{}); err != nil {
+	if _, _, err := formatBytes("", data, FormatOptions{}); err != nil {
 		t.Errorf("fmt: %v", err)
 	}
 }

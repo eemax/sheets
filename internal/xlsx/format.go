@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
@@ -75,7 +76,7 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	fm, res, err := formatBytes(data, opts)
+	fm, res, err := formatBytes(path, data, opts)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -97,7 +98,7 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		res.Results = lostResults(fm.wb, saved)
+		res.Results = append(res.Results, lostResults(fm.wb, saved)...)
 	}
 	if opts.DryRun {
 		return res, wouldSave(path, buf, nil)
@@ -105,8 +106,7 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 	return res, writeAtomic(path, buf)
 }
 
-// Formatting does not recalculate. Report any previously known
-// formula whose stored result is no longer vouched for in the file.
+// Report any result vouched for before restyling but not afterwards.
 func lostResults(before, after *grid.Workbook) (lost []ResultChange) {
 	for _, s := range before.Sheets {
 		now := after.Sheet(s.Name)
@@ -138,11 +138,17 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 		return false, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer base.Close()
-	fm, res, err := formatBytes(data, opts)
+	fm, res, err := formatBytes(path, data, opts)
 	if err != nil {
 		return false, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer fm.f.Close()
+	if len(res.Sheets) == 0 && len(res.Warnings) > 0 {
+		return true, res, nil
+	}
+	if len(res.Results) > 0 {
+		return false, res, nil
+	}
 	// The stamp is renewed the same way on both sides, so that it alone
 	// is no difference.
 	bp := newPatches()
@@ -205,7 +211,7 @@ func parts(data []byte) (map[string][]byte, error) {
 	return out, nil
 }
 
-func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, error) {
+func formatBytes(path string, data []byte, opts FormatOptions) (*formatter, *FormatResult, error) {
 	data = numberedSheets(withStyles(data))
 	wb, layouts, stamped, err := parse(data)
 	if err != nil {
@@ -247,6 +253,23 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	formatted := func(sheet string) bool {
 		return !skipped[sheet] && (len(opts.Sheets) == 0 || nameIn(sheet, opts.Sheets))
 	}
+	// Infer types and widths on the values we will actually save. Use
+	// check's results-only fix (including spills and its check that no
+	// formula or current result changed), never its prefix edits.
+	if wb.Resolver != nil && len(skipped) < len(wb.Sheets) {
+		var fixed CheckResult
+		if err := fix(path, data, wb, &fixed, false, 0); err != nil {
+			return nil, nil, err
+		}
+		res.formulaResults(&fixed)
+		if fixed.Data != nil {
+			data = fixed.Data
+			wb, layouts, stamped, err = parse(data)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	// The record decides which conditional formats stay; the rest go
 	// before excelize opens the file (see stripConds).
 	recs, drop, err := rawRecords(data)
@@ -284,7 +307,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	}
 	fm.patches.noteAdvanced(wb)
 	fm.patches.opened = data
-	// Formatting changes no results: ones the stamp vouched for still
+	// Restyling changes no results: ones the stamp vouched for still
 	// hold, so it is renewed for the restyled sheets.
 	if stamped != nil {
 		fm.patches.legacyModes = stamped.legacyModes
@@ -330,6 +353,49 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		}
 	}
 	return fm, res, nil
+}
+
+func (res *FormatResult) formulaResults(fixed *CheckResult) {
+	res.Warnings = append(res.Warnings, fixed.Warnings...)
+	// As for check --fix, an error stored where nothing was known is
+	// new, but replacing a placeholder isn't a value moved.
+	replaced, first := 0, ""
+	for _, c := range fixed.Changes {
+		if c.Kind == "replaced" {
+			if replaced == 0 {
+				first = grid.FormatRef(c.Sheet, grid.Range{R1: c.Row, C1: c.Col, R2: c.Row, C2: c.Col})
+			}
+			replaced++
+		}
+		res.Results = append(res.Results, ResultChange{
+			Sheet: c.Sheet, Row: c.Row, Col: c.Col, After: c.After,
+			Now: c.After.Kind != grid.Empty, Reached: true, Why: c.Why,
+		})
+	}
+	if replaced > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("fmt recomputes %s (including %s)", countOf(replaced, "stale result"), first))
+	}
+	// No result was known in these cells before or after. The change
+	// report won't count them as new unknowns, but a stored value matters
+	// to readers that don't calculate.
+	for _, kept := range []bool{false, true} {
+		n, example := 0, ""
+		for _, u := range fixed.Unknown {
+			if u.Stale && u.Kept == kept {
+				if n == 0 {
+					example = grid.FormatRef(u.Sheet, grid.Range{R1: u.Row, C1: u.Col, R2: u.Row, C2: u.Col}) + ": " + u.Why
+				}
+				n++
+			}
+		}
+		if n > 0 {
+			verb := "removes"
+			if kept {
+				verb = "keeps"
+			}
+			res.Warnings = append(res.Warnings, fmt.Sprintf("fmt %s %s (%s); recalculate in Excel", verb, countOf(n, "stale result"), example))
+		}
+	}
 }
 
 func nameIn(name string, list []string) bool {
@@ -555,6 +621,21 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 	// Strip: cell, row and column styles. (Conditional formats are gone
 	// already, but the ones sheets cond recorded.)
 	lay := fm.layouts[name]
+	// excelize joins adjacent equal widths when it writes the sheet.
+	// Clearing column styles only afterwards leaves a boundary where
+	// the styles differed, which disappears on the next fmt.
+	if lay != nil && lay.styled {
+		_, ws, err := worksheetIn(f, name)
+		if err != nil {
+			return out, err
+		}
+		if cols := ws.FieldByName("Cols"); !cols.IsNil() {
+			list := cols.Elem().FieldByName("Col")
+			for i := range list.Len() {
+				list.Index(i).FieldByName("Style").SetInt(0)
+			}
+		}
+	}
 	if err := stripStyles(plainFile(f), name, lay); err != nil {
 		return out, err
 	}
@@ -954,8 +1035,7 @@ func (fm *formatter) bodyCell(s *grid.Sheet, row, col int, cf colFormat, table, 
 	switch c.Kind {
 	case grid.Number:
 		f, plain := fm.numFormat(c, cf)
-		cs.numFmt = style.NumFmt(f, plain)
-		width = float64(len([]rune(style.Render(c.Num, f, plain, fm.wb.Date1904))))
+		cs.numFmt, width = numberLook(c.Num, f, plain, fm.wb.Date1904)
 	case grid.Text, grid.Error:
 		width = style.TextWidth(c.Text)
 	case grid.Bool:
@@ -975,6 +1055,34 @@ func (fm *formatter) bodyCell(s *grid.Sheet, row, col int, cf colFormat, table, 
 		}
 	}
 	return cs, true, width
+}
+
+// Give a nonzero value that would show as zero more places, for that
+// cell alone. Beyond eight, use an exponent rather than a long row of
+// zeros. Keep the unit, including the scaling of a percentage.
+func numberLook(v float64, f grid.Format, plain, date1904 bool) (string, float64) {
+	if v != 0 && f.Kind.IsNumeric() {
+		m := math.Abs(v)
+		if f.Kind == grid.Percent {
+			m *= 100
+		}
+		if m < .5*math.Pow10(-f.Decimals) {
+			if f.Kind == grid.Integer {
+				f.Kind = grid.Decimal
+			}
+			if m < 1e-8 {
+				f.Decimals = 2
+				digits := "#,##0.00"
+				if plain || f.Kind == grid.Percent {
+					digits = "0.00"
+				}
+				code := strings.ReplaceAll(style.NumFmt(f, plain), digits, "0.00E+00")
+				return code, style.TextWidth(engine.FormatNumber(v, code, date1904))
+			}
+			f.Decimals = max(analyze.DecimalsNeeded(m), int(math.Ceil(-math.Log10(m))))
+		}
+	}
+	return style.NumFmt(f, plain), float64(len([]rune(style.Render(v, f, plain, date1904))))
 }
 
 func firstNonEmpty(a, b string) string {

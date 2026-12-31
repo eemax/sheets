@@ -1,0 +1,25 @@
+# XlsxWriter's placeholders aren't values moved. Store the results,
+# including a new error, without rewriting an unprefixed formula.
+fixture stale.xlsx
+cp stale.xlsx original.xlsx
+! exec sheets fmt stale.xlsx --check
+cmp stale.xlsx original.xlsx
+exec sheets fmt stale.xlsx
+stdout 'fmt recomputes .*stale results.*Data!C2'
+stdout 'fmt removes .*stale results'
+stdout '^change: 0 values moved, 1 new error, 0 new unknowns, '
+stdout '^new errors: Data!C6 #DIV/0!'
+part stale.xlsx xl/worksheets/sheet1.xml
+stdout 'SUM\(B2:B4\)</f><v>15</v>'
+! stdout '_xlfn.MAXIFS'
+exec sheets fmt stale.xlsx --check
+exec sheets undo stale.xlsx
+cmp stale.xlsx original.xlsx
+
+# A missing spill needs cells as well as a refreshed anchor.
+fixture kinds_pending.xlsx
+exec sheets fmt kinds_pending.xlsx
+part kinds_pending.xlsx xl/worksheets/sheet1.xml
+stdout 'r="D3"[^>]*><v>3</v>'
+exec sheets check kinds_pending.xlsx
+exec sheets fmt kinds_pending.xlsx --check
