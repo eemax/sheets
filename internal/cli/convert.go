@@ -99,7 +99,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 					}
 				}
 				res.Warnings = append(append(res.Warnings, keptIn(wb)...), a.formulaTexts(wb, from, to)...)
-				if out, err = xlsx.FromWorkbook(wb); err != nil {
+				if out, err = xlsx.FromWorkbookAs(wb, to); err != nil {
 					return err
 				}
 			default:

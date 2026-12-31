@@ -14,7 +14,6 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
-	"github.com/xuri/excelize/v2"
 )
 
 // Checking a workbook's formula results, whatever wrote it (sheets check),
@@ -145,17 +144,21 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	}
 	st := p.p.stamped()
 	res, err := checkResults(path, data, before, opts)
-	if err != nil || st == nil {
-		return res, err
-	}
-	res.Saved = true
-	if len(res.Differ) == 0 || !p.p.madeHere() {
-		return res, nil
-	}
-	if own, err := ownResults(path, data, p.p, res, opts); err != nil {
+	if err != nil {
 		return nil, err
-	} else if own != nil {
-		return own, nil
+	}
+	res.Saved = st != nil
+	if res.Saved && len(res.Differ) != 0 && p.p.madeHere() {
+		if own, err := ownResults(path, data, p.p, res, opts); err != nil {
+			return nil, err
+		} else if own != nil {
+			res = own
+		}
+	}
+	// A fix neither renames the file nor changes the kind of workbook.
+	if r := p.wrongType(path); r != nil {
+		res.Refused = append([]Refusal{*r}, res.Refused...)
+		res.Left = append([]Refusal{*r}, res.Left...)
 	}
 	return res, nil
 }
@@ -168,17 +171,6 @@ func (p *pkg) madeHere() bool {
 }
 
 const appPart = "docProps/app.xml"
-
-// madeBySheets has a new workbook say who made it. A program that saves it says its own
-// name there, or leaves the stamp for parts that are not as they were.
-func madeBySheets(f *excelize.File) *excelize.File {
-	if v, ok := f.Pkg.Load(appPart); ok {
-		if b, ok := v.([]byte); ok {
-			f.Pkg.Store(appPart, bytes.Replace(b, []byte("<Application>Go Excelize<"), []byte("<Application>sheets<"), 1))
-		}
-	}
-	return f
-}
 
 // ownResults checks a file whose results sheets stored itself, and gets otherwise now
 // (an earlier sheets got them wrong): none of them is vouched for, so fixing works all

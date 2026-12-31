@@ -33,19 +33,29 @@ func WriteFile(path string, data []byte) error { return writeAtomic(path, data) 
 // formats; no formulas, styles or anything else) as an xlsx package. It
 // streams the rows, so large tables convert quickly.
 func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
+	return FromWorkbookAs(wb, "")
+}
+
+// FromWorkbookAs is FromWorkbook for a destination whose extension tells
+// which kind of workbook to make.
+func FromWorkbookAs(wb *grid.Workbook, name string) ([]byte, error) {
 	for _, s := range wb.Sheets {
 		if err := CheckNewSheetName(s.Name); err != nil {
 			return nil, err
 		}
 	}
-	return ValuePackage(wb)
+	return valuePackage(wb, name)
 }
 
 // ValuePackage gives the editors a CSV file as a workbook in memory.
 // Its sheet has the CSV file's name, even one like History that Excel
 // reserves. Only a sheet going into a real workbook needs a new name.
 func ValuePackage(wb *grid.Workbook) ([]byte, error) {
-	f := newExcelize()
+	return valuePackage(wb, "")
+}
+
+func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
+	f := newExcelize(name)
 	defer f.Close()
 	if len(wb.Sheets) == 0 {
 		return nil, fmt.Errorf("the workbook has no sheets")

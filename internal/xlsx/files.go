@@ -269,15 +269,6 @@ func OpenExcelize(data []byte) (*excelize.File, error) {
 	return f, err
 }
 
-// newExcelize is an empty workbook to stream rows into: a long sheet goes by way of a
-// temporary file, but where that cannot be made, as in a folder there is not.
-func newExcelize() *excelize.File {
-	if inMemory() {
-		return madeBySheets(excelize.NewFile(excelize.Options{TmpDir: "/held-in-memory/nowhere"}))
-	}
-	return madeBySheets(excelize.NewFile())
-}
-
 // HeldState is the workbook a running batch holds for path; ok is false when
 // none does. A file that does not exist yet has no state.
 func HeldState(path string) (st *State, ok bool) {

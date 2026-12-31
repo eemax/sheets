@@ -188,7 +188,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		return nil, err
 	}
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
-	e.f = plainFile(madeBySheets(excelize.NewFile()))
+	e.f = plainFile(newExcelize(path))
 	e.wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
 	e.created = true
 	return e, nil
