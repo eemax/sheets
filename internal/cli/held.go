@@ -709,3 +709,31 @@ func SettleHeld(name string, st *xlsx.State) (after *xlsx.State, err error) {
 	r.After.Warming(nil)
 	return r.After, nil
 }
+
+// PivotSource gives a held workbook the very source check compares, and
+// whether that source changed since the workbook was opened. A sheet can
+// move or be renamed: find the original pivot by its part.
+func PivotSource(first, now *grid.Workbook, p grid.Pivot) (sheet *grid.Sheet, cells grid.Range, changed bool, why string) {
+	next, why := pivotInputs(now, p)
+	if why != "" {
+		return nil, cells, false, why
+	}
+	if len(next) != 1 || next[0].sheet == nil || p.Sources[0].Consolidation {
+		return nil, cells, false, "the source is not one local range"
+	}
+	in := next[0]
+	if first != nil {
+		for _, s := range first.Sheets {
+			for _, was := range s.Pivots {
+				if strings.EqualFold(was.Part, p.Part) {
+					old, problem := pivotInputs(first, was)
+					if problem == "" && len(old) == 1 && old[0].sheet != nil {
+						changed = pivotDataChanged(old[0], in)
+					}
+					return in.sheet, in.cells, changed, ""
+				}
+			}
+		}
+	}
+	return in.sheet, in.cells, false, ""
+}
