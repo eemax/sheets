@@ -1064,3 +1064,27 @@ func TestSamenessEmptiedRow(t *testing.T) {
 		}
 	}
 }
+
+// Deleting the last rich string can let a later command take the rowless
+// path on disk. A held workbook still has the layout from before deletion.
+func TestAfterLastRichString(t *testing.T) {
+	for _, tc := range []struct {
+		seed      int64
+		set, next []string
+	}{
+		{8088065693251328514, []string{"set", "Data!J67:L71", ""}, []string{"link", "Sum!I40", "https://example.com/x?a=1&b=2"}},
+		{3247036917933969435, []string{"set", "Sum!F2:H11", "1709", "--raw"}, []string{"style", "'Net prices'!S117:S126", "indent=2", "italic"}},
+	} {
+		data, err := madeBook(rand.New(rand.NewSource(tc.seed)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := samenessRun{start: startBook{name: "made.xlsx", data: data}, steps: []samenessStep{
+			{cmds: []sheets.Command{{Words: tc.set}}},
+			{from: 1, cmds: []sheets.Command{{Words: tc.next}}},
+		}}
+		if d := p.judge(&samenessCounts{}); d != nil {
+			t.Errorf("%d: %s", tc.seed, d.what)
+		}
+	}
+}

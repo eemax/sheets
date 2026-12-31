@@ -158,6 +158,10 @@ func thinZip(list []zipPart) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// ExtraText is remembered by the layout even after typing over the last
+// rich string. Only the saved file knows whether any survived.
+const ExtraText = "a cell holds rich text, phonetics or an extension"
+
 // openThin gives the rows of a held workbook as they are in memory, and the rest of its
 // file; nil where an act has to have the file, for the reason told to by.
 func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
@@ -189,7 +193,7 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 	}
 	for _, l := range lays {
 		if l != nil && (l.extra || l.extension != "") {
-			by.not("a cell holds rich text, phonetics or an extension")
+			by.not(ExtraText)
 			return nil, nil, nil, nil
 		}
 		r.metas = r.metas || l != nil && l.valueMeta

@@ -118,11 +118,17 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 			break
 		}
 	}
-	maybeEmpty := false
+	retryFile := false
 	if st.Rowless() && !Whole && !addsSheet(st, steps) {
 		r, by, err := runOn(name, st, steps, led, runKind{thin: true, timing: timing})
 		why := by.Why()
-		maybeEmpty = why == xlsx.MaybeEmpty && len(steps) == 1 && thinOnDisk(steps[0].Args)
+		// A typed version inherits the old layout. Saving can remove the
+		// last rich string and let the disk editor work without the rows.
+		if why == "" && by.Kept() == xlsx.ExtraText && !st.FromFile() &&
+			(len(steps) == 1 && thinOnDisk(steps[0].Args) || spliced(steps)) {
+			why = xlsx.ExtraText
+		}
+		retryFile = (why == xlsx.MaybeEmpty || why == xlsx.ExtraText) && len(steps) == 1 && thinOnDisk(steps[0].Args)
 		if why == "" {
 			if err == nil {
 				r.tell()
@@ -133,7 +139,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 			WentWhole(why)
 		}
 	}
-	if st != nil && !Whole && len(steps) > 0 && (spliced(steps) || maybeEmpty) {
+	if st != nil && !Whole && len(steps) > 0 && (spliced(steps) || retryFile) {
 		// On the command line only the lines that need the rows have them.
 		if r, err := runSpliced(name, st, steps, led, false, timing); r != nil || err != nil {
 			if err == nil {
