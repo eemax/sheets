@@ -4,6 +4,7 @@ package input
 
 import (
 	"encoding/json"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -190,8 +191,14 @@ func parse(s string, raw bool) Value {
 // file: a text #N/A would be passed over by a sum that the error stops.
 var enterable = map[string]bool{"#N/A": true, "#DIV/0!": true, "#VALUE!": true, "#REF!": true, "#NAME?": true, "#NUM!": true, "#NULL!": true}
 
-// InBook is v as a workbook's cell is given it: an error as a formula of nothing else.
+// InBook is v as a workbook's cell is given it. Formula literals lose
+// digits past the 15th before subnormals become zero (engine.typedNumber).
+// The first 15-digit number at or above 2^-1022 is therefore the first
+// that survives entry. Do this here, not in Parse: CSV keeps every bit.
 func (v Value) InBook() Value {
+	if v.Kind == grid.Number && !v.Result && math.Abs(v.Num) < 2.22507385850721e-308 {
+		v.Num = 0
+	}
 	if v.Kind == grid.Error && v.Formula == "" {
 		if !enterable[v.Text] {
 			return Value{Kind: grid.Text, Text: v.Text}

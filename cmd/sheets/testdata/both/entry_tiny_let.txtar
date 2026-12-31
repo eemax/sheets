@@ -1,0 +1,14 @@
+# A tiny literal has the same value in a cell as in a formula, even after scaling.
+exec sheets set b.xlsx S!A1 '=1E-308' B1 1E-308 C1 '=A1=B1' D1 '=A1*1E307' E1 '=B1*1E307'
+exec sheets read b.xlsx S!A1:E1 --format tsv
+stdout '^0\t0\tTRUE\t0\t0$'
+exec sheets set b.xlsx S!A3 2.2250738585072014E-308 B3 2.22507385850721E-308 C3 '=A3=2.2250738585072014E-308' D3 '=B3=2.22507385850721E-308' E3 '=B3*1E307>0'
+exec sheets read b.xlsx S!C3:E3 --format tsv
+stdout '^TRUE\tTRUE\tTRUE$'
+
+# Desktop Excel takes these names, but a second declaration needs its own LET.
+exec sheets set b.xlsx S!A2 8 B2 '=LET(A2,55,A2)' C2 '=LET(c,5,c+2)' D2 '=LET(x,2,LET(X,x+3,X))'
+! exec sheets set b.xlsx S!A2 100 B2 '=LET(x,2,X,5,x)'
+stderr 'LET.*twice'
+exec sheets read b.xlsx S!A2:D2 --format tsv
+stdout '^8\t55\t7\t5$'

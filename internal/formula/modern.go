@@ -473,6 +473,32 @@ func checkParameters(f string) error {
 		return nil
 	}
 	ts := lex(f)
+	// Inspect each LET's declarations separately: a nested LET can
+	// reuse a name, but one LET cannot give it two values.
+	for i, t := range ts {
+		if !t.call || isMarked(t.text) || !strings.EqualFold(bare(t.text), "LET") {
+			continue
+		}
+		args := argSpans(ts, i+1)
+		seen := map[string]bool{}
+		for k := 0; k < len(args)-1; k += 2 {
+			arg := trim(ts[args[k][0]:args[k][1]])
+			if len(arg) != 1 || !arg[0].word {
+				return fmt.Errorf("LET needs a name like x for argument %d", k+1)
+			}
+			name := arg[0].text
+			if !isMarked(name) {
+				if why := nameSpelling(name); why != "" {
+					return fmt.Errorf("LET needs a name for argument %d: %s", k+1, why)
+				}
+			}
+			key := strings.ToUpper(bare(name))
+			if seen[key] {
+				return fmt.Errorf("LET defines %s twice: give the second value another name", bare(name))
+			}
+			seen[key] = true
+		}
+	}
 	for i := range boundWords(ts) {
 		name := ts[i].text
 		if o := optional(name); o != "" {

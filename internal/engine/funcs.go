@@ -1121,12 +1121,20 @@ func lazyLet(c *ctx, a []*node) Value {
 		d.locals[k] = v
 	}
 	d.stack += len(a) / 2
+	// A file can supply a formula that could not be typed. Do not
+	// silently take the last binding, or count a surrounding LET's.
+	seen := map[string]bool{}
 	for i := 0; i+1 < len(a); i += 2 {
 		if a[i].kind != nName {
 			return errv(ErrValue)
 		}
+		name := strings.ToUpper(a[i].str)
+		if seen[name] {
+			return c.fail(unsupported("LET defines " + a[i].str + " twice"))
+		}
+		seen[name] = true
 		d.bindOne(a[i], a[i+1])
-		d.locals[strings.ToUpper(a[i].str)] = d.eval(a[i+1])
+		d.locals[name] = d.eval(a[i+1])
 	}
 	return d.eval(a[len(a)-1])
 }

@@ -32,7 +32,9 @@ func CheckName(name string) error {
 
 var r1c1Start = regexp.MustCompile(`^(?:[Rr]([0-9]*)(?:[Cc]([0-9]*))?|[Cc]([0-9]*))`)
 
-func nameFault(name string) string {
+// Defined names and LET parameters have the same spelling rules, but
+// differ in which words that look like references are allowed.
+func nameSpelling(name string) string {
 	if name == "" {
 		return "it is empty"
 	}
@@ -48,6 +50,13 @@ func nameFault(name string) string {
 		case !nameRune(r):
 			return fmt.Sprintf(`names hold letters, digits, _ . \ and ?, not %q`, r)
 		}
+	}
+	return ""
+}
+
+func nameFault(name string) string {
+	if why := nameSpelling(name); why != "" {
+		return why
 	}
 	up := strings.ToUpper(name)
 	switch up {
