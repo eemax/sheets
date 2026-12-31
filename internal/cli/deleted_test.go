@@ -37,6 +37,8 @@ func TestDeletedWordsAreGone(t *testing.T) {
 			}
 			inspect := func(gone ...string) {
 				t.Helper()
+				parts, _ := partsOf(t, read())
+				checkOwners(t, parts)
 				z, err := zip.OpenReader(file)
 				if err != nil {
 					t.Fatal(err)
