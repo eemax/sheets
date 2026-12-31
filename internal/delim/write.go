@@ -27,7 +27,7 @@ type writer struct {
 	colFrom []int32
 	is      []rowNow
 	moved   bool // columns came or went
-	anyLook bool
+	tracked bool // the editor followed the rows; never guess by rounded values
 	full    int  // the usual number of fields, where the columns are now
 	wider   bool // columns were added beyond any there was
 	texts   *texts
@@ -105,7 +105,7 @@ func (w *writer) over(rows int, o *Origin) error {
 		f.Editing("")
 	}
 	w.own = map[grid.Format]bool{}
-	w.f, w.anyLook, w.rowFrom, w.colFrom = f, o.AnyLook, o.Rows, o.Cols
+	w.f, w.tracked, w.rowFrom, w.colFrom = f, o.Rows != nil, o.Rows, o.Cols
 	w.out = make([]byte, 0, len(f.text)+len(f.text)/16)
 	for c, k := range w.colFrom {
 		w.moved = w.moved || int(k) != c+1
@@ -130,6 +130,17 @@ func (w *writer) over(rows int, o *Origin) error {
 		if w.rowFrom, err = w.align(rows); err != nil {
 			return err
 		}
+	} else if !w.moved && rows < len(w.rowFrom) {
+		// Clearing the last value of a row isn't deleting that row: its
+		// other fields (including quoted empty ones) are still there.
+		value, last := w.value, rows
+		w.value = func(r, c int) (grid.Cell, grid.Format, error) {
+			if r > last {
+				return grid.Cell{}, grid.Format{}, nil
+			}
+			return value(r, c)
+		}
+		rows = len(w.rowFrom)
 	}
 	is, err := w.recognise(rows)
 	if err != nil {
@@ -397,8 +408,8 @@ func (w *writer) recognise(rows int) ([]rowNow, error) {
 			others = append(others, r)
 		}
 	}
-	if w.moved {
-		others = nil // its rows hold other columns
+	if w.moved || w.tracked {
+		others = nil // different columns, or we know which rows they are
 	}
 	// Rows with other values than theirs, and new ones: are they the file's?
 	var m *matcher
@@ -480,7 +491,7 @@ func (w *writer) row(r int, now rowNow, last bool) error {
 		w.raws, body, end = w.f.raws(int(now.from), w.raws)
 	}
 	n := len(w.raws)
-	if now.same && !w.moved && !w.fix.quote && w.fix.zero != r {
+	if now.same && !w.moved {
 		w.out = append(w.out, body...)
 		if w.wider && n >= w.full && n > 0 {
 			for range w.width - n {
@@ -568,17 +579,11 @@ func (w *writer) fields(r int, now rowNow, n int) error {
 			if at < len(was) {
 				old = keyOf(&was[at])
 			}
-			if old == k && (w.anyLook || k == (key{}) || sameLook(f.looks[was[at].Fmt], fm, v.Kind)) {
-				switch zero := w.fix.zero == r && w.fix.zeroCol == c; {
-				case zero || w.fix.quote && !strings.HasPrefix(raw, `"`):
-					text := raw
-					if raw != "" && raw[0] == '"' {
-						text = f.Row(int(now.from))[at]
-					}
-					w.field(w.zeroed(r, c, text), raw != text)
-				default:
-					w.out = append(w.out, raw...)
-				}
+			if old == k {
+				// The editor's format is not the spelling: a time may
+				// hold fractions its format never shows. No retry may
+				// reformat or even re-quote this field.
+				w.out = append(w.out, raw...)
 				continue
 			}
 		}

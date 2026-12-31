@@ -230,9 +230,6 @@ type Origin struct {
 	// file's it is, from 1, 0 for a new one; beyond their end all are new. nil:
 	// each is where it was.
 	Rows, Cols []int32
-	// AnyLook: a value that is the one the file has keeps its text whatever
-	// format its cell has now. Else 0.12 no longer stands for a cell shown as 12%.
-	AnyLook bool
 }
 
 // Encode writes the values of a sheet as a file of dialect d: every row
@@ -251,6 +248,9 @@ type Origin struct {
 func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *Origin, date1904 bool) (out []byte, told []string, err error) {
 	if orig != nil && orig.File.Open > 0 {
 		return nil, nil, input.OpenQuote(orig.File.Open)
+	}
+	if orig != nil && orig.File.Broken {
+		return nil, nil, fmt.Errorf("the file is %s with broken characters; writing it would replace them with U+FFFD. Repair the text first; nothing was saved", orig.File.Dialect.Encoding)
 	}
 	w := &writer{d: d, sep: string(d.Comma), nl: "\n", date1904: date1904, value: value, cols: cols, width: cols}
 	// Reading back with our own choice of separator cannot tell us if

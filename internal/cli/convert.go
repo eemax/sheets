@@ -155,9 +155,6 @@ encoding and line breaks; formatting needs .xlsx.`,
 					if d, orig, err = a.likeFile(like, like == from); err != nil {
 						return err
 					}
-					if orig.File.Broken {
-						res.Warnings = append(res.Warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", like, d.Encoding))
-					}
 				}
 				d.Tabs = strings.EqualFold(filepath.Ext(to), ".tsv")
 				var told []string
@@ -284,7 +281,7 @@ func (a *app) likeFile(path string, own bool) (delim.Dialect, *delim.Origin, err
 	a.fileNotes(path, f.Told())
 	d := f.Dialect
 	d.Plain = !own
-	return d, &delim.Origin{File: f, AnyLook: true}, nil
+	return d, &delim.Origin{File: f}, nil
 }
 
 // listCells shows the first few cells of a list.

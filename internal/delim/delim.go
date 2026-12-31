@@ -44,7 +44,7 @@ type Dialect struct {
 type File struct {
 	Dialect Dialect
 	// Broken: its text holds characters cut in half, as UTF-16 can, which are
-	// read as U+FFFD and written so.
+	// read as U+FFFD. Rewriting them would lose bytes, so edits are refused.
 	Broken bool
 	// Open is the line on which a quote opens that is never closed, else 0. All that comes
 	// after it is one field, as in Excel, so such a file is read and not written again.

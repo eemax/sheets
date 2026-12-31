@@ -262,9 +262,6 @@ func (c *csvEditor) Save(dryRun bool) error {
 		c.warnings = append(c.warnings, fmt.Sprintf("%s is a CSV file, which holds values: %s saved as %s, not as %s (convert the file to .xlsx to keep formulas)",
 			c.path, strings.Join(list, ", "), map[bool]string{true: "its result", false: "their results"}[len(formulas) == 1], map[bool]string{true: "a formula", false: "formulas"}[len(formulas) == 1]))
 	}
-	if c.orig != nil && c.orig.Broken {
-		c.warnings = append(c.warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", c.path, c.dialect.Encoding))
-	}
 	if dryRun {
 		return nil
 	}

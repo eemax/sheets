@@ -309,7 +309,48 @@ func (w *writer) checked(rows int) ([]byte, *loss, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if bad == nil && w.f != nil {
+		if err := w.spellings(f); err != nil {
+			return nil, nil, err
+		}
+	}
 	return b, bad, nil
+}
+
+// spellings compares the actual fields, not just the values they parse to.
+// Different digits of a long percentage, for instance, can give the same
+// double. Whole rows that match need no splitting.
+func (w *writer) spellings(f *File) error {
+	var before, after []string
+	for i, row := range w.is {
+		if row.from < 0 || i < f.Len() && w.f.raw(int(row.from)) == f.raw(i) && !w.moved {
+			continue
+		}
+		before, _, _ = w.f.raws(int(row.from), before[:0])
+		after = after[:0]
+		if i < f.Len() {
+			after, _, _ = f.raws(i, after)
+		}
+		for j, col := range w.colFrom {
+			at := int(col) - 1
+			if at < 0 || at >= len(before) || j < len(after) && before[at] == after[j] {
+				continue
+			}
+			was := w.f.sheet.Get(int(row.from)+1, at+1)
+			now := key{}
+			if j < w.cols {
+				v, _, err := w.value(i+1, j+1)
+				if err != nil {
+					return err
+				}
+				now = keyOf(&v)
+			}
+			if keyOf(&was) == now && (j < len(after) || before[at] != "") {
+				return fmt.Errorf("%s: writing the file would change the spelling of an unchanged field; nothing was saved", grid.CellName(i+1, j+1))
+			}
+		}
+	}
+	return nil
 }
 
 // misread is the first cell that reads otherwise than it should, nil for none.
@@ -365,9 +406,8 @@ func (w *writer) ways(rows int) []fixes {
 	return out
 }
 
-// anchor is a cell whose number can show the file's decimal mark by a zero more: one that has
-// decimals, a new one before one of the file's; or else a whole one, one with separators
-// between its thousands before others.
+// anchor is a changed number that can show the file's decimal mark by
+// a zero more. Prefer one with decimals, then one with grouped thousands.
 func (w *writer) anchor(rows int) (row, col int) {
 	best := 0
 	for r := 1; r <= rows; r++ {
@@ -376,20 +416,17 @@ func (w *writer) anchor(rows int) (row, col int) {
 			if err != nil {
 				return 0, 0
 			}
-			if v.Kind != grid.Number || fm.Kind.IsTemporal() || math.Abs(v.Num) >= 1e15 {
+			if v.Kind != grid.Number || fm.Kind.IsTemporal() || math.Abs(v.Num) >= 1e15 || w.stands(r, c, &v) {
 				continue
 			}
-			rank := 1 // a whole one of the file's
+			rank := 1
 			if v.Num != math.Trunc(v.Num) || fm.Kind == grid.Percent && v.Num*100 != math.Trunc(v.Num*100) {
-				rank = 5
-			} else if math.Abs(v.Num) >= 1000 && fm.Kind != grid.General && groups(fm) {
 				rank = 3
-			}
-			if !w.stands(r, c, &v) {
-				rank++
+			} else if math.Abs(v.Num) >= 1000 && fm.Kind != grid.General && groups(fm) {
+				rank = 2
 			}
 			if rank > best {
-				if best, row, col = rank, r, c; best == 6 {
+				if best, row, col = rank, r, c; best == 3 {
 					return row, col
 				}
 			}
