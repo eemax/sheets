@@ -512,3 +512,16 @@ func (e *Editor) setNumber(sheet, cell string, n float64) error {
 	}
 	return e.f.SetCellDefault(sheet, cell, strconv.FormatFloat(n, 'g', -1, 64))
 }
+
+// SpillsAt reports whether the result just evaluated covers more than its anchor.
+func (e *Editor) SpillsAt(sheet string, row, col int) bool {
+	if e.res == nil {
+		return false
+	}
+	a := e.res.arrays[keyOf(sheet, row, col)].arr
+	return a != nil && (a.Rows > 1 || a.Cols > 1)
+}
+
+func (a *Auto) SpillsAt(sheet string, row, col int) bool {
+	return a.e != nil && a.e.SpillsAt(sheet, row, col)
+}

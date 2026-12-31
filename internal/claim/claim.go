@@ -339,6 +339,9 @@ func save(path string, make func([]byte) ([]byte, error), then func([]byte, []by
 	}
 	tmp, err := write(real, func(w *os.File) error { _, err := w.Write(after); return err }, mode, c)
 	if err != nil {
+		if was == nil {
+			return fmt.Errorf("cannot create %s: %w", path, err)
+		}
 		return fmt.Errorf("cannot write %s, which is as it was: %w", path, err)
 	}
 	mu.Lock()

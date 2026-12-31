@@ -240,6 +240,13 @@ Excel. The formula is filled down, and stays the column's.
 func insertCount(sheet string, from, to, n int, given, cols bool) (int, error) {
 	size := to - from + 1
 	if size == 1 || given && n == size {
+		last, word := grid.MaxRows, "rows"
+		if cols {
+			last, word = grid.MaxCols, "columns"
+		}
+		if room := last - from + 1; n > room {
+			return 0, fmt.Errorf("cannot insert %d %s at %s: only %d fit before the end of the sheet", n, word, lineRef(sheet, from, from, cols), room)
+		}
 		return n, nil
 	}
 	if given {

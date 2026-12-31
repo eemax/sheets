@@ -319,7 +319,7 @@ Conditions:
   icons [arrows|traffic|flags|symbols|ratings]
 
 Properties: color, fill, bold, italic, underline, strike, border, format (as in
-sheets style). Values: numbers, dates (2026-07-01), 10%, text, or =formula.
+sheets style). Values: numbers, dates, 10%, text, or =formula (e.g. '> =$H$1').
 
 fmt keeps conditional formats added here (and drops the rest, as it strips
 formatting). --list shows a sheet's conditional formats; --clear takes the
@@ -442,7 +442,11 @@ a rule stays on its other cells, and fmt leaves these out of its banding.`,
 				return err
 			}
 			if a.json {
-				return a.printJSON(map[string]any{"range": at, "rule": args[2:]})
+				out := map[string]any{"range": at, "rule": args[2:]}
+				if w := ed.Warnings(); len(w) > 0 {
+					out["warnings"] = w
+				}
+				return a.printJSON(out)
 			}
 			a.say(false, "%s: %s\n", at, words.Join(args[2:]))
 			a.printWarnings(ed.Warnings())

@@ -19,8 +19,9 @@ import (
 // A rule is a conditional format: a condition and the look of the cells
 // that meet it, or colour scales, data bars or icons.
 type rule struct {
-	opts excelize.ConditionalFormatOptions
-	look *Look // the cells' look when the condition holds; nil for scales, bars and icons
+	opts    excelize.ConditionalFormatOptions
+	address string // a comparison treats this cell address as literal text
+	look    *Look  // the cells' look when the condition holds; nil for scales, bars and icons
 }
 
 // The look of a rule given none: Excel's light red fill with dark red text.
@@ -80,7 +81,13 @@ func parseRule(ws []string, r grid.Range) (rule, error) {
 		if i >= len(ts) {
 			return "", fmt.Errorf("%s: a value is missing", strings.Join(ts, " "))
 		}
-		return valueExpr(ts[i])
+		v := ts[i]
+		if !strings.HasPrefix(v, "=") {
+			if _, _, ok := grid.ParseCell(strings.ReplaceAll(v, "$", "")); ok {
+				ru.address = v
+			}
+		}
+		return valueExpr(v)
 	}
 	textRule := func(i int, make func(q string) string) error {
 		if i >= len(ts) {
@@ -398,13 +405,13 @@ type CondRule struct {
 	Dxf      int      // the differential format it applies; -1 for none
 }
 
-// CondRules lists the rules of a sheet's conditional formats, in the order
+// RenderRules reports sparklines in the view and conditional rules in order
 // of the file. (excelize's GetConditionalFormats keeps one of the rules
 // sharing a range.)
-func CondRules(data []byte, sheet string) ([]CondRule, error) {
+func RenderRules(data []byte, sheet string, view grid.Range) ([]CondRule, bool, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, zf := range zr.File {
@@ -412,7 +419,7 @@ func CondRules(data []byte, sheet string) ([]CondRule, error) {
 	}
 	_, _, sheets, err := p.workbookParts()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var part string
 	for name, pt := range sheets {
@@ -421,11 +428,11 @@ func CondRules(data []byte, sheet string) ([]CondRule, error) {
 		}
 	}
 	if part == "" {
-		return nil, fmt.Errorf("sheet %q not found", sheet)
+		return nil, false, fmt.Errorf("sheet %q not found", sheet)
 	}
 	b, err := p.read(part)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if i := bytes.LastIndex(b, []byte("</sheetData>")); i >= 0 {
 		b = b[i:]
@@ -434,7 +441,7 @@ func CondRules(data []byte, sheet string) ([]CondRule, error) {
 	for _, m := range condBlock.FindAll(b, -1) {
 		var c xCond
 		if err := xml.Unmarshal(m, &c); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, r := range c.Rules {
 			dxf := -1
@@ -444,7 +451,35 @@ func CondRules(data []byte, sheet string) ([]CondRule, error) {
 			out = append(out, CondRule{Range: c.Sqref, Type: r.Type, Formulas: r.Formulas, Dxf: dxf})
 		}
 	}
-	return out, nil
+	if bytes.Contains(b, []byte("sparklineGroup")) {
+		dec := xml.NewDecoder(bytes.NewReader(b))
+		var spark bool
+		for {
+			tok, err := dec.RawToken()
+			if err != nil {
+				break
+			}
+			switch v := tok.(type) {
+			case xml.StartElement:
+				if v.Name.Local == "sparkline" {
+					spark = true
+				}
+				if spark && v.Name.Local == "sqref" {
+					tok, _ := dec.RawToken()
+					if text, ok := tok.(xml.CharData); ok {
+						if r, err := firstRange(string(text)); err == nil && !r.Intersect(view).Empty() {
+							return out, true, nil
+						}
+					}
+				}
+			case xml.EndElement:
+				if v.Name.Local == "sparkline" {
+					spark = false
+				}
+			}
+		}
+	}
+	return out, false, nil
 }
 
 // condFormats lists the conditional formats of a sheet part, top-left

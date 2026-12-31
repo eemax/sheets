@@ -1,0 +1,20 @@
+exec sheets set b.xlsx S!A1 price B1 qty A2 1.00000000000001 A3 1.00000000000002 B2 1 B3 5 H1 2
+exec sheets read b.xlsx S!A2:A3 --full
+stdout '1\.00000000000001'
+stdout '1\.00000000000002'
+exec sheets cond b.xlsx S!A2:A3 '> $H$1'
+stdout 'warning: .*text "\$H\$1".*=\$H\$1'
+exec sheets cond b.xlsx S!B2:B3 '> =$H$1'
+! stdout 'warning: .*text'
+exec sheets table add b.xlsx S!A1:B3 --name Items
+exec sheets chart add b.xlsx S --y qty
+exec sheets set b.xlsx S!D1 '=IFERROR(A2,0)' D2 '=REDUCE(0,B2:B3,LAMBDA(acc,x,acc+x))' D3 '=SEQUENCE(1)'
+! stdout '\(spills\)'
+exec sheets set b.xlsx S!D5 '=SEQUENCE(2)'
+stdout '\(spills\)'
+exec sheets set b.xlsx S!F1:F2001 '=1/0'
+stdout 'errors among the first 2,?000 formulas'
+! exec sheets cols insert b.xlsx S!XFD -n 5
+stderr 'only 1 fit'
+! exec sheets rows insert b.xlsx S!1048576 -n 2
+stderr 'only 1 fit'

@@ -238,6 +238,7 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		break
 	}
+	var mixed bool
 	looks := map[int]*look{}
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		for c := sh.rg.C1; c <= sh.rg.C2; c++ {
@@ -256,6 +257,13 @@ func load(path string, opts Options) (*sheet, error) {
 			ce.look = lk
 			if raw == nil || raw.IsEmpty() {
 				continue
+			}
+			if !mixed && raw.Kind == grid.Text {
+				runs, _ := f.GetCellRichText(gs.Name, name)
+				if len(runs) > 1 || len(runs) == 1 && runs[0].Font != nil {
+					sh.missing = append(sh.missing, "formatting within cells (such as "+name+")")
+					mixed = true
+				}
 			}
 			// Excelize formats stored values. For a missing or stale
 			// result, draw what read knows, even when that is only "?".
@@ -455,7 +463,10 @@ var bandRule = regexp.MustCompile(`^MOD\(ROW\(\)(?:-(\d+))?,2\)=([01])$`)
 // banding applies conditional fills that alternate rows, which is how
 // sheets bands tables. Other conditional formats are listed as not drawn.
 func (sh *sheet) banding(f *excelize.File, data []byte) {
-	rules, err := xlsx.CondRules(data, sh.name)
+	rules, sparks, err := xlsx.RenderRules(data, sh.name, sh.rg)
+	if sparks {
+		sh.missing = append(sh.missing, "sparklines")
+	}
 	if err != nil {
 		return
 	}

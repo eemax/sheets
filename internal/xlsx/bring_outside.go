@@ -55,7 +55,7 @@ func (b *bringing) outside(x *node, rels *[]*node, part, to string) error {
 			}
 		}
 	})
-	gone, err := b.related(rels, part, to)
+	gone, err := b.related(rels, part, to, x.kid("hyperlinks"))
 	if err != nil {
 		return err
 	}
@@ -556,7 +556,7 @@ func cmpOr(a, b string) string {
 
 // related brings the parts a sheet is related to, and gives the ids of those
 // that do not come.
-func (b *bringing) related(rels *[]*node, part, to string) (gone map[string]bool, err error) {
+func (b *bringing) related(rels *[]*node, part, to string, links *node) (gone map[string]bool, err error) {
 	gone = map[string]bool{}
 	list, err := b.src.p.rels(relsOf(part), path.Dir(part))
 	if err != nil {
@@ -572,7 +572,15 @@ func (b *bringing) related(rels *[]*node, part, to string) (gone map[string]bool
 			}
 			if place, inside := strings.CutPrefix(r.Target, "#"); inside {
 				if what, ok := b.linkTo(place); !ok {
-					b.lose(lostLink, what, "")
+					if links != nil {
+						for _, h := range links.kids {
+							if h.get("id") == r.ID {
+								b.lose(lostLink, what, h.get("ref"))
+							}
+						}
+					} else {
+						b.lose(lostLink, what, part)
+					}
 					gone[r.ID] = true
 					continue
 				}
@@ -640,7 +648,7 @@ func (b *bringing) bringPart(part, kind string) (string, error) {
 	b.copied[part] = to
 	b.dst.put(to, data) // its name is taken
 	var rels []*node
-	gone, err := b.related(&rels, part, to)
+	gone, err := b.related(&rels, part, to, nil)
 	if err != nil {
 		return "", err
 	}

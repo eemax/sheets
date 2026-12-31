@@ -522,6 +522,9 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder, timing *xlsx.BatchTim
 		r.empty = true
 	}
 	if !a.json {
+		if top.Name() != "do" {
+			a.printSkipped(a.skippedFormulas)
+		}
 		a.tell(err == nil || err == errSilent)
 	}
 	if (err == nil || err == errSilent) && !data.read && step.Input != nil {

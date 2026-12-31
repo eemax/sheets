@@ -103,7 +103,7 @@ thousands separators. --formulas shows formulas instead of their values.`,
 	f.IntVarP(&o.limit, "limit", "n", 50, "maximum rows to print")
 	f.IntVar(&o.maxCols, "max-cols", 30, "maximum columns to print")
 	f.IntVar(&o.width, "width", 80, "truncate longer values (text output)")
-	f.BoolVar(&o.full, "full", false, "never truncate values")
+	f.BoolVar(&o.full, "full", false, "show full values, including all significant digits")
 	f.BoolVarP(&o.formulas, "formulas", "f", false, "show formulas instead of values")
 	f.StringVar(&o.format, "format", "grid", "grid, tsv, csv or json")
 	return cmd
@@ -246,7 +246,7 @@ func (a *app) printGrid(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, formula
 		fmt.Fprintf(&b, "%d", r)
 		fields := make([]string, 0, rg.Cols())
 		for c := rg.C1; c <= rg.C2; c++ {
-			fields = append(fields, cellText(wb, s, r, c, formulas, width, true, false))
+			fields = append(fields, cellText(wb, s, r, c, formulas, width, true, width == 0))
 		}
 		for len(fields) > 0 && fields[len(fields)-1] == "" && tw == nil {
 			fields = fields[:len(fields)-1]

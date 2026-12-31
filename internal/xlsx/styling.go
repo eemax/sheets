@@ -188,6 +188,9 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 	if err != nil {
 		return err
 	}
+	if ru.address != "" {
+		e.warnings = append(e.warnings, fmt.Sprintf("the rule compares with the text %q. To read that cell use =%s", ru.address, ru.address))
+	}
 	text := Record{Kind: "cond", Args: ws}.Text()
 	var existing []Record
 	if e.run != nil {

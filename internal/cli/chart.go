@@ -596,7 +596,23 @@ func (a *app) chartTable(wb *grid.Workbook, source string) (*query.Table, error)
 		return ts[0], nil
 	}
 	if s := wb.Sheet(source); s != nil {
-		return nil, fmt.Errorf("sheet %s has no table (a block with a header row); give a range such as %s!A1:D20", grid.QuoteSheet(s.Name), grid.QuoteSheet(s.Name))
+		var here []*query.Table
+		for _, t := range tables {
+			if strings.EqualFold(t.Sheet, s.Name) {
+				here = append(here, t)
+			}
+		}
+		if len(here) == 1 {
+			return here[0], nil
+		}
+		if len(here) > 1 {
+			var names []string
+			for _, t := range here {
+				names = append(names, shellQuote(t.Name))
+			}
+			return nil, fmt.Errorf("sheet %s has several tables: give one of %s, or a range", grid.QuoteSheet(s.Name), strings.Join(names, ", "))
+		}
+		return nil, fmt.Errorf("give the chart's range including its header, such as %s!A1:D20", grid.QuoteSheet(s.Name))
 	}
 	var names []string
 	for _, t := range tables {

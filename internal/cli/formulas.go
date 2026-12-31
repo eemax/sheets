@@ -94,7 +94,7 @@ func evaluateFormulas(ed evaluator, cells []cellRef, qualify bool) *formulaRepor
 			rep.Errors = append(rep.Errors, formulaValue{Ref: ref, Value: v.Text, Note: note})
 		case len(rep.Values) < maxListed:
 			fv := formulaValue{Ref: ref, Value: plainValue(v)}
-			if c.spills {
+			if c.spills && spillsAt(ed, c) {
 				fv.Note = "spills"
 			}
 			rep.Values = append(rep.Values, fv)
@@ -103,6 +103,18 @@ func evaluateFormulas(ed evaluator, cells []cellRef, qualify bool) *formulaRepor
 		}
 	}
 	return rep
+}
+
+// An array-capable function can return just one value.
+func spillsAt(ed evaluator, c cellRef) bool {
+	if st, ok := ed.(*savedState); ok {
+		if s := st.wb.Sheet(c.sheet); s != nil {
+			r, ok := s.SpillFrom(c.row, c.col)
+			return ok && (r.Rows() > 1 || r.Cols() > 1)
+		}
+	}
+	a, ok := ed.(interface{ SpillsAt(string, int, int) bool })
+	return ok && a.SpillsAt(c.sheet, c.row, c.col)
 }
 
 // noSheets are the sheets that formulas written name and the workbook does not have, as it
@@ -178,6 +190,9 @@ func (a *app) printFormulaReport(r *formulaReport) {
 			parts = append(parts, p)
 		}
 		line := fmt.Sprintf("%s: %s", plural(len(r.Errors), "formula error"), strings.Join(parts, ", "))
+		if r.Skipped > 0 {
+			line = fmt.Sprintf("%s among the first %s formulas: %s", plural(len(r.Errors), "error"), grid.FormatNumber(maxEvaluate), strings.Join(parts, ", "))
+		}
 		if len(r.Errors) > maxErrorListed {
 			line += ", …"
 		}
