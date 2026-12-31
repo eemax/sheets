@@ -232,6 +232,9 @@ func (le lineEdit) choices(sec *condSection) (blocks, ext []lineEdit) {
 // record as its rule; the section keeps its places, with nil for what went. Of a
 // record whose cells all went it gives none.
 func (le lineEdit) moveConds(sec *condSection, recs []Record) map[string]Record {
+	if len(recs) == 0 && le.splitAdjacent(sec) {
+		return nil
+	}
 	blocks, ext := le.choices(sec)
 	at := sec.rulesOf(recs)
 	out := map[string]Record{}
@@ -448,7 +451,7 @@ func (s *StreamEditor) recordEdits(rec Record, edits []lineEdit) []lineEdit {
 				}
 			}
 			by = append(by, use)
-			le.moveConds(sec, nil)
+			le.moveConds(sec, recs)
 		}
 		s.condsRead[k] = by
 	}

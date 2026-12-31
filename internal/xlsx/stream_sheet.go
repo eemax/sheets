@@ -37,6 +37,7 @@ type sheetJob struct {
 	// rules move conditional formats and validations, edit by edit, as
 	// the full editor moves them (see lineEdit).
 	rules     []lineEdit
+	records   []Record
 	panes     func(head []byte) []byte
 	dimension *grid.Range
 	// filterGone tells whether the sheet's filter, over a range as
@@ -750,8 +751,9 @@ func (j *sheetJob) rewriteTail(t []byte) []byte {
 			sec.blocks, list = append(sec.blocks, el), append(list, &sec.blocks)
 		}
 	}
+	original := len(sec.blocks)
 	for _, le := range j.rules {
-		le.moveConds(sec, nil)
+		le.moveConds(sec, j.records)
 	}
 	at := map[*[][]byte]int{}
 	for i, loc := range places {
@@ -760,6 +762,10 @@ func (j *sheetJob) rewriteTail(t []byte) []byte {
 		if l := list[i]; l != nil {
 			el = (*l)[at[l]]
 			at[l]++
+			if l == &sec.blocks && at[l] == original && len(sec.blocks) > original {
+				out = append(out, el...)
+				el = bytes.Join(sec.blocks[original:], nil)
+			}
 		} else {
 			for _, le := range j.rules {
 				if el = le.moveRule(el); el == nil {

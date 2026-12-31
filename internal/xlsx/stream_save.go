@@ -294,6 +294,10 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 		_, err = w.Write(b)
 		return err
 	}
+	var ruleRecords []Record
+	if rowsMoved {
+		ruleRecords, _, _ = s.p.records()
+	}
 	chain, chainRels := s.p.chainPart()
 	for _, zf := range s.zr.File {
 		name := zf.Name
@@ -325,6 +329,11 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			}
 			if rowsMoved || s.extends(sheet) {
 				job.rules = s.ruleEdits(sheet)
+				for _, rec := range ruleRecords {
+					if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) {
+						job.records = append(job.records, rec)
+					}
+				}
 			}
 			if moved[k] || s.extends(sheet) {
 				job.rowNow = func(r int) (int, bool) { return s.rowNow(sheet, r) }
