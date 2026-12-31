@@ -193,11 +193,19 @@ func TestPivotOfATable(t *testing.T) {
 	book := func() string {
 		path := fixture(t, "tables.xlsx")
 		rewriteParts(t, path, func(name string, b []byte) []byte {
+			// Give the cache a live owner. An orphan is discarded at save.
+			if name == "xl/worksheets/_rels/sheet1.xml.rels" {
+				return []byte(strings.Replace(string(b), "</Relationships>", `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable1.xml"/></Relationships>`, 1))
+			}
+			if name == "xl/workbook.xml" {
+				return []byte(strings.Replace(string(b), "</workbook>", `<pivotCaches><pivotCache cacheId="1" r:id="rId99"/></pivotCaches></workbook>`, 1))
+			}
 			if name == "xl/workbook.xml.rels" || name == "xl/_rels/workbook.xml.rels" {
 				return []byte(strings.Replace(string(b), "</Relationships>", `<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>`, 1))
 			}
 			return b
 		})
+		addPart(t, path, "xl/pivotTables/pivotTable1.xml", `<pivotTableDefinition name="Summary" cacheId="1"><location ref="K1:M4"/></pivotTableDefinition>`)
 		addPart(t, path, "xl/pivotCache/pivotCacheDefinition1.xml", `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource name="`+firstTable(t, path)+`"/></cacheSource></pivotCacheDefinition>`)
 		return path
 	}

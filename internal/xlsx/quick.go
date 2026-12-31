@@ -544,7 +544,7 @@ func (q *quickEdit) write() ([]byte, error) {
 		}
 	}
 	s.res = &res
-	return s.write(pl)
+	return cleanWritten(s.write(pl))
 }
 
 // keep has the state's next edit find a style book open.
