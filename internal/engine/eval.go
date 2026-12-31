@@ -290,14 +290,19 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) (v Value) {
 	e.texts.system = bothSystems
 	v, a := e.evalOnce(sheet, row, col, n, array, fill)
 	if byTextOrder(v) {
-		// Two texts met that Excel's systems order apart. That matters
-		// only if the result does: worked out in the one order and in the
-		// other, it is known where both give the same.
+		// The order matters only if it changes the result.
 		e.texts.system = macSystem
 		v1, a1 := e.evalOnce(sheet, row, col, n, array, fill)
 		if !unknownValue(v1) {
-			e.texts.system = windowsSystem
-			if v2, a2 := e.evalOnce(sheet, row, col, n, array, fill); sameValue(v1, v2) && sameArr(a1, a2) {
+			agree := true
+			for system := windowsSystem; system < systemCount; system++ {
+				e.texts.system = system
+				if v2, a2 := e.evalOnce(sheet, row, col, n, array, fill); !sameValue(v1, v2) || !sameArr(a1, a2) {
+					agree = false
+					break
+				}
+			}
+			if agree {
 				v, a = v1, a1
 			}
 		}

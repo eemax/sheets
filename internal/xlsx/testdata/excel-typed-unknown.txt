@@ -494,7 +494,6 @@ it depends on the order of "_" and "-", which Excel on Windows and on the Mac so
 it depends on the order of "ab" and "ab", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="a"&CHAR(1)&"b"="ab"
 it depends on the order of "a
 b" and "a b", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="a"&CHAR(10)&"b"<"a b"
-it depends on the order of "a'c" and "a1", which Excel on Windows and on the Mac sort differently; Excel computes it on open	=GROUPBY(VSTACK("a-b","ab","a b","A_b","a1","1","Ä","z","a'c"),SEQUENCE(9),SUM,0)
 it depends on the order of "a,b" and "a-b", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="a,b"<"a-b"
 it depends on the order of "a-1" and "A1", which Excel on Windows and on the Mac sort differently; Excel computes it on open	=SORT({"a10";"a2";"A1";"a-1";"a_1";"a 1"})
 it depends on the order of "a-b" and "a1", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="a-b"<"a1"
@@ -525,8 +524,6 @@ it depends on the order of "µ" and "μ", which Excel on Windows and on the Mac 
 it depends on the order of "¼" and "1/4", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="¼"="1/4"
 it depends on the order of "¼" and "2", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="¼"<"2"
 it depends on the order of "½" and "1/2", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="½"="1/2"
-it depends on the order of "å" and "ä", which Excel on Windows and on the Mac sort differently; Excel computes it on open	=SORT({"ö";"o";"z";"ä";"a";"å";"ß";"ss"})
-it depends on the order of "å" and "ä", which Excel on Windows and on the Mac sort differently; Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"å","ä","á","à","â","ã","a","æ","ae","ą","ā","b","č","ç","c","ñ","n","ö","ø","o","œ","ß","ss","ü","u","z","ž","ý","y"},,,TRUE))
 it depends on the order of "æ" and "ae", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="æ"="ae"
 it depends on the order of "ð" and "dz", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="ð"<"dz"
 it depends on the order of "ð" and "e", which Excel on Windows and on the Mac sort differently; Excel computes it on open	="ð"<"e"
@@ -671,6 +668,20 @@ its result fills a whole column, which Excel shows as #SPILL! below row 1: give 
 its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row; Excel computes it on open	=D!B:B
 its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row; Excel computes it on open	=IF(D!A:A>2,1,0)
 one function with a name beside it, for several columns of values, is not supported; Excel computes it on open	=GROUPBY(S!A2:A13,S!C2:D13,HSTACK(SUM,"a"))
+the order of "smörgås" and "smorgasbord" depends on Excel's language setting; Excel computes it on open	="smörgås"<"smorgasbord"
+the order of "z" and "ö" depends on Excel's language setting; Excel computes it on open	="z"<"ö"
+the order of "Ä" and "Z" depends on Excel's language setting; Excel computes it on open	="Ä"<"Z"
+the order of "Ä" and "a b" depends on Excel's language setting; Excel computes it on open	=GROUPBY(VSTACK("a-b","ab","a b","A_b","a1","1","Ä","z","a'c"),SEQUENCE(9),SUM,0)
+the order of "Åmål" and "Malmö" depends on Excel's language setting; Excel computes it on open	=SORT({"Örebro";"Zurich";"Åmål";"Malmö"})
+the order of "Åre" and "Zug" depends on Excel's language setting; Excel computes it on open	="Åre"<"Zug"
+the order of "Åsa" and "Bo" depends on Excel's language setting; Excel computes it on open	=TEXTJOIN(",",TRUE,SORT({"Åsa","Örjan","Adam","Zoe","Olle","Bo"},,,TRUE))
+the order of "Öl" and "Zebra" depends on Excel's language setting; Excel computes it on open	="Öl"<"Zebra"
+the order of "å" and "b" depends on Excel's language setting; Excel computes it on open	="å"<"b"
+the order of "å" and "ä" depends on Excel's language setting; Excel computes it on open	=SORT({"ö";"o";"z";"ä";"a";"å";"ß";"ss"})
+the order of "å" and "ä" depends on Excel's language setting; Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"å","ä","á","à","â","ã","a","æ","ae","ą","ā","b","č","ç","c","ñ","n","ö","ø","o","œ","ß","ss","ü","u","z","ž","ý","y"},,,TRUE))
+the order of "æ" and "af" depends on Excel's language setting; Excel computes it on open	="æ"<"af"
+the order of "ø" and "p" depends on Excel's language setting; Excel computes it on open	="ø"<"p"
+the order of "øa" and "oz" depends on Excel's language setting; Excel computes it on open	="øa"<"oz"
 the statistics of a line through every point are what rounding leaves in Excel, which is not known; Excel computes it on open	=LOGEST({1,2,4,8},{1,2,3,4},TRUE,TRUE)
 the statistics of a line with a column that is the same all along are not supported; Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!A1:A8,R!F1:F8),TRUE,TRUE)
 the statistics of a line with a column that is the same all along are not supported; Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!F1:F8,R!A1:A8),TRUE,TRUE)

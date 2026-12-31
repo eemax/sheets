@@ -1,0 +1,41 @@
+# A sort keeps its usual order and says when the language matters.
+exec sheets write names.xlsx Data!A1 -i names.tsv --from tsv
+cp names.xlsx look.xlsx
+exec sheets set look.xlsx Data!D1 '=VLOOKUP("Åsa",A2:B6,2,TRUE)' Data!D2 '=IF("Å"<"Z","before","after")'
+stdout '2 new unknowns'
+stdout 'depends on Excel''s language setting'
+! exec sheets filter names.xlsx Data 'Name > Z'
+stderr 'depends on Excel''s language setting'
+exec sheets sort names.xlsx Data!A1:B6 Name
+stdout -count=1 'note: .*Swedish order .*after Z.*Excel'
+exec sheets read names.xlsx Data!A1:B6
+cmp stdout sorted.txt
+exec sheets sort names.xlsx Data!A1:B6 Name
+stdout 'already in order'
+stdout -count=1 'note: .*Swedish order'
+
+# Only the deciding key counts.
+exec sheets sort names.xlsx Data!A1:B6 Rank Name
+! stdout 'Swedish order'
+exec sheets sort names.xlsx Data!A1:B6 Name:desc
+stdout -count=1 'note: .*Swedish order'
+exec sheets set names.xlsx Data!A2 AÅ Data!A3 Bö Data!A4 C Data!A5 Dä Data!A6 E
+exec sheets sort names.xlsx Data!A1:B6 Name:desc
+! stdout 'Swedish order'
+
+-- names.tsv --
+Name	Rank
+Adam	1
+Bo	2
+Zed	3
+Åsa	4
+Örjan	5
+-- sorted.txt --
+Data!A1:B6
+	A	B
+1	Name	Rank
+2	Adam	1
+3	Åsa	4
+4	Bo	2
+5	Örjan	5
+6	Zed	3

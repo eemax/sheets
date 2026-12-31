@@ -243,7 +243,7 @@ func (k *column) otherRows() (blank, bools, wrong []int32) {
 	return x.blank, x.bools, x.wrong
 }
 
-// A word can go into both indexes if each system gives it a definite
+// A word can go into the indexes if each system gives it a definite
 // order among the others, and they agree on ties. See orderElements:
 // an accent on a hyphen, for instance, is lost on Windows alone.
 func (o *textOrder) sortableWord(s string) bool {
@@ -271,11 +271,15 @@ func (o *textOrder) sortableWord(s string) bool {
 }
 
 type wordIndex struct {
-	upto             int
-	mac, win         []int32 // rows, once per occurrence
-	apart            bool
-	other            []int32 // texts to ask one by one
-	macOnly, winOnly wordCuts
+	upto   int
+	orders *[systemCount]wordPair // each compared with the recorded Mac order
+	other  []int32                // texts to ask one by one
+}
+
+type wordPair struct {
+	mac, other         []int32 // rows, once per occurrence
+	apart              bool
+	macOnly, otherOnly wordCuts
 }
 
 // Wait for the same length twice: sorting each new prefix of a growing
@@ -286,7 +290,7 @@ func (k *column) wordsInOrder(e *Engine) *wordIndex {
 		*w = wordIndex{upto: len(k.v)}
 		return nil
 	}
-	if w.mac != nil {
+	if w.orders != nil {
 		return w
 	}
 	mac := make([]int32, 0)
@@ -311,14 +315,18 @@ func (k *column) wordsInOrder(e *Engine) *wordIndex {
 	}
 	o.system = macSystem
 	stdslices.SortFunc(mac, compare)
-	o.system = windowsSystem
-	win := mac
-	if !stdslices.IsSortedFunc(mac, compare) {
-		win = stdslices.Clone(mac)
-		stdslices.SortFunc(win, compare)
-		w.apart = true
+	var orders [systemCount]wordPair
+	for system := macSystem; system < systemCount; system++ {
+		o.system = system
+		p := &orders[system]
+		p.mac, p.other = mac, mac
+		if system != macSystem && !stdslices.IsSortedFunc(mac, compare) {
+			p.other = stdslices.Clone(mac)
+			stdslices.SortFunc(p.other, compare)
+			p.apart = true
+		}
 	}
-	w.mac, w.win, w.other = mac, win, other
+	w.orders, w.other = &orders, other
 	return w
 }
 
@@ -357,8 +365,8 @@ func (cuts wordCuts) last(e *Engine, n, m int, other []int32) int32 {
 	return last
 }
 
-func (w *wordIndex) disagreement(e *Engine, rows, mac, win int) int32 {
-	if !w.apart && mac == win {
+func (w *wordPair) disagreement(e *Engine, rows, mac, other int) int32 {
+	if !w.apart && mac == other {
 		return -1
 	}
 	if w.macOnly == nil {
@@ -366,9 +374,9 @@ func (w *wordIndex) disagreement(e *Engine, rows, mac, win int) int32 {
 		pos := make([][2]int32, rows)
 		for i, r := range w.mac {
 			e.tick(1)
-			pos[r][0], pos[w.win[i]][1] = int32(i+1), int32(i+1)
+			pos[r][0], pos[w.other[i]][1] = int32(i+1), int32(i+1)
 		}
-		a, b := make(wordCuts, len(w.mac)+1), make(wordCuts, len(w.win)+1)
+		a, b := make(wordCuts, len(w.mac)+1), make(wordCuts, len(w.other)+1)
 		for i := len(pos) - 1; i >= 0; i-- {
 			e.tick(1)
 			if p := pos[i]; p[0] != 0 {
@@ -376,9 +384,9 @@ func (w *wordIndex) disagreement(e *Engine, rows, mac, win int) int32 {
 				b.add(e, p[1], p[0])
 			}
 		}
-		w.macOnly, w.winOnly = a, b
+		w.macOnly, w.otherOnly = a, b
 	}
-	return max(w.macOnly.last(e, mac, win, w.win), w.winOnly.last(e, win, mac, w.mac))
+	return max(w.macOnly.last(e, mac, other, w.other), w.otherOnly.last(e, other, mac, w.mac))
 }
 
 // numbersInOrder are the numbers of the column from the lowest up, equal ones by row.

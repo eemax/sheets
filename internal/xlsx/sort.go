@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -40,6 +41,7 @@ type sortValue struct {
 	class int // 0 number, 1 text, 2 logical, 3 error, 4 blank
 	num   float64
 	key   []byte // text's collation key: case and width do not count
+	text  string
 }
 
 // sortValues makes cells' sort values.
@@ -69,7 +71,7 @@ func (o *sortValues) of(c *grid.Cell) sortValue {
 			o.buf.Reset()
 			o.keys[c.Text] = k
 		}
-		return sortValue{class: 1, key: k}
+		return sortValue{class: 1, key: k, text: c.Text}
 	case grid.Bool:
 		v := sortValue{class: 2}
 		if c.Bool {
@@ -204,6 +206,9 @@ func (g *sorting) plan() (sortPlan, error) {
 		return p, err
 	}
 	sortBy(units, keys, vals)
+	if languageSorted(units, vals) {
+		p.res.Notes = append(p.res.Notes, "text order depends on language; for Swedish order (Å, Ä, Ö after Z), sort in Excel with Swedish regional settings")
+	}
 	p.outline = outline
 	p.perm = make([]int, 0, r.Rows())
 	for _, u := range units {
@@ -226,6 +231,24 @@ func (g *sorting) plan() (sortPlan, error) {
 	}
 	p.res.Notes = append(p.res.Notes, g.readers()...)
 	return p, nil
+}
+
+// A different order would reverse at least one adjacent pair. Only ask
+// about the key that actually decided it, not a later column or a heading.
+func languageSorted(units []sortUnit, vals [][]sortValue) bool {
+	for i := 1; i < len(units); i++ {
+		for _, key := range vals {
+			a, b := &key[units[i-1].key], &key[units[i].key]
+			if compareSort(a, b) == 0 {
+				continue
+			}
+			if a.class == 1 && b.class == 1 && engine.OrderVariesByLanguage(a.text, b.text) {
+				return true
+			}
+			break
+		}
+	}
+	return false
 }
 
 // values are what the rows are ordered by: by key, then by row.

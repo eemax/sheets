@@ -449,6 +449,9 @@ func (t Test) meets(c Cell) (bool, error) {
 		}
 		sure := false
 		if n, sure = engine.CompareTexts(trimmed(c.Text), val); !sure {
+			if engine.OrderVariesByLanguage(trimmed(c.Text), val) {
+				return false, unjudged("the order of %q and %q depends on Excel's language setting", trimmed(c.Text), val)
+			}
 			return false, unjudged("Excel for Windows and for Mac order %q and %q apart", trimmed(c.Text), val)
 		}
 	}

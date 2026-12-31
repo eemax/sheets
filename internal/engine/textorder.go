@@ -26,8 +26,9 @@ import (
 //     variants (a no-break space, ², full-width 1, æ for ae) are equal to
 //     nothing, or to the plain character, on the Mac, and differ on Windows.
 //
-// So both orders are worked out, and the answer is only known where they
-// agree: "x-1"<"x-2", "e-mail"<"f" and "co-op"<>"coop" are, in both.
+// Even when those systems agree, the language may decide: in Swedish
+// å, ä, ö are letters after z, not accents on a and o. Try those orders
+// too. Equality is unchanged.
 
 // certainty says what is known of a comparison of two texts.
 type certainty uint8
@@ -78,9 +79,12 @@ func weights(symbols string) (w [utf8.RuneSelf]uint8) {
 type textSystem uint8
 
 const (
-	bothSystems   textSystem = iota // only what the two agree on is certain
-	macSystem                       // one of them alone, for a formula worked
-	windowsSystem                   // out once in each: see evalCell
+	bothSystems textSystem = iota // only what all agree on is certain
+	macSystem                     // the two recorded orders
+	windowsSystem
+	swedishSystem
+	danishSystem
+	systemCount
 )
 
 // textOrder orders texts for an engine. It keeps what the characters of the
@@ -135,12 +139,17 @@ func (o *textOrder) compareText(a, b string) (int, certainty) {
 		if winWeight[x] == winWeight[y] {
 			continue
 		}
+		// A combining mark can turn this apparent ASCII mismatch into
+		// a different letter: A followed by a ring stands for Å.
+		if i+1 < len(a) && a[i+1] >= utf8.RuneSelf || i+1 < len(b) && b[i+1] >= utf8.RuneSelf {
+			return o.compareTextFully(a, b)
+		}
 		win, mac := sign(int(winWeight[x])-int(winWeight[y])), sign(int(macWeight[x])-int(macWeight[y]))
 		if win != mac {
 			if o != nil && o.system == windowsSystem {
 				return win, certain
 			}
-			if o != nil && o.system == macSystem {
+			if o != nil && o.system != bothSystems {
 				return mac, certain
 			}
 			return mac, differing
@@ -165,19 +174,39 @@ func (o *textOrder) compareTextFully(a, b string) (int, certainty) {
 	}
 	x, y := o.split(a), o.split(b)
 	if o != nil && o.system != bothSystems {
-		return orderElements(x, y, o.system == windowsSystem)
+		return orderElements(x, y, o.system)
 	}
-	mac, sureM := orderElements(x, y, false)
-	win, sureW := orderElements(x, y, true)
+	mac, sureM := orderElements(x, y, macSystem)
+	win, sureW := orderElements(x, y, windowsSystem)
 	switch {
 	case sureM == uncertain || sureW == uncertain, (mac == 0) != (win == 0):
 		return nonZero(mac, win), uncertain
 	case mac == 0:
 		return 0, certain
-	case mac != win || sureM != certain || sureW != certain:
+	case mac != win || sureM != certain || sureW != certain || otherOrder(x, y, mac):
 		return mac, differing
 	}
 	return mac, certain
+}
+
+// OrderVariesByLanguage reports a change of order due to letters, not
+// a difference between the platforms (such as a hyphen).
+func OrderVariesByLanguage(a, b string) bool {
+	if len(a) == utf8.RuneCountInString(a) && len(b) == utf8.RuneCountInString(b) {
+		return false
+	}
+	x, y := textElements(a), textElements(b)
+	r, sure := orderElements(x, y, macSystem)
+	return sure == certain && otherOrder(x, y, r)
+}
+
+func otherOrder(x, y []textElement, recorded int) bool {
+	for system := swedishSystem; system < systemCount; system++ {
+		if r, _ := orderElements(x, y, system); r != recorded {
+			return true
+		}
+	}
+	return false
 }
 
 func nonZero(a, b int) int {
@@ -212,6 +241,23 @@ type textElement struct {
 	accents string
 	variant bool // stands for r, not quite the same (², æ)
 	dash    bool // passed over on Windows
+	nordic  rune // a separate letter in a Nordic alphabet
+}
+
+func (e *textElement) accent(r rune) {
+	e.accents += string(r)
+	switch {
+	case e.r == 'a' && r == '\u030a':
+		e.nordic = 'å'
+	case e.r == 'a' && r == '\u0308':
+		e.nordic = 'ä'
+	case e.r == 'o' && r == '\u0308':
+		e.nordic = 'ö'
+	case e.r == 'o' && r == '\u0338':
+		e.nordic = 'ø'
+	case e.r == 'u' && r == '\u0308':
+		e.nordic = 'ü'
+	}
 }
 
 // sameAs are letters that are others, in every way (ß is ss, ﬁ is fi).
@@ -246,23 +292,27 @@ func textElements(s string) []textElement {
 		switch {
 		case unicode.Is(unicode.Mn, r):
 			if len(out) > 0 {
-				out[len(out)-1].accents += string(r)
+				out[len(out)-1].accent(r)
 				continue
 			}
 			e.class = classOther
 		case expands(r) != "":
-			for _, p := range expands(r) {
+			for i, p := range expands(r) {
 				if unicode.Is(unicode.Mn, p) && len(out) > 0 {
-					out[len(out)-1].accents += string(p)
+					out[len(out)-1].accent(p)
 					continue
 				}
 				out = append(out, textElement{class: classOf(p), r: p, variant: true})
+				if i == 0 && r == 'æ' {
+					out[len(out)-1].nordic = r
+				}
 			}
 			continue
 		case r >= 'ァ' && r <= 'ヶ': // ア is あ to the Mac
 			e.class, e.r, e.variant = classOther, r-('ァ'-'ぁ'), true
 		case strokes[r] != 0:
-			e.class, e.r, e.accents = classLatin, strokes[r], "\u0338"
+			e.class, e.r = classLatin, strokes[r]
+			e.accent('\u0338')
 		default:
 			if k := uninorm.NFKC.String(string(r)); r >= utf8.RuneSelf && k != string(r) && k != "" {
 				// ², a no-break space, …: beside what it stands for.
@@ -275,6 +325,23 @@ func textElements(s string) []textElement {
 		out = append(out, e)
 	}
 	return out
+}
+
+// primary places the extra letters after z (ü by y). The distinction
+// between an accent and a letter matters before the rest of the word:
+// Åb precedes Az by the recorded orders, but follows it in Swedish.
+func (e textElement) primary(system textSystem) rune {
+	if e.nordic == 0 {
+		return e.r
+	}
+	if e.nordic == 'ü' {
+		return 'y'
+	}
+	alphabet := "åäæöø"
+	if system == danishSystem {
+		alphabet = "æäøöå"
+	}
+	return 'z' + 1 + rune(strings.IndexRune(alphabet, e.nordic))
 }
 
 func classOf(r rune) textClass {
@@ -301,7 +368,8 @@ func classOf(r rune) textClass {
 
 // orderElements orders two texts as one of the systems does: by their
 // letters, then by their accents, then, on Windows, by their hyphens.
-func orderElements(x, y []textElement, windows bool) (int, certainty) {
+func orderElements(x, y []textElement, system textSystem) (int, certainty) {
+	windows := system == windowsSystem
 	passed := func(e textElement) bool { return windows && e.dash || !windows && e.class == classHidden }
 	i, j := 0, 0
 	accents, sure := 0, certain
@@ -323,6 +391,13 @@ func orderElements(x, y []textElement, windows bool) (int, certainty) {
 			break
 		}
 		a, b := x[i], y[j]
+		if system >= swedishSystem && a.class == classLatin && b.class == classLatin {
+			a.r, b.r = a.primary(system), b.primary(system)
+			// Sharing a primary weight must not turn ü and ÿ into equals.
+			if tie == 0 && a.r == b.r && a.nordic != b.nordic {
+				tie = sign(int(x[i].r) - int(y[j].r))
+			}
+		}
 		if a.r != b.r {
 			if a.class != b.class {
 				if min(a.class, b.class) <= classControl && max(a.class, b.class) <= classSymbol || max(a.class, b.class) == classOther {
@@ -469,6 +544,9 @@ func strangeText(s string) bool {
 
 // languageOrder is the unknown value where the systems order text apart.
 func languageOrder(a, b string) Value {
+	if OrderVariesByLanguage(a, b) {
+		return unsupported("the order of " + quoteShort(a) + " and " + quoteShort(b) + " depends on Excel's language setting").marked()
+	}
 	return unsupported("it depends on the order of " + quoteShort(a) + " and " + quoteShort(b) + ", which Excel on Windows and on the Mac sort differently").marked()
 }
 

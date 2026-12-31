@@ -498,7 +498,7 @@ func (c *ctx) counted1(target *condition, cs []condition, from, rows int) (n int
 	return size - below, true
 }
 
-// countWords searches the same side of a tie in both orders. On the
+// countWords searches the same side of a tie in each order. On the
 // first pass compareText gives the Mac order, marking any disagreement
 // so evalCell can try the whole formula once in each order.
 func (q *condition) countWords(e *Engine) (int, bool) {
@@ -520,17 +520,17 @@ func (q *condition) countWords(e *Engine) (int, bool) {
 	}
 	last := int32(-1)
 	var n int
-	switch e.texts.system {
-	case windowsSystem:
-		n = cut(w.win, windowsSystem)
-	case macSystem:
-		n = cut(w.mac, macSystem)
-	default:
-		n = cut(w.mac, macSystem)
-		last = w.disagreement(e, len(q.k.v), n, cut(w.win, windowsSystem))
+	if system := e.texts.system; system != bothSystems {
+		n = cut(w.orders[system].other, system)
+	} else {
+		n = cut(w.orders[macSystem].mac, macSystem)
+		for system := windowsSystem; system < systemCount; system++ {
+			p := &w.orders[system]
+			last = max(last, p.disagreement(e, len(q.k.v), n, cut(p.other, system)))
+		}
 	}
 	if q.op == ">" || q.op == ">=" {
-		n = len(w.mac) - n
+		n = len(w.orders[macSystem].mac) - n
 	}
 	for _, r := range w.other {
 		e.tick(1)
