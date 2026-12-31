@@ -1,0 +1,28 @@
+# Column defaults apply outside the data and survive later edits. Clearing
+# part takes its defaults and records away without changing the other columns.
+exec sheets set col.xlsx S!A1 first S!H9000 last
+exec sheets style col.xlsx S!D11 italic
+exec sheets style col.xlsx S!A:H bold
+part col.xlsx xl/worksheets/sheet1.xml
+stdout '<col [^>]*style="[1-9]'
+! stdout 'r="A8999"'
+exec sheets style col.xlsx S!D11 --show
+stdout 'bold italic'
+exec sheets style col.xlsx S!B9010 --show
+stdout 'bold'
+exec sheets clear col.xlsx S!B:F --format
+exec sheets style col.xlsx S!D11 --show
+stdout '\(no style\)'
+exec sheets set col.xlsx S!C9001 middle S!G9001 end
+exec sheets style col.xlsx S!C9001 --show
+stdout '\(no style\)'
+exec sheets style col.xlsx S!G9001 --show
+stdout 'bold'
+exec sheets clear col.xlsx S!A:Z --format
+part col.xlsx xl/worksheets/sheet1.xml
+! stdout '<col [^>]*style="[1-9]'
+! stdout 'r="A8999"'
+exec sheets style col.xlsx S!G9001 --show
+stdout '\(no style\)'
+exec sheets read col.xlsx S!H9000
+stdout 'last'

@@ -48,19 +48,45 @@ func (st *styler) note(s string) {
 // colour on a new fill.
 func (st *styler) Notes() []string { return st.order }
 
-// apply lays l over r on sheet. only, when set, limits cell styles to the
-// cells it accepts; widths, heights and merges then do not change.
-func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col int) bool) error {
+func edgesAt(r grid.Range, row, col int) (edges uint8) {
+	if row == r.R1 {
+		edges |= edgeTop
+	}
+	if row == r.R2 {
+		edges |= edgeBottom
+	}
+	if col == r.C1 {
+		edges |= edgeLeft
+	}
+	if col == r.C2 {
+		edges |= edgeRight
+	}
+	return
+}
+
+// apply lays l over r. For a whole column the merge and row height,
+// which are not column properties, still cover only the rows in use.
+func (st *styler) apply(sheet string, r grid.Range, l *Look, rows *grid.Range) error {
 	f := st.f
 	if r.Empty() {
 		return nil
 	}
-	if only == nil && l.Merge != nil && !*l.Merge {
-		if err := st.unmerge(sheet, r); err != nil {
+	at := r
+	if rows != nil {
+		at = *rows
+	}
+	if l.Merge != nil && !*l.Merge {
+		if err := st.unmerge(sheet, at); err != nil {
 			return err
 		}
 	}
-	if l.CellStyle() {
+	var widths []float64
+	if r.OpenDown() && (l.CellStyle() || l.Width < 0) {
+		var err error
+		if widths, err = st.columns(sheet, r, l, nil); err != nil {
+			return err
+		}
+	} else if l.CellStyle() {
 		for row := r.R1; row <= r.R2; row++ {
 			runFrom, runID := 0, -1
 			flush := func(to int) error {
@@ -70,31 +96,9 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 				return f.styleOver(sheet, grid.Range{R1: row, C1: runFrom, R2: row, C2: to}, runID)
 			}
 			for col := r.C1; col <= r.C2; col++ {
-				id := -1
-				if only == nil || only(row, col) {
-					cur, err := f.styleAt(sheet, row, col)
-					if err != nil {
-						return err
-					}
-					var edges uint8
-					if row == r.R1 {
-						edges |= edgeTop
-					}
-					if row == r.R2 {
-						edges |= edgeBottom
-					}
-					if col == r.C1 {
-						edges |= edgeLeft
-					}
-					if col == r.C2 {
-						edges |= edgeRight
-					}
-					if id, err = st.restyle(cur, l, edges); err != nil {
-						return err
-					}
-					if id == cur {
-						id = -1
-					}
+				id, err := st.changedStyle(sheet, r, row, col, l)
+				if err != nil {
+					return err
 				}
 				if id != runID {
 					if err := flush(col - 1); err != nil {
@@ -108,8 +112,11 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 			}
 		}
 	}
-	if only != nil {
-		return nil
+	fit := func(col int) float64 {
+		if widths != nil {
+			return fittedWidth(widths[col])
+		}
+		return st.fitWidth(sheet, r, col)
 	}
 	// A number format that makes values wider than their column would show
 	// #####: widen the column, as Excel does when a number is entered.
@@ -121,7 +128,7 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 			if err != nil {
 				return err
 			}
-			if need := st.fitWidth(sheet, r, col); need > cur+0.5 {
+			if need := fit(col); need > cur+0.5 {
 				set[col] = need
 				st.note(fmt.Sprintf("widened column %s to %s so the numbers show (not #####)", name, grid.FormatNumber(need)))
 			}
@@ -137,25 +144,38 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 	} else if l.Width < 0 {
 		set := map[int]float64{}
 		for col := r.C1; col <= r.C2; col++ {
-			set[col] = st.fitWidth(sheet, r, col)
+			set[col] = fit(col)
 		}
 		if err := f.SetColWidths(sheet, set); err != nil {
 			return err
 		}
 	}
 	if l.Height > 0 {
-		for row := r.R1; row <= r.R2; row++ {
+		for row := at.R1; row <= at.R2; row++ {
 			if err := f.SetRowHeight(sheet, row, l.Height); err != nil {
 				return err
 			}
 		}
 	}
-	if l.Merge != nil && *l.Merge && (r.Rows() > 1 || r.Cols() > 1) {
-		if err := st.merge(sheet, r); err != nil {
+	if l.Merge != nil && *l.Merge && (at.Rows() > 1 || at.Cols() > 1) {
+		if err := st.merge(sheet, at); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// changedStyle is the new style of a cell, or -1 where nothing changes.
+func (st *styler) changedStyle(sheet string, r grid.Range, row, col int, l *Look) (int, error) {
+	cur, err := st.f.styleAt(sheet, row, col)
+	if err != nil {
+		return 0, err
+	}
+	id, err := st.restyle(cur, l, edgesAt(r, row, col))
+	if id == cur {
+		id = -1
+	}
+	return id, err
 }
 
 // fitWidth is a column width that shows the widest value in the range as
@@ -168,6 +188,10 @@ func (st *styler) fitWidth(sheet string, r grid.Range, col int) float64 {
 			w = math.Max(w, style.TextWidth(v))
 		}
 	}
+	return fittedWidth(w)
+}
+
+func fittedWidth(w float64) float64 {
 	p := style.Default
 	return math.Round(min(max(w+2, p.MinWidth), p.MaxWidth)*100) / 100
 }

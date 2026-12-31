@@ -1114,7 +1114,9 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		for _, st := range looks[k] {
 			reaches := false
 			for i, a := range st.areas {
-				a = clip(a, used)
+				if !a.OpenDown() {
+					a = clip(a, used)
+				}
 				st.areas[i] = a
 				for pos := range fresh {
 					if a.Contains(pos[0], pos[1]) {
@@ -1249,19 +1251,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 					if !a.Contains(pos[0], pos[1]) {
 						continue
 					}
-					var edges uint8
-					if pos[0] == a.R1 {
-						edges |= edgeTop
-					}
-					if pos[0] == a.R2 {
-						edges |= edgeBottom
-					}
-					if pos[1] == a.C1 {
-						edges |= edgeLeft
-					}
-					if pos[1] == a.C2 {
-						edges |= edgeRight
-					}
+					edges := edgesAt(a, pos[0], pos[1])
 					l := st.look
 					if cur[pos], err = sb.look(cur[pos], &l, edges); err != nil {
 						return fail(err)

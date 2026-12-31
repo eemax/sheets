@@ -702,7 +702,10 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	if err != nil {
 		return RangeResult{}, err
 	}
-	r = e.stretch(sheet, r)
+	columns := w.Formats && r.OpenDown()
+	if !columns {
+		r = e.stretch(sheet, r)
+	}
 	if err := e.checkPivot(sheet, r); err != nil {
 		return RangeResult{}, err
 	}
@@ -730,7 +733,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 		}
 	}
 	var changed CellSet
-	what := pasteWhat{contents: w.Contents, formats: w.Formats, notes: w.Notes, links: w.Links}
+	what := pasteWhat{contents: w.Contents, formats: w.Formats && !columns, notes: w.Notes, links: w.Links}
 	if w.Contents {
 		if err := e.unshareSheet(sheet); err != nil {
 			return res, err
@@ -752,7 +755,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			}
 		}
 	}
-	if w.Formats {
+	if what.formats {
 		if lay := e.layouts[sheet]; lay != nil {
 			for _, run := range lay.cellsOver(r) {
 				x := run.Intersect(r)
@@ -779,6 +782,18 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	if err := e.wipe(sheet, r, nil, what); err != nil {
 		return res, err
 	}
+	if columns {
+		cleared := clearedLooks{cells: &changed}
+		if _, err := e.styler().columns(sheet, r, nil, &cleared); err != nil {
+			return res, err
+		}
+		for _, c := range cleared.cols {
+			e.give(sheet, grid.Range{R1: 1, C1: c.From, R2: grid.MaxRows, C2: c.To})
+		}
+		for _, row := range cleared.rows {
+			e.give(sheet, grid.Range{R1: row.From, C1: 1, R2: row.To, C2: grid.MaxCols})
+		}
+	}
 	res.Cells = changed.Len()
 	e.giveCells(sheet, &changed)
 	if w.Formats {
@@ -786,8 +801,10 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 		if err != nil {
 			return res, err
 		}
-		if err := e.setPlain(sheet, r); err != nil {
-			return res, err
+		if !columns {
+			if err := e.setPlain(sheet, r); err != nil {
+				return res, err
+			}
 		}
 		res.Notes = append(res.Notes, n...)
 	}

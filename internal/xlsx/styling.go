@@ -63,7 +63,7 @@ type StyleResult struct {
 	Ruled bool `json:"-"`
 }
 
-// Style lays a look over a range (whole rows or columns: their used part)
+// Style lays a look over a range (whole rows: their used part)
 // and records it, so that fmt keeps it.
 func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error) {
 	return e.style(sheet, r, l, addRecord)
@@ -73,17 +73,21 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 	if err != nil {
 		return StyleResult{}, err
 	}
-	at := clip(r, e.used(sheet))
+	rows := clip(r, e.used(sheet))
+	at := rows
+	if r.OpenDown() && (l.CellStyle() || l.Width != 0) {
+		at = r
+	}
 	if err := e.checkPivot(sheet, at); err != nil {
 		return StyleResult{}, err
 	}
-	if l.Merge != nil && *l.Merge && at.Rows() == 1 && at.Cols() == 1 {
-		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, at))
+	if l.Merge != nil && *l.Merge && rows.Rows() == 1 && rows.Cols() == 1 {
+		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, rows))
 	}
 	e.give(sheet, at)
 	st := e.styler()
 	before := len(st.Notes())
-	err = st.apply(sheet, at, l, nil)
+	err = st.apply(sheet, at, l, &rows)
 	e.dropMerges()
 	if err != nil {
 		return StyleResult{}, err
@@ -106,7 +110,7 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 		}
 	}
 	if l.Merge != nil {
-		e.mergesChanged(sheet, at)
+		e.mergesChanged(sheet, rows)
 	}
 	if l.Height > 0 {
 		e.rowsShown(sheet) // a row of no height was a hidden one
@@ -823,18 +827,17 @@ func (e *Editor) restyleWritten() error {
 	if len(recs) == 0 {
 		return nil
 	}
-	fresh := map[cellKey]bool{}
-	box := map[string]grid.Range{}
+	// Visit the written cells in row order, not a rectangle that can
+	// extend all the way to XFD1048576 for one recorded column look.
+	fresh := map[string][]cellKey{}
 	for k := range e.changed.all() {
-		if !e.wasEmpty.has(k) || e.blanks.has(k) { // nothing typed where nothing stood
-			continue
+		if e.wasEmpty.has(k) && !e.blanks.has(k) {
+			fresh[k.sheet] = append(fresh[k.sheet], k)
 		}
-		fresh[k] = true
-		box[k.sheet] = box[k.sheet].Union(grid.Range{R1: k.row, C1: k.col, R2: k.row, C2: k.col})
 	}
 	for _, rec := range recs {
-		b, ok := box[strings.ToLower(rec.Sheet)]
-		if rec.Kind != "style" || !ok {
+		cells := fresh[strings.ToLower(rec.Sheet)]
+		if rec.Kind != "style" || len(cells) == 0 {
 			continue
 		}
 		l, err := ParseLook(rec.Args)
@@ -842,14 +845,28 @@ func (e *Editor) restyleWritten() error {
 			continue
 		}
 		sheet := rec.Sheet
-		for _, a := range rec.Areas {
-			r := clip(a, e.used(sheet))
-			if r.Intersect(b).Empty() {
-				continue
+		for _, r := range rec.Areas {
+			if !r.OpenDown() {
+				r = clip(r, e.used(sheet))
 			}
-			err = e.styler().apply(sheet, r, &l, func(row, col int) bool { return fresh[keyOf(sheet, row, col)] })
-			if err != nil {
-				return err
+			start, _ := slices.BinarySearchFunc(cells, r.R1, func(k cellKey, row int) int { return cmp.Compare(k.row, row) })
+			for _, k := range cells[start:] {
+				if k.row > r.R2 {
+					break
+				}
+				if !r.Contains(k.row, k.col) {
+					continue
+				}
+				id, err := e.styler().changedStyle(sheet, r, k.row, k.col, &l)
+				if err != nil {
+					return err
+				}
+				if id >= 0 {
+					cell := grid.CellName(k.row, k.col)
+					if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}
