@@ -256,6 +256,7 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 			queue = append(queue, key)
 		}
 	}
+	add("") // other package relationships can also own a drawing
 	add(o.wbPath)
 	for _, part := range o.sheets {
 		add(part)
@@ -277,6 +278,9 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 			part := queue[0]
 			queue = queue[1:]
 			name := relsOf(part)
+			if part == "" {
+				name = "_rels/.rels"
+			}
 			if o.file(name) == nil {
 				continue
 			}
@@ -392,42 +396,59 @@ func (o *opening) cleanParts(parts map[string][]byte) error {
 		if titles == nil || counts == nil || len(counts.kids) < 2 {
 			return false
 		}
-		count := counts.kids[1].kid("i4")
-		if count == nil {
+		// Excel localizes the group name. Recognize it by its members
+		// too, preserving other groups (named ranges, charts) in place.
+		list, err := o.p.sheetList(o.wbPath)
+		if err != nil || len(titles.kids) == 0 {
 			return false
 		}
-		size, err := strconv.Atoi(count.text)
-		if err != nil || size < 0 || size > len(titles.kids) {
-			return false
-		}
-		// The first group of worksheet titles is localized by Excel.
-		names := map[string]bool{}
-		for name := range o.sheets {
-			names[name] = true
-		}
-		if size == len(names) {
-			same := true
-			for _, k := range titles.kids[:size] {
-				same = same && names[k.text]
+		worksheets := map[string]bool{}
+		for _, r := range o.rels {
+			if strings.HasSuffix(r.Type, "/worksheet") {
+				worksheets[r.ID] = true
 			}
-			if same {
+		}
+		var names []string
+		have := map[string]bool{}
+		for _, sheet := range list {
+			if worksheets[sheet.relID()] {
+				names = append(names, sheet.Name)
+				have[sheet.Name] = true
+			}
+		}
+		first := 0
+		for i := 1; i < len(counts.kids); i += 2 {
+			count := counts.kids[i].kid("i4")
+			if count == nil {
 				return false
 			}
+			size, err := strconv.Atoi(count.text)
+			if err != nil || size < 0 || size > len(titles.kids)-first {
+				return false
+			}
+			end := first + size
+			label := counts.kids[i-1].kid("lpstr")
+			belongs := label != nil && strings.EqualFold(label.text, "Worksheets")
+			same := size == len(names)
+			for j, k := range titles.kids[first:end] {
+				belongs = belongs || have[k.text]
+				same = same && k.text == names[j]
+			}
+			if belongs {
+				if same {
+					return false
+				}
+				now := append([]*node(nil), titles.kids[:first]...)
+				for _, name := range names {
+					now = append(now, textNode(titles.kids[0].name, name))
+				}
+				count.text = strconv.Itoa(len(names))
+				titles.kids = append(now, titles.kids[end:]...)
+				titles.set("size", strconv.Itoa(len(titles.kids)))
+				return true
+			}
+			first = end
 		}
-		if len(titles.kids) == 0 {
-			return false
-		}
-		list, err := o.p.sheetList(o.wbPath)
-		if err != nil {
-			return false
-		}
-		var now []*node
-		for _, s := range list {
-			now = append(now, textNode(titles.kids[0].name, s.Name))
-		}
-		count.text = strconv.Itoa(len(now))
-		titles.kids = append(now, titles.kids[size:]...)
-		titles.set("size", strconv.Itoa(len(titles.kids)))
-		return true
+		return false
 	})
 }
