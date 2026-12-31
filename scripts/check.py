@@ -20,7 +20,7 @@ TIMED = {
         TestHistoryMemory TestTimeIsOfWhoAsks TestEndedKeepsResults
         TestWhyAtOnce TestWithinAtOnce TestLeftOutStaysOut
         TestSettleLeavesOutForGood TestTypedBesideArraysIsQuick""",
-    "./cmd/sheets": "TestDamagedFiles TestNoEditIsLost TestBusy",
+    "./cmd/sheets": "TestDamagedFiles TestNoEditIsLost TestBusy TestScriptDeadline",
     "./internal/cli": """
         TestAgainstCausesWholeGrid TestAgainstCausesWholeGridSort
         TestAgainstCausesAddedRunsFast TestAgainstCausesSortRunsFast
