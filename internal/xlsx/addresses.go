@@ -1,12 +1,16 @@
 package xlsx
 
 import (
+	"bytes"
+	"encoding/xml"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // A read can recover cells with a warning, but an editor may reach a
@@ -67,8 +71,14 @@ func (b *brokenParts) checkSheets(sheets []xSheet, rels map[string]xRel) {
 			}
 			ids[id] = s.Name
 		}
-		r, ok := rels[s.relID()]
-		if !ok || r.Target == "" || r.TargetMode == "External" {
+		// A module can have a name and sheet ID but explicitly no
+		// relationship. Its name is taken, but it has no cells to edit.
+		id := s.relID()
+		r, ok := rels[id]
+		if id == "" && !ok && s.emptyRelationship() {
+			continue
+		}
+		if id == "" || !ok || r.Target == "" || r.TargetMode == "External" {
 			b.ambiguous("sheet %q has no worksheet part in the workbook", s.Name)
 			return
 		}
@@ -79,6 +89,66 @@ func (b *brokenParts) checkSheets(sheets []xSheet, rels map[string]xRel) {
 		}
 		parts[part] = s.Name
 	}
+}
+
+func relationshipID(name xml.Name) bool {
+	const strict = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+	return name.Local == "id" && (name.Space == docRelNS || name.Space == strict)
+}
+
+func (s xSheet) emptyRelationship() bool {
+	for _, a := range s.Attrs {
+		if relationshipID(a.Name) {
+			return a.Value == ""
+		}
+	}
+	return false
+}
+
+// A workbook may refer to parts from extensions that xWorkbook does
+// not read, such as a timeline's pivot cache. Resolve every r:id,
+// whatever the prefix, without mistaking another extension's id for one.
+func (p *pkg) checkWorkbookRefs(part string, data []byte, rels map[string]xRel) {
+	d := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		work.Poll()
+		tok, err := d.Token()
+		if err != nil {
+			return // parse already decoded this part
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		for _, a := range el.Attr {
+			if !relationshipID(a.Name) || a.Value == "" {
+				continue
+			}
+			r, ok := rels[a.Value]
+			if !ok {
+				p.broken.ambiguous("%s refers to missing relationship %q", part, a.Value)
+				return
+			}
+			if r.TargetMode != "External" && !p.hasTarget(r.Target) {
+				p.broken.ambiguous("relationship %q in %s points to missing part %q", a.Value, part, r.Target)
+				return
+			}
+		}
+	}
+}
+
+func (p *pkg) hasTarget(target string) bool {
+	has := func(name string) bool {
+		key := strings.ToLower(name)
+		_, ok := p.now[key]
+		return ok || p.files[key] != nil
+	}
+	name, _, _ := strings.Cut(target, "#")
+	if has(name) {
+		return true
+	}
+	decoded, err := url.PathUnescape(name)
+	return err == nil && decoded != name && has(decoded)
 }
 
 func (b *brokenParts) checkNames(wb *grid.Workbook) {
@@ -93,7 +163,8 @@ func (b *brokenParts) checkNames(wb *grid.Workbook) {
 	}
 	tables := map[string]bool{}
 	for _, sh := range wb.Sheets {
-		for _, table := range sh.Tables {
+		for i, table := range sh.Tables {
+			work.Poll()
 			key := addressKey(table.Name)
 			if names[[2]string{"", key}] {
 				b.ambiguous("a table and a defined name both use %q", table.Name)
@@ -104,6 +175,13 @@ func (b *brokenParts) checkNames(wb *grid.Workbook) {
 				return
 			}
 			tables[key] = true
+			for j := range sh.Tables[:i] {
+				other := &sh.Tables[j]
+				if both := table.Range.Intersect(other.Range); !both.Empty() {
+					b.ambiguous("tables %q and %q overlap at %s", other.Name, table.Name, grid.FormatRef(sh.Name, both))
+					return
+				}
+			}
 			columns := map[string]bool{}
 			for _, col := range table.Columns {
 				key := addressKey(col)
@@ -115,4 +193,15 @@ func (b *brokenParts) checkNames(wb *grid.Workbook) {
 			}
 		}
 	}
+}
+
+// A tab without a relationship still reserves its name, but it
+// cannot be the target of an edit.
+func (e *Editor) tabName(name string) (actual string, hasPart bool) {
+	for i, n := range e.f.GetSheetList() {
+		if strings.EqualFold(n, name) {
+			return n, e.f.beside().WorkBook.Sheets.Sheet[i].ID != ""
+		}
+	}
+	return "", false
 }

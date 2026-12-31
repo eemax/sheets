@@ -1225,10 +1225,11 @@ func indexOf(list []string, s string) int {
 }
 
 func (e *Editor) sheetName(name string) (string, error) {
-	for _, n := range e.f.GetSheetList() {
-		if strings.EqualFold(n, name) {
-			return n, nil
+	if n, hasPart := e.tabName(name); n != "" {
+		if !hasPart {
+			return "", fmt.Errorf("sheet %q has no worksheet part to edit", n)
 		}
+		return n, nil
 	}
 	return "", fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(e.f.GetSheetList(), ", "))
 }
@@ -1241,7 +1242,7 @@ func (e *Editor) RenameSheet(from, to string) error {
 	if err != nil {
 		return err
 	}
-	if existing, err := e.sheetName(to); err == nil && existing != from {
+	if existing, _ := e.tabName(to); existing != "" && existing != from {
 		return fmt.Errorf("sheet %q already exists", existing)
 	}
 	var waited []cellKey
@@ -1648,7 +1649,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			return nil, fmt.Errorf("cannot copy %q: %w", from, err)
 		}
 	}
-	if e.wb.HasSheet(to) {
+	if existing, _ := e.tabName(to); existing != "" {
 		return nil, fmt.Errorf("sheet %q already exists", to)
 	}
 	src, _ := e.f.GetSheetIndex(from)

@@ -286,6 +286,8 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 		if err := e.f.SetSheetName(first, name); err != nil {
 			return "", false, fmt.Errorf("sheet name %q: %w", name, err)
 		}
+	} else if existing, _ := e.tabName(name); existing != "" {
+		return "", false, fmt.Errorf("sheet %q is not a worksheet", existing)
 	} else if _, err := e.f.NewSheet(name); err != nil {
 		return "", false, fmt.Errorf("sheet name %q: %w", name, err)
 	}

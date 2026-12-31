@@ -322,7 +322,11 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 	}
 	var wbx xWorkbook
-	if err := p.decode(wbPath, &wbx); err != nil {
+	book, err := p.raw(wbPath)
+	if err == nil {
+		err = xml.Unmarshal(book, &wbx)
+	}
+	if err != nil {
 		return nil, nil, nil, fmt.Errorf("reading workbook: %w", err)
 	}
 	wbDir := path.Dir(wbPath)
@@ -343,17 +347,15 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	}
 
 	p.broken.checkSheets(wbx.Sheets, relByID)
+	p.checkWorkbookRefs(wbPath, book, relByID)
 	// Begin must not give out the first rows under an ambiguous address.
 	if p.early != nil && p.broken.address != "" {
 		return nil, nil, nil, errors.New(p.broken.address)
 	}
-	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
+	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}, Respelled: !asExcel(book)}
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 		p.date1904 = wb.Date1904
-	}
-	if b, err := p.raw(wbPath); err == nil {
-		wb.Respelled = !asExcel(b)
 	}
 	if c := wbx.Calc; c != nil {
 		wb.Iterate = truthy(c.Iterate)

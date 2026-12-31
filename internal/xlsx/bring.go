@@ -94,7 +94,7 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	}
 	named := to != ""
 	to = cmp.Or(to, s.Name)
-	if there, err := e.sheetName(to); err == nil {
+	if there, _ := e.tabName(to); there != "" {
 		if !named {
 			return nil, fmt.Errorf("sheet %q already exists: give the one from %s a name of its own, as the last word", there, other.Name)
 		}
