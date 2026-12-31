@@ -61,9 +61,9 @@ func (le lineEdit) splitAdjacent(sec *condSection) bool {
 	}
 	tail := r
 	tail.R1 = lo
-	first, _ := le.first(tail)
-	if _, ok := le.place(tail); !ok {
-		first = r.R2 + 1
+	first := r.R2 + 1
+	if _, ok := le.place(tail); ok {
+		first, _ = le.first(tail)
 	}
 	if first-lo != r.Rows()-now.Rows() {
 		return false
