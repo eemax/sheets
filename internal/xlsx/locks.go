@@ -1,256 +1,239 @@
 package xlsx
 
 import (
-	"archive/zip"
 	"bytes"
 	"cmp"
+	"encoding/xml"
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// Locks is what a protected sheet keeps people from changing in Excel: its cells, but for
-// those whose look says they are not locked and those a protected range opens to all, and
-// what may not be done to it at all.
+// Protection is what was protected before an edit. The workbook's structure
+// is independent of the locks on individual sheets (indexed by lower case name).
+type Protection struct {
+	Structure bool
+	Sheets    map[string]*Locks
+	tabs      []lockedTab
+}
+
+type lockedTab struct {
+	name, state string
+	color       colorRef
+}
+
+// Locks is what a protected sheet keeps people from changing in Excel.
 type Locks struct {
-	Sheet  string
-	may    map[string]bool // what the sheet lets everybody do, as the file names it
-	open   []bool          // the looks that unlock a cell
-	cols   []lockedLines
-	ranges []grid.Range // open to all
-	cells  []byte
-	rows   map[int]*lockedRow // those looked at
-	all    bool               // every row was
-}
-
-type lockedLines struct {
-	from, to int
-	open     bool
-}
-
-type lockedRow struct {
-	styled, open bool // the look of the row itself, where it has one
-	cells        map[int]bool
+	Sheet   string
+	may     map[string]bool
+	open    []bool       // looks that unlock a cell
+	ranges  []grid.Range // open to all
+	data    []byte       // only read again to distinguish a filter reapplied from rows hidden by hand
+	view    *readSheet
+	charts  []grid.Chart
+	filters map[string]string // buttons and choices of the sheet and each table
 }
 
 var (
-	protectionTag = regexp.MustCompile(`<sheetProtection\b[^>]*>`)
-	openRangeTag  = regexp.MustCompile(`<protectedRange\b[^>]*>`)
-	columnTag     = regexp.MustCompile(`<col\b[^>]*>`)
-	cellOfRow     = regexp.MustCompile(`<c\b[^>]*>`)
+	workbookLock  = regexp.MustCompile(`<(?:[\w.-]+:)?workbookProtection\b[^>]*>`)
+	protectionTag = regexp.MustCompile(`<(?:[\w.-]+:)?sheetProtection\b[^>]*>`)
+	openRangeTag  = regexp.MustCompile(`<(?:[\w.-]+:)?protectedRange\b[^>]*>`)
+	tabTag        = element("tabColor")
 )
 
-// Locks gives those of the protected sheets among the ones wanted, by their name in lower
-// case.
-func (u *Unpacked) Locks(want func(sheet string) bool) map[string]*Locks {
-	zr, err := zip.NewReader(bytes.NewReader(u.data), int64(len(u.data)))
+// Protection looks outside the cells first. An edit of a filter or of a tab
+// writes no cells, so we cannot restrict this to sheets with written cells.
+// The change report has already unpacked these parts for its feature lists.
+func (u *Unpacked) Protection() Protection {
+	var out Protection
+	p, err := packageOf(u.data)
 	if err != nil {
-		return nil
+		return out
 	}
-	p := &pkg{files: map[string]*zip.File{}, shared: u}
-	for _, f := range zr.File {
-		p.files[strings.ToLower(f.Name)] = f
-	}
-	_, _, sheets, err := p.workbookParts()
+	p.shared = u
+	wb, rels, sheets, err := p.workbookParts()
 	if err != nil {
-		return nil
+		return out
 	}
-	var out map[string]*Locks
+	book, _ := p.read(wb)
+	lock, _ := tagAttr(workbookLock.Find(book), "lockStructure")
+	out.Structure = truthy(lock)
+	if out.Structure {
+		tabs, _ := p.sheetList(wb)
+		for _, x := range tabs {
+			tab := lockedTab{name: x.Name, state: cmp.Or(x.State, "visible")}
+			if b, err := p.readSized(sheets[x.Name]); err == nil {
+				head, _ := outsideCells(b)
+				if color := tabTag.Find(head); color != nil {
+					_ = xml.Unmarshal(color, &tab.color)
+				}
+			}
+			out.tabs = append(out.tabs, tab)
+		}
+	}
 	var open []bool
 	for name, part := range sheets {
-		if !want(name) {
-			continue
-		}
 		b, err := p.readSized(part)
 		if err != nil {
 			continue
 		}
 		head, tail := outsideCells(b)
+		if tail == nil { // chart sheet
+			tail = head
+		}
 		if !bytes.Contains(tail, []byte("sheetProtection")) {
 			continue
 		}
-		if b, _ = unprefix(b); len(b) == 0 {
+		tag := protectionTag.Find(tail)
+		enabled, _ := tagAttr(tag, "sheet")
+		content, _ := tagAttr(tag, "content")
+		if !truthy(enabled) && !truthy(content) {
 			continue
 		}
-		head, tail = outsideCells(b)
-		at := attrsOf(string(protectionTag.Find(tail)))
-		if !truthy(at["sheet"]) {
-			continue
-		}
-		if open == nil {
-			open = p.unlocking()
-		}
-		l := &Locks{Sheet: name, may: map[string]bool{}, open: open, cells: b[len(head) : len(b)-len(tail)], rows: map[int]*lockedRow{}}
-		for k := range lockedUnlessSaid {
-			l.may[k] = at[k] == "0" || at[k] == "false"
-		}
-		for _, tag := range columnTag.FindAll(head, -1) {
-			c := attrsOf(string(tag))
-			from, _ := strconv.Atoi(c["min"])
-			to, _ := strconv.Atoi(c["max"])
-			l.cols = append(l.cols, lockedLines{from, to, l.opens(c["style"])})
-		}
-		for _, tag := range openRangeTag.FindAll(tail, -1) {
-			r := attrsOf(string(tag))
-			if r["password"]+r["hashValue"]+r["securityDescriptor"] != "" {
-				continue
-			}
-			for _, ref := range strings.Fields(r["sqref"]) {
-				if rg, err := grid.ParseRange(ref); err == nil {
-					l.ranges = append(l.ranges, rg)
+		if out.Sheets == nil {
+			out.Sheets = map[string]*Locks{}
+			links, _ := p.rels(rels, path.Dir(wb))
+			for _, r := range links {
+				if strings.HasSuffix(r.Type, "/styles") {
+					open = p.unlocking(r.Target)
+					break
 				}
 			}
 		}
-		if out == nil {
-			out = map[string]*Locks{}
+		l := &Locks{Sheet: name, data: u.data, may: map[string]bool{}, open: open}
+		for k := range lockedUnlessSaid {
+			v, _ := tagAttr(tag, k)
+			l.may[k] = v == "0" || v == "false"
 		}
-		out[strings.ToLower(name)] = l
+		for k := range lockedIfSaid {
+			v, _ := tagAttr(tag, k)
+			l.may[k] = !truthy(v)
+		}
+		for _, tag := range openRangeTag.FindAll(tail, -1) {
+			password, _ := tagAttr(tag, "password")
+			hash, _ := tagAttr(tag, "hashValue")
+			sd, _ := tagAttr(tag, "securityDescriptor")
+			if password+hash+sd == "" {
+				ref, _ := tagAttr(tag, "sqref")
+				l.ranges = append(l.ranges, sqrefRanges(ref)...)
+			}
+		}
+		l.read(p, part, b, tail)
+		out.Sheets[strings.ToLower(name)] = l
 	}
 	return out
 }
 
-// unlocking are the looks of the workbook's cells, by whether they unlock one.
-func (p *pkg) unlocking() []bool {
-	out := []bool{}
-	for part := range p.files {
-		if path.Base(part) != "styles.xml" {
-			continue
-		}
-		styles, err := p.read(part)
-		if err != nil {
-			continue
-		}
-		styles, _ = unprefix(styles)
-		for _, xf := range cellFormat.FindAll(cellFormatsIn.Find(styles), -1) {
-			a := attrsOf(string(cellLock.Find(xf)))
-			out = append(out, a["locked"] == "0" || a["locked"] == "false")
-		}
-		break
+// TabsChanged includes their order, visibility and colours, not which is active.
+func (p Protection) TabsChanged(now Protection) bool {
+	return p.Structure && now.Structure && !slices.Equal(p.tabs, now.tabs)
+}
+
+func (p *pkg) unlocking(styles string) []bool {
+	var x struct {
+		Looks []struct {
+			Protection struct {
+				Locked string `xml:"locked,attr"`
+			} `xml:"protection"`
+		} `xml:"cellXfs>xf"`
 	}
-	return out
+	if p.decode(styles, &x) != nil {
+		return nil
+	}
+	open := make([]bool, len(x.Looks))
+	for i, xf := range x.Looks {
+		v := xf.Protection.Locked
+		open[i] = v == "0" || v == "false"
+	}
+	return open
 }
 
-func (l *Locks) opens(style string) bool {
-	i, err := strconv.Atoi(cmp.Or(style, "0"))
-	return err == nil && i >= 0 && i < len(l.open) && l.open[i]
+func (l *Locks) opens(i int) bool {
+	return i >= 0 && i < len(l.open) && l.open[i]
 }
 
-// May tells whether the sheet lets everybody do what the file calls so: insertRows,
-// formatCells.
+// May tells whether the sheet lets everybody do what the file calls so.
 func (l *Locks) May(what string) bool { return l.may[what] }
 
-// Look reads the locks of rows, nil for all, which Locked is then asked for.
-func (l *Locks) Look(rows map[int]bool) {
-	missing := rows == nil
-	for r := range rows {
-		missing = missing || l.rows[r] == nil
-	}
-	if l.all || !missing {
-		return
-	}
-	l.all = rows == nil
-	for r := range rows {
-		if l.rows[r] == nil {
-			l.rows[r] = &lockedRow{}
-		}
-	}
-	b, row := l.cells, 0
-	for {
-		i := bytes.Index(b, []byte("<row"))
-		if i < 0 {
-			return
-		}
-		b = b[i:]
-		end := bytes.IndexByte(b, '>')
-		if end < 0 {
-			return
-		}
-		tag := b[:end+1]
-		b = b[end+1:]
-		row++
-		if n := tagNumber(tag, " r"); n > 0 {
-			row = n
-		}
-		if rows != nil && !rows[row] {
-			continue
-		}
-		at := attrsOf(string(tag))
-		r := &lockedRow{styled: truthy(at["customFormat"]), open: l.opens(at["s"]), cells: map[int]bool{}}
-		l.rows[row] = r
-		if bytes.HasSuffix(tag, []byte("/>")) {
-			continue
-		}
-		in := b
-		if to := bytes.Index(b, []byte("</row>")); to >= 0 {
-			in, b = b[:to], b[to:]
-		}
-		col := 0
-		for _, tag := range cellOfRow.FindAll(in, -1) {
-			c := attrsOf(string(tag))
-			col++
-			if _, n, ok := grid.ParseCell(c["r"]); ok {
-				col = n
-			}
-			r.cells[col] = l.opens(c["s"])
-		}
-	}
-}
-
-func (l *Locks) column(col int) (open bool) {
-	i := slices.IndexFunc(l.cols, func(c lockedLines) bool { return c.from <= col && col <= c.to })
-	return i >= 0 && l.cols[i].open
-}
-
-// Locked tells whether a cell is: one the file does not have is as its row, or its column.
 func (l *Locks) Locked(row, col int) bool {
 	if slices.ContainsFunc(l.ranges, func(r grid.Range) bool { return r.Contains(row, col) }) {
 		return false
 	}
-	if r := l.rows[row]; r != nil {
-		if open, ok := r.cells[col]; ok {
-			return !open
-		}
-		if r.styled {
-			return !r.open
-		}
-	}
-	return !l.column(col)
+	return !l.opens(l.view.cells.At(row, col))
 }
 
-// MayGo tells whether a row, or a column, may be deleted: where the sheet lets people
-// delete them, they are those without a locked cell.
+// AnyLocked checks the whole range, even for a whole-column look. Open
+// ranges override the looks of cells, rows and columns alike.
+func (l *Locks) AnyLocked(r grid.Range) bool {
+	if r.Rows() == 1 && r.Cols() == 1 {
+		return l.Locked(r.R1, r.C1)
+	}
+	rest := []grid.Range{r}
+	for _, free := range l.ranges {
+		var next []grid.Range
+		for _, left := range rest {
+			next = append(next, subtract(left, free)...)
+		}
+		rest = next
+	}
+	return slices.ContainsFunc(rest, l.lockedByStyle)
+}
+
+// Rows absent from the file are all alike. Of a row that is there, test
+// runs of like cells and the gaps between them, never every empty cell.
+func (l *Locks) lockedByStyle(r grid.Range) bool {
+	st := l.view.cells
+	gap := func(style, from, to int) bool {
+		if from > to {
+			return false
+		}
+		if style >= 0 {
+			return !l.opens(style)
+		}
+		for _, c := range st.cols {
+			if c.To < from || c.From > to {
+				continue
+			}
+			if from < c.From && !l.opens(0) || !l.opens(c.Style) {
+				return true
+			}
+			from = c.To + 1
+		}
+		return from <= to && !l.opens(0)
+	}
+	next := r.R1
+	i, _ := slices.BinarySearchFunc(st.rows, r.R1, func(row sightRow, n int) int { return int(row.row) - n })
+	for ; i < len(st.rows) && int(st.rows[i].row) <= r.R2; i++ {
+		row := st.rows[i]
+		if int(row.row) > next && gap(-1, r.C1, r.C2) {
+			return true
+		}
+		next = int(row.row) + 1
+		col := r.C1
+		for _, run := range st.kinds[row.kind] {
+			if int(run.to) < col || int(run.from) > r.C2 {
+				continue
+			}
+			if gap(int(row.style), col, int(run.from)-1) || !l.opens(int(run.style>>1)) {
+				return true
+			}
+			col = int(run.to) + 1
+		}
+		if gap(int(row.style), col, r.C2) {
+			return true
+		}
+	}
+	return next <= r.R2 && gap(-1, r.C1, r.C2)
+}
+
+// MayGo tells whether the line can go: Excel requires both permission to
+// delete lines and every cell on the deleted line to be open.
 func (l *Locks) MayGo(cols bool, line int) bool {
-	if !l.May(map[bool]string{true: "deleteColumns", false: "deleteRows"}[cols]) {
-		return false
-	}
-	l.Look(nil)
 	if cols {
-		for _, r := range l.rows {
-			if open, ok := r.cells[line]; ok && !open {
-				return false
-			}
-		}
-		return l.column(line)
+		return l.May("deleteColumns") && !l.AnyLocked(grid.Range{R1: 1, R2: grid.MaxRows, C1: line, C2: line})
 	}
-	if r := l.rows[line]; r != nil {
-		for _, open := range r.cells {
-			if !open {
-				return false
-			}
-		}
-		if r.styled {
-			return r.open
-		}
-	}
-	covered := 0
-	for _, c := range l.cols {
-		if c.open {
-			covered += c.to - c.from + 1
-		}
-	}
-	return covered >= grid.MaxCols
+	return l.May("deleteRows") && !l.AnyLocked(grid.Range{R1: line, R2: line, C1: 1, C2: grid.MaxCols})
 }

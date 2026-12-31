@@ -14,8 +14,6 @@ import (
 // would have refused is said, once for a command, since whoever protected the sheet meant
 // something by it.
 
-const lockedLooked = 10_000 // of the cells given a look, those looked at one by one
-
 // lockedOn is what a command did to a sheet that its protection does not allow.
 type lockedOn struct {
 	sheet string // as it is named now
@@ -83,8 +81,22 @@ func (s *session) placeBefore(p cellPos, upTo int) (cellPos, bool) {
 // lockedEdits is what the command changed of protected sheets that Excel would not let
 // anybody change, in one line; "" for nothing.
 func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
-	if s.uncounted || s.before == nil || !isXLSX(s.before) || s.written.Len()+len(s.given)+len(s.ops) == 0 {
+	if s.uncounted || s.before == nil || !isXLSX(s.before) {
 		return ""
+	}
+	wasProtected := old.Protection()
+	locks := wasProtected.Sheets
+	if !wasProtected.Structure && len(locks) == 0 {
+		return ""
+	}
+	nowProtected := saved.Protection()
+	still := nowProtected.Sheets
+	var said []string
+	if wasProtected.TabsChanged(nowProtected) {
+		said = append(said, "workbook structure is protected, and Excel would refuse this edit to the sheet tabs")
+	}
+	if len(locks) == 0 {
+		return strings.Join(said, ". ")
 	}
 	renamed := s.renamed()
 	named := func(sheet string) string { // as the sheet of that name before is now
@@ -105,48 +117,6 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 		}
 		return p, true
 	}
-	type cell struct {
-		now cellPos
-		was cellPos
-	}
-	var cells []cell
-	touched := map[string]bool{}
-	for sheet, set := range s.written.Sheets() {
-		for row, col := range set.All() {
-			p := cellPos{sheet, row, col}
-			if was, ok := before(p, len(s.ops)); ok {
-				cells = append(cells, cell{p, was})
-				touched[was.sheet] = true
-			}
-		}
-	}
-	type block struct {
-		sheet string
-		r     grid.Range
-		was   cellPos
-	}
-	var given []block
-	give := func(sheet string, r grid.Range, upTo int) {
-		if was, ok := before(cellPos{strings.ToLower(sheet), r.R1, r.C1}, upTo); ok {
-			given = append(given, block{strings.ToLower(sheet), r, was})
-			touched[was.sheet] = true
-		}
-	}
-	for _, g := range s.given {
-		if !g.Copied {
-			give(g.Sheet, g.Range, len(s.ops))
-		}
-	}
-	for i, op := range s.ops {
-		if was, ok := before(cellPos{strings.ToLower(op.Sheet), max(op.R1, 1), max(op.C1, 1)}, i); ok && op.N != 0 {
-			touched[was.sheet] = true
-		}
-	}
-	locks := old.Locks(func(sheet string) bool { return touched[strings.ToLower(sheet)] })
-	if len(locks) == 0 {
-		return ""
-	}
-	still := saved.Locks(func(string) bool { return true })
 	for sheet := range locks {
 		if still[named(sheet)] == nil { // its protection is off, or it is gone
 			delete(locks, sheet)
@@ -161,49 +131,73 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 		}
 		return l
 	}
-	for sheet, l := range locks {
-		rows := map[int]bool{}
-		for _, c := range cells {
-			if c.was.sheet == sheet {
-				rows[c.was.row] = true
-			}
-		}
-		l.Look(rows)
-	}
-	slices.SortFunc(cells, func(a, b cell) int {
-		return cmp.Or(cmp.Compare(a.now.row, b.now.row), cmp.Compare(a.now.col, b.now.col))
-	})
-	for _, c := range cells {
-		if l := locks[c.was.sheet]; l != nil && l.Locked(c.was.row, c.was.col) {
-			f := on(c.was.sheet)
-			if f.cells++; len(f.first) < changeListed {
-				f.first = append(f.first, grid.CellName(c.now.row, c.now.col))
+	for sheet, set := range s.written.Sheets() {
+		for row, col := range set.All() {
+			was, ok := before(cellPos{sheet, row, col}, len(s.ops))
+			if l := locks[was.sheet]; ok && l != nil && l.Locked(was.row, was.col) {
+				f := on(was.sheet)
+				if f.cells++; len(f.first) < changeListed {
+					f.first = append(f.first, grid.CellName(row, col))
+				}
 			}
 		}
 	}
-	for _, g := range given {
-		l := locks[g.was.sheet]
-		if l == nil || l.May("formatCells") {
+	given, moved, sorted := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, g := range s.given {
+		if g.Copied {
 			continue
 		}
-		high, wide := g.r.R2-g.r.R1+1, g.r.C2-g.r.C1+1
-		rows := map[int]bool{}
-		for i := range min(high, max(lockedLooked/wide, 1)) {
-			rows[g.was.row+i] = true
+		r := g.Range
+		was, ok := before(cellPos{strings.ToLower(g.Sheet), r.R1, r.C1}, len(s.ops))
+		l := locks[was.sheet]
+		if !ok || l == nil {
+			continue
 		}
-		l.Look(rows)
-		if at := g.r.String(); blockLocked(l, g.was, rows, wide) && !slices.Contains(on(g.was.sheet).given, at) {
-			on(g.was.sheet).given = append(on(g.was.sheet).given, at)
+		given[was.sheet] = true
+		at := grid.Range{R1: was.row, C1: was.col, R2: was.row + r.Rows() - 1, C2: was.col + r.Cols() - 1}
+		if !l.May("formatCells") && l.AnyLocked(at) {
+			f := on(was.sheet)
+			if name := r.String(); !slices.Contains(f.given, name) {
+				f.given = append(f.given, name)
+			}
+		}
+	}
+	// A sort needs permission even when every cell is unlocked. When it
+	// has permission, blank cells that were not written count too.
+	step := 0
+	for _, w := range s.went {
+		if !w.Sorted {
+			if step < len(s.ops) && w.LineOp == s.ops[step] {
+				step++
+			}
+			continue
+		}
+		was, ok := before(cellPos{sheet: strings.ToLower(w.Sheet)}, step)
+		if l := locks[was.sheet]; ok && l != nil {
+			sorted[was.sheet] = true
+			if !l.May("sort") {
+				on(was.sheet).add("sorting is not allowed")
+			} else if on(was.sheet).cells == 0 {
+				top, ok := before(cellPos{strings.ToLower(w.Sheet), w.Src.R1, w.Src.C1}, step)
+				if ok && l.AnyLocked(grid.Range{R1: top.row, C1: top.col, R2: top.row + w.Src.Rows() - 1, C2: top.col + w.Src.Cols() - 1}) {
+					on(was.sheet).add("ranges with locked cells may not be sorted")
+				}
+			}
 		}
 	}
 	for i, op := range s.ops {
-		if op.N == 0 || op.R2 > 0 || op.C2 > 0 {
+		if op.N == 0 {
 			continue
 		}
-		p := cellPos{strings.ToLower(op.Sheet), 1, 1}
+		p := cellPos{sheet: strings.ToLower(op.Sheet)}
 		was, ok := before(p, i)
 		l := locks[was.sheet]
 		if !ok || l == nil {
+			continue
+		}
+		moved[was.sheet] = true
+		if op.R2 > 0 || op.C2 > 0 {
+			on(was.sheet).add("tables may not be changed")
 			continue
 		}
 		lines, may := map[bool]string{true: "columns", false: "rows"}[op.Cols], true
@@ -225,8 +219,16 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 				}
 			}
 		}
-		if !may && !slices.Contains(on(was.sheet).lines, said) {
-			on(was.sheet).lines = append(on(was.sheet).lines, said)
+		if !may {
+			on(was.sheet).add(said)
+		}
+	}
+	for sheet, l := range locks {
+		f := on(sheet)
+		edit := xlsx.LockEdit{Lines: moved[sheet], Sorted: sorted[sheet], Given: given[sheet] && len(f.given) == 0,
+			Following: len(s.ops)+len(s.names) > 0}
+		for _, why := range l.Refused(still[named(sheet)], edit) {
+			f.add(why)
 		}
 	}
 	var out []*lockedOn
@@ -238,20 +240,14 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 	slices.SortFunc(out, func(a, b *lockedOn) int {
 		return cmp.Or(cmp.Compare(slices.Index(s.order, a.sheet), slices.Index(s.order, b.sheet)), strings.Compare(a.sheet, b.sheet))
 	})
-	var said []string
 	for _, l := range out {
 		said = append(said, l.String())
 	}
 	return strings.Join(said, ". ")
 }
 
-func blockLocked(l *xlsx.Locks, from cellPos, rows map[int]bool, wide int) bool {
-	for row := range rows {
-		for col := from.col; col < from.col+min(wide, lockedLooked); col++ {
-			if l.Locked(row, col) {
-				return true
-			}
-		}
+func (l *lockedOn) add(reason string) {
+	if !slices.Contains(l.lines, reason) {
+		l.lines = append(l.lines, reason)
 	}
-	return false
 }
