@@ -854,7 +854,7 @@ func load(ctx context.Context, db *sql.DB, t *Table, numbers *rowNumbers, look *
 	first := 0 // the first value column
 	sections := t.Sections != nil
 	if sections {
-		defs = append(defs, Quote(SectionColumn)+" TEXT")
+		defs = append(defs, Quote(SectionColumn)+" TEXT COLLATE "+sheetCollation)
 		marks = append(marks, "?")
 		first++
 	}
@@ -865,7 +865,7 @@ func load(ctx context.Context, db *sql.DB, t *Table, numbers *rowNumbers, look *
 	}
 	sources := look.sources[t]
 	for i, c := range t.Columns {
-		defs = append(defs, Quote(numbers.column(c.Name))+" "+sources[i].declared())
+		defs = append(defs, Quote(numbers.column(c.Name))+" "+sources[i].declared()+" COLLATE "+sheetCollation)
 		marks = append(marks, "?")
 	}
 	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", t.Said(), strings.Join(defs, ", "))); err != nil {

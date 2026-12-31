@@ -26,7 +26,20 @@ const (
 	divided    = "*1.0/"          // 3/4 is 0.75, as in a sheet, and not 0
 )
 
+// SQLite already compares numeric keys at full precision and fields
+// separately. On columns from a sheet, give GROUP BY, DISTINCT and
+// joins the text equality of UNIQUE too. Unlike SQLite's NOCASE this
+// sees the whole text, including what comes after an embedded NUL.
+// An explicit COLLATE (e.g. BINARY for exact spellings) still wins.
+const sheetCollation = "sheets_text"
+
 func init() {
+	sqlite.MustRegisterCollationUtf8(sheetCollation, func(a, b string) int {
+		if a == b {
+			return 0
+		}
+		return strings.Compare(engine.UniqueTextKey(a), engine.UniqueTextKey(b))
+	})
 	one := func(name string, fn func(v driver.Value) driver.Value) {
 		sqlite.MustRegisterDeterministicScalarFunction(name, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 			return fn(args[0]), nil

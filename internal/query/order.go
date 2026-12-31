@@ -10,9 +10,10 @@ import (
 
 // item is one of the values a SELECT gives.
 type item struct {
-	value span
-	alias string
-	star  bool
+	value    span
+	alias    string
+	aliasSQL string // as written, including quotes
+	star     bool
 }
 
 // group is the tokens between the brackets around token i, or all of them.
@@ -85,6 +86,9 @@ func (l *looked) selects(from, to int) [][]item {
 				} else if l.ts[s.to-1].is("as") && s.to-2 >= s.from {
 					it.alias, it.value.to = t.low, s.to-2
 				}
+			}
+			if it.alias != "" {
+				it.aliasSQL = l.text(span{s.to, s.to})
 			}
 			items = append(items, it)
 		}
@@ -289,9 +293,11 @@ func (l *looked) keyed() {
 // given is a column of what a SELECT gives: its name and the columns it passes on.
 // A later use of the name may depend on a missing value even in a column of numbers alone.
 type given struct {
-	name string
-	kind stands
-	of   []*source
+	name      string
+	sqlName   string // SQLite folds ASCII alone; keep e.g. [År] as given
+	qualified string // e.g. t.price when selected by that name
+	kind      stands
+	of        []*source
 }
 
 // gives tells what each column of a SELECT brings. ok is false where a * stands for columns
@@ -300,13 +306,18 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 	for _, it := range items {
 		if !it.star {
 			v := l.bare(it.value)
-			g := given{name: it.alias}
+			g := given{name: it.alias, sqlName: it.aliasSQL}
 			g.kind, g.of = l.sortOf(v)
 			if l.ts[v.from].is("null") {
 				g.kind = unsure
 			}
-			if last := l.ts[v.to]; g.name == "" && last.isName() && (v.from == v.to || v.to-v.from == 2 && l.ts[v.from+1].is(".")) {
-				g.name = last.low
+			if last := l.ts[v.to]; last.isName() && (v.from == v.to || v.to-v.from == 2 && l.ts[v.from+1].is(".")) {
+				if g.name == "" {
+					g.name, g.sqlName = last.low, l.text(span{v.to, v.to})
+				}
+				if v.from != v.to {
+					g.qualified = l.text(v)
+				}
 			}
 			if l.chooses(v) {
 				g.kind = l.operand(v).kind
@@ -328,10 +339,10 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 			return out, false
 		}
 		if table.Sections != nil {
-			out = append(out, given{name: SectionColumn})
+			out = append(out, given{name: SectionColumn, sqlName: SectionColumn})
 		}
 		for _, c := range l.sources[table] {
-			out = append(out, given{name: strings.ToLower(c.c.Name), of: []*source{c}})
+			out = append(out, given{name: strings.ToLower(c.c.Name), sqlName: Quote(c.c.Name), of: []*source{c}})
 		}
 	}
 	return out, true
@@ -499,7 +510,15 @@ func (l *looked) afterUnion(terms []span, from, order int) {
 		term, down, nulls := l.orderTerm(term)
 		bare := l.bare(term)
 		last, at := l.ts[bare.to], -1
-		if last.kind == '0' {
+		if bare.from != bare.to {
+			// A table qualifier, unlike an output alias, does not
+			// survive the outer SELECT. Match the projection exactly.
+			for _, arm := range arms {
+				if at = slices.IndexFunc(arm, func(g given) bool { return g.qualified != "" && g.qualified == l.text(bare) }); at >= 0 {
+					break
+				}
+			}
+		} else if last.kind == '0' {
 			fmt.Sscanf(last.low, "%d", &at)
 			at--
 		} else {
@@ -510,15 +529,15 @@ func (l *looked) afterUnion(terms []span, from, order int) {
 			}
 		}
 		switch {
-		case bare.from != bare.to || at < 0 || at >= len(arms[0]):
+		case at < 0 || at >= len(arms[0]):
 			canWrap = false
-		case last.kind != '0' && last.low != arms[0][at].name:
+		case bare.from != bare.to || last.kind != '0' && last.low != arms[0][at].name:
 			// A name from a later arm has no place outside. Use the
 			// column number it named; keep its spelling for unwrapped.
 			if strings.Contains(l.text(bare), "*/") {
 				canWrap = false
 			} else {
-				aliases = append(aliases, edit{at: last.at, cut: last.to - last.at, text: fmt.Sprintf("%d/*sheets_name:%s*/", at+1, l.text(bare))})
+				aliases = append(aliases, edit{at: l.ts[bare.from].at, cut: last.to - l.ts[bare.from].at, text: fmt.Sprintf("%d/*sheets_name:%s*/", at+1, l.text(bare))})
 			}
 		}
 		k := key{term: term}
@@ -529,7 +548,7 @@ func (l *looked) afterUnion(terms []span, from, order int) {
 				continue
 			}
 			if i == 0 && arm[at].name != "" {
-				k.name = Quote(l.spelled(arm[at].name))
+				k.name = arm[at].sqlName
 			}
 			numbers = numbers || arm[at].kind == isNumber || arm[at].kind == isMixed
 			words = words || arm[at].kind == isText || arm[at].kind == isMixed
@@ -584,16 +603,6 @@ func (l *looked) afterUnion(terms []span, from, order int) {
 			l.note("%s, which ORDER BY %s DESC puts first after a UNION: %s%s", c.aboutText(), l.text(k.term), way, c.castHint())
 		}
 	}
-}
-
-// spelled is a name as the SQL or a sheet has it.
-func (l *looked) spelled(low string) string {
-	for _, c := range l.list {
-		if strings.ToLower(c.c.Name) == low {
-			return c.c.Name
-		}
-	}
-	return low
 }
 
 // among is what the texts of a column stand among.
