@@ -35,13 +35,14 @@ so what you see maps back to cell addresses.
 
 The PNG is for agents that can look at images (check a format or a chart
 before handing a file over); --format html gives a page for people.
-Without a range, the used range and its charts are drawn (up to 60 rows and
-26 columns).
+Without a range, the drawing covers the used range, charts and sparkline
+cells (up to 60 rows and 26 columns).
 
   sheets render book.xlsx Sales            # writes book-Sales.png next to book.xlsx
   sheets render book.xlsx 'Sales!A1:H30' -o check.png
 
-Fonts approximate Excel. The output names omitted pictures and styles.
+Fonts approximate Excel. The output names omissions such as sparklines,
+pictures, text boxes, buttons and styles.
 Banding and supported Excel table styles are drawn.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {

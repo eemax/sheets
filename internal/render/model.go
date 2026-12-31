@@ -23,7 +23,7 @@ import (
 // Options choose what to draw.
 type Options struct {
 	Sheet   string      // "" for the first visible sheet
-	Range   *grid.Range // nil for the used range and its charts
+	Range   *grid.Range // nil for the used range, charts and sparkline cells
 	Scale   float64     // pixel density; 2 by default
 	Headers bool        // draw column letters and row numbers
 	MaxRows int         // cap on rows drawn (default 60)
@@ -97,6 +97,16 @@ type sheet struct {
 
 var defaultLook = &look{size: 11, ink: color.RGBA{0, 0, 0, 255}}
 
+func limited(r grid.Range, opts Options) grid.Range {
+	if r.Rows() > opts.MaxRows {
+		r.R2 = r.R1 + opts.MaxRows - 1
+	}
+	if r.Cols() > opts.MaxCols {
+		r.C2 = r.C1 + opts.MaxCols - 1
+	}
+	return r
+}
+
 // load builds the drawing model of a sheet.
 func load(path string, opts Options) (*sheet, error) {
 	data, err := xlsx.Peek(path)
@@ -127,13 +137,40 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 	sh := &sheet{name: gs.Name, cells: map[[2]int]*cell{}, wb: wb, gridlines: true, data: data}
 
-	// What to draw: the range asked for, or the used range from A1 with
-	// the charts on the sheet.
+	// Name omissions across the sheet by default, but only in the
+	// cells drawn when a range was requested.
+	view := grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}
+	if opts.Range != nil {
+		view = limited(*opts.Range, opts)
+	}
+	// Give excelize only the rows the drawing could reach: it holds all
+	// it opens. A sparkline may be on a row past the last value.
+	part, cut := data, false
+	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
+		rows := xlsx.SheetRows{}
+		addDrawn(rows, gs, limited(view, opts))
+		part, cut = xlsx.RowsOnly(data, rows)
+	}
+	f, err := openSheet(part, gs.Name)
+	if err != nil && cut {
+		part = data
+		f, err = openSheet(data, gs.Name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	defer f.Close()
+
+	rules, sparks, _ := xlsx.RenderRules(part, gs.Name, view)
+	locations, shapes := xlsx.RenderDrawings(part, gs.Name, sparks)
 	if opts.Range != nil {
 		sh.rg = *opts.Range
 	} else {
 		used := gs.Used()
 		sh.rg = grid.Range{R1: 1, C1: 1, R2: max(used.R2, 1), C2: max(used.C2, 1)}
+		for _, at := range locations {
+			sh.rg = sh.rg.Union(at)
+		}
 		for _, c := range gs.Charts {
 			r, col, ok := grid.ParseCell(c.Anchor)
 			if !ok {
@@ -150,30 +187,8 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 	}
 	sh.of = sh.rg
-	if sh.rg.Rows() > opts.MaxRows {
-		sh.rg.R2 = sh.rg.R1 + opts.MaxRows - 1
-	}
-	if sh.rg.Cols() > opts.MaxCols {
-		sh.rg.C2 = sh.rg.C1 + opts.MaxCols - 1
-	}
-
-	// The rest comes from excelize, given only the rows drawn: it holds all
-	// it opens, at many times the size of the file.
-	part, cut := data, false
-	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
-		rows := xlsx.SheetRows{}
-		addDrawn(rows, gs, sh.rg)
-		part, cut = xlsx.RowsOnly(data, rows)
-	}
-	f, err := openSheet(part, gs.Name)
-	if err != nil && cut {
-		part, cut = data, false
-		f, err = openSheet(data, gs.Name)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	defer f.Close()
+	sh.rg = limited(sh.rg, opts)
+	sh.noteDrawings(view, sparks, locations, shapes)
 	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
 		sh.gridlines = *v.ShowGridLines
 	}
@@ -238,7 +253,13 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		break
 	}
-	var mixed bool
+	omitted := map[string]bool{}
+	note := func(what, where string) {
+		if !omitted[what] {
+			sh.missing = append(sh.missing, what+" (such as "+where+")")
+			omitted[what] = true
+		}
+	}
 	looks := map[int]*look{}
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		for c := sh.rg.C1; c <= sh.rg.C2; c++ {
@@ -246,7 +267,7 @@ func load(path string, opts Options) (*sheet, error) {
 			id, _ := styled.GetCellStyle(gs.Name, name)
 			lk, ok := looks[id]
 			if !ok {
-				lk = lookOf(styled, id)
+				lk = lookOf(styled, id, name, note)
 				looks[id] = lk
 			}
 			raw := gs.At(r, c)
@@ -258,11 +279,11 @@ func load(path string, opts Options) (*sheet, error) {
 			if raw == nil || raw.IsEmpty() {
 				continue
 			}
-			if !mixed && raw.Kind == grid.Text {
+			const rich = "formatting within cells"
+			if !omitted[rich] && raw.Kind == grid.Text {
 				runs, _ := f.GetCellRichText(gs.Name, name)
 				if len(runs) > 1 || len(runs) == 1 && runs[0].Font != nil {
-					sh.missing = append(sh.missing, "formatting within cells (such as "+name+")")
-					mixed = true
+					note(rich, name)
 				}
 			}
 			// Excelize formats stored values. For a missing or stale
@@ -298,7 +319,7 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 
 	// Banding and other conditional fills of the form sheets writes.
-	sh.banding(f, part)
+	sh.banding(f, rules)
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		if !auto[r-sh.rg.R1] {
 			continue
@@ -349,39 +370,6 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 	}
 	return sh, nil
-}
-
-// Name a few of each kind, so that a sheet of thumbnails does not hide
-// the one picture laid over them (or the other way round).
-func (sh *sheet) notePictures(pictures xlsx.SheetPictures) {
-	if pictures.Background {
-		sh.missing = append(sh.missing, "sheet background picture")
-	}
-	list := func(n int, label func(int) string) {
-		if n == 0 {
-			return
-		}
-		var names []string
-		for i := range min(n, 4) {
-			names = append(names, label(i))
-		}
-		if n > len(names) {
-			names = append(names, fmt.Sprintf("%d more", n-len(names)))
-		}
-		sh.missing = append(sh.missing, strings.Join(names, ", "))
-	}
-	list(len(pictures.InCells), func(i int) string { return "picture in " + pictures.InCells[i] })
-	list(len(pictures.OverCells), func(i int) string {
-		p := pictures.OverCells[i]
-		name := "picture"
-		if p.What != "" {
-			name += " " + strconv.Quote(grid.Truncate(p.What, 48))
-		}
-		if p.Where != "" {
-			name += " at " + p.Where
-		}
-		return name
-	})
 }
 
 // resolve reads a range reference (Sheet!$B$2:$B$9) from the workbook.
@@ -462,14 +450,7 @@ var bandRule = regexp.MustCompile(`^MOD\(ROW\(\)(?:-(\d+))?,2\)=([01])$`)
 
 // banding applies conditional fills that alternate rows, which is how
 // sheets bands tables. Other conditional formats are listed as not drawn.
-func (sh *sheet) banding(f *excelize.File, data []byte) {
-	rules, sparks, err := xlsx.RenderRules(data, sh.name, sh.rg)
-	if sparks {
-		sh.missing = append(sh.missing, "sparklines")
-	}
-	if err != nil {
-		return
-	}
+func (sh *sheet) banding(f *excelize.File, rules []xlsx.CondRule) {
 	other := false
 	for _, rule := range rules {
 		var m []string
@@ -518,12 +499,28 @@ func (sh *sheet) banding(f *excelize.File, data []byte) {
 }
 
 // lookOf turns an excelize style into what drawing needs.
-func lookOf(f *excelize.File, id int) *look {
-	if id == 0 {
-		return defaultLook
-	}
+func lookOf(f *excelize.File, id int, name string, note func(string, string)) *look {
 	st, err := xlsx.CellStyle(f, id)
 	if err != nil || st == nil {
+		return defaultLook
+	}
+	if st.Alignment != nil && st.Alignment.TextRotation != 0 {
+		note("text rotation", name)
+	}
+	if st.Fill.Type == "pattern" && st.Fill.Pattern > 1 {
+		note("pattern fills", name)
+	}
+	if st.Fill.Type == "gradient" {
+		note("gradient fills", name)
+	}
+	code, _ := grid.BuiltinFormatCode(st.NumFmt)
+	if st.CustomNumFmt != nil {
+		code = *st.CustomNumFmt
+	}
+	if colour := formatColour(code); colour != "" {
+		note("number format colours", colour+" in "+name)
+	}
+	if id == 0 {
 		return defaultLook
 	}
 	lk := &look{size: 11, ink: color.RGBA{0, 0, 0, 255}}
