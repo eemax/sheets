@@ -7,6 +7,7 @@ Excel tables, styling from another tool. Regenerate with:
 """
 import datetime
 import io
+from pathlib import Path
 import sys
 
 from openpyxl import Workbook
@@ -948,6 +949,15 @@ for name in ["Beside", "Merged", "Array", "Rule", "List", "Filtered", "Untitled"
         t._initialise_columns()
     ws.add_table(t)
 wb.save(f"{out}/tablecols.xlsx")
+
+# Bare references can be read in a table but cannot be entered outside
+# one. Use an actual producer for the spelling that entry would qualify.
+Path(out, "tables").mkdir(exist_ok=True)
+xw = xlsxwriter.Workbook(f"{out}/tables/bare.xlsx")
+ws = xw.add_worksheet("Data")
+ws.add_table("A1:B4", {"name": "Sales", "data": [[1], [3], [4]], "columns": [
+    {"header": "Net"}, {"header": "Share", "formula": "=[@Net]/SUM([Net])"}]})
+xw.close()
 
 # table_xlsxwriter.xlsx: an Excel table as XlsxWriter writes one: [@Qty] as
 # [[#This Row],Qty], without the table's name, which Excel reads (asked
