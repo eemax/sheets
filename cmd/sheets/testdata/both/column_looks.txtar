@@ -26,3 +26,16 @@ exec sheets style col.xlsx S!G9001 --show
 stdout '\(no style\)'
 exec sheets read col.xlsx S!H9000
 stdout 'last'
+
+# fmt lays recorded column styles back over the house style, including
+# defaults on cells far below the used rows. Clearing also removes the record.
+exec sheets set fmt.xlsx S!A1 item B1 units A2 pear B2 4 A3 apple B3 2
+exec sheets style fmt.xlsx S!B:B italic
+exec sheets fmt fmt.xlsx
+exec sheets style fmt.xlsx S!B8000 --show
+stdout 'italic'
+exec sheets fmt fmt.xlsx --check
+exec sheets clear fmt.xlsx S!B:B --format
+exec sheets fmt fmt.xlsx
+exec sheets style fmt.xlsx S!B8000 --show
+! stdout 'italic'

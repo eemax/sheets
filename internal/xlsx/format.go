@@ -624,7 +624,7 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 	// excelize joins adjacent equal widths when it writes the sheet.
 	// Clearing column styles only afterwards leaves a boundary where
 	// the styles differed, which disappears on the next fmt.
-	if lay != nil && lay.styled {
+	if lay != nil {
 		_, ws, err := worksheetIn(f, name)
 		if err != nil {
 			return out, err
@@ -639,9 +639,8 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 	if err := stripStyles(plainFile(f), name, lay); err != nil {
 		return out, err
 	}
-	if lay != nil {
-		fm.patches.plainCols[name] = true
-	}
+	// Column styles are gone already. Removing them on output would
+	// also remove any column defaults restored by replay.
 
 	// Excel tables carry their own style and filter; a sheet filter
 	// overlapping one makes the file invalid. Their regions only get number
@@ -786,7 +785,12 @@ func (fm *formatter) replay(sheet string, used grid.Range) (int, error) {
 				continue // written by a later sheets; leave it be
 			}
 			for _, a := range rec.Areas {
-				if err := fm.st.apply(sheet, clip(a, used), &l, nil); err != nil {
+				rows := clip(a, used)
+				at := rows
+				if a.OpenDown() && (l.CellStyle() || l.Width != 0) {
+					at = a
+				}
+				if err := fm.st.apply(sheet, at, &l, &rows); err != nil {
 					return n, fmt.Errorf("recorded styling %s %s: %w", rec.Ref, rec.Text(), err)
 				}
 			}

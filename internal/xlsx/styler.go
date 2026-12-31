@@ -3,6 +3,7 @@ package xlsx
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -357,9 +358,27 @@ func (st *styler) restyle(cur int, l *Look, edges uint8) (int, error) {
 			}
 		}
 	}
+	// A read-back style can fail excelize's lookup (e.g. italic over
+	// a custom number format), yet produce an identical xf. Only fold
+	// the entry just appended. Existing indexes belong to the file.
+	styles := st.f.beside().Styles
+	n := 0
+	if styles != nil && styles.CellXfs != nil {
+		n = len(styles.CellXfs.Xf)
+	}
 	id, err := st.f.NewStyle(s)
 	if err != nil {
 		return 0, err
+	}
+	if n > 0 && id == n && len(styles.CellXfs.Xf) == n+1 {
+		xf := styles.CellXfs.Xf
+		for i := n - 1; i >= 0; i-- {
+			if reflect.DeepEqual(xf[i], xf[n]) {
+				styles.CellXfs.Xf, styles.CellXfs.Count = xf[:n], n
+				id = i
+				break
+			}
+		}
 	}
 	st.cache[key] = id
 	return id, nil
