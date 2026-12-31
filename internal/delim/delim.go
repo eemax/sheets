@@ -95,6 +95,15 @@ func (f *File) Len() int           { return len(f.rows) }
 func (f *File) Cols() int          { return f.used } // up to the last field that holds something
 func (f *File) Row(i int) []string { return f.fields(i, nil) }
 
+// FieldCount counts the fields as written, including empty ones.
+func (f *File) FieldCount() int {
+	n := 0
+	for _, row := range f.rows {
+		n += row.fields
+	}
+	return n
+}
+
 // Spelling gives a field as written (quotes included) and as read before
 // type inference. Both are in the decoded text. Rows and columns start at 1;
 // an empty field is present, a missing field on a short row isn't.

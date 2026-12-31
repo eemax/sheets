@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -64,7 +65,12 @@ func tableRecords(data []byte, format string, raw bool) ([][]string, string, err
 	if format == "" || format == "auto" || format == "csv" {
 		// At most four letters, a separator and CRLF. Don't copy a
 		// whole file to look at its first line.
-		if mark, skip := Separator(string(data[:min(len(data), 4+utf8.UTFMax+2)])); skip > 0 {
+		mark, skip := Separator(string(data[:min(len(data), 4+utf8.UTFMax+2)]))
+		// On plain input, sep=1 may be the value to write. Infer a
+		// directive only for a separator mark with rows after it.
+		// Explicit CSV accepts any separator Excel does.
+		if skip > 0 && (format == "csv" ||
+			!unicode.IsLetter(mark) && !unicode.IsNumber(mark) && len(bytes.TrimLeft(data[skip:], "\r\n")) > 0) {
 			format, sep, skipped = "csv", string(mark), 1
 			data = data[skip:]
 		}

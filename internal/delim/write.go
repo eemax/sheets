@@ -23,11 +23,14 @@ type writer struct {
 	limit    int // when the separator is uncertain, the widest original row
 	out      []byte
 
+	directive string // before the records, even when they are all new
+
 	f       *File
 	rowFrom []int32
 	colFrom []int32
 	is      []rowNow
 	moved   bool // columns came or went
+	requote bool // an empty field left alone in its row needs quotes
 	tracked bool // the editor followed the rows; never guess by rounded values
 	full    int  // the usual number of fields, where the columns are now
 	wider   bool // columns were added beyond any there was
@@ -39,8 +42,18 @@ type writer struct {
 	own     map[grid.Format]bool // whether the file has a number of that look
 }
 
-// fresh writes a file that was none before.
+func (w *writer) begin(rows int) {
+	if line := w.directive; line != "" {
+		w.out = append(w.out, line...)
+		if rows > 0 && !strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, "\r") {
+			w.out = append(w.out, w.nl...)
+		}
+	}
+}
+
+// fresh writes a new file or a sheet that was cleared as a whole.
 func (w *writer) fresh(rows int) error {
+	w.begin(rows)
 	for r := 1; r <= rows; r++ {
 		for c := 1; c <= w.width; c++ {
 			v, f, err := w.value(r, c)
@@ -137,9 +150,11 @@ func (w *writer) over(rows int, o *Origin) error {
 		if w.rowFrom, err = w.align(rows); err != nil {
 			return err
 		}
-	} else if !w.moved && rows < len(w.rowFrom) {
+	}
+	if len(w.colFrom) > 0 && rows < len(w.rowFrom) {
 		// Clearing the last value of a row isn't deleting that row: its
-		// other fields (including quoted empty ones) are still there.
+		// other fields (including quoted empty ones) are still there,
+		// even when it was the value's column that went.
 		value, last := w.value, rows
 		w.value = func(r, c int) (grid.Cell, grid.Format, error) {
 			if r > last {
@@ -153,38 +168,12 @@ func (w *writer) over(rows int, o *Origin) error {
 	if err != nil {
 		return err
 	}
-	is = w.withBlanks(is)
 	return w.rows(is)
-}
-
-// withBlanks adds rows of the file with nothing in them, after the last one that holds
-// something, and those put in between.
-func (w *writer) withBlanks(is []rowNow) []rowNow {
-	f, rows := w.f, len(is)
-	for r, end := rows+1, len(is); r <= len(w.rowFrom); r++ {
-		i := w.rowFrom[r-1] - 1
-		if i >= 0 && !f.blank(int(i)) {
-			break
-		}
-		if is = append(is, rowNow{i, i >= 0}); i >= 0 {
-			end = len(is)
-		}
-		if r == len(w.rowFrom) || w.rowFrom[r] > 0 && !f.blank(int(w.rowFrom[r]-1)) {
-			is = is[:end]
-			break
-		}
-	}
-	return is
 }
 
 func (w *writer) rows(is []rowNow) error {
 	w.is = is
-	if line := w.f.directive; line != "" {
-		w.out = append(w.out, line...)
-		if len(is) > 0 && !strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, "\r") {
-			w.out = append(w.out, w.nl...)
-		}
-	}
+	w.begin(len(is))
 	for r, now := range is {
 		last := r == len(is)-1 && w.f.tail == ""
 		if err := w.row(r+1, now, last); err != nil {
@@ -540,6 +529,7 @@ func (w *writer) lineEnd(end string) {
 // were.
 func (w *writer) fields(r int, now rowNow, n int) error {
 	f := w.f
+	start := len(w.out)
 	width := w.width
 	var was []grid.Cell
 	if now.from >= 0 {
@@ -613,6 +603,14 @@ func (w *writer) fields(r int, now rowNow, n int) error {
 		}
 		d, fm := w.styled(&v, fm, w.lookOf(now.from, at))
 		w.put(r, c, &v, fm, d, quoted)
+	}
+	if n > 0 && width == 1 && len(w.out) == start {
+		// A single empty field without quotes would become a blank
+		// line, not a field, and at the end not even a row.
+		w.out = append(w.out, '"', '"')
+		if at := w.colOf(1); at >= 0 && at < n && w.raws[at] == "" {
+			w.requote = true
+		}
 	}
 	return nil
 }

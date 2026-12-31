@@ -177,6 +177,9 @@ func called(kind grid.Kind, c grid.Cell, f grid.Format, date1904 bool) string {
 // readBack gives the file as bytes, once it reads as it should.
 func (w *writer) readBack(rows int) ([]byte, []string, error) {
 	var told []string
+	if w.requote {
+		told = append(told, "empty fields left alone in their rows now stand in quotes, so the rows are not lost as blank lines")
+	}
 	if len(w.losses) > 0 {
 		if !w.d.Plain {
 			return nil, nil, w.refusal()
@@ -290,7 +293,7 @@ func (w *writer) checked(rows int) ([]byte, *loss, error) {
 	if f.Open > 0 {
 		return nil, nil, input.OpenQuote(f.Open)
 	}
-	if f.directive != "" && (w.f == nil || w.f.directive == "") {
+	if f.directive != "" && w.directive == "" {
 		return nil, nil, fmt.Errorf("the first row would be read as a sep= directive, not as data; nothing was saved. Quote the first field or keep a heading above it")
 	}
 	if !w.d.Plain && f.text != string(w.out) {
@@ -338,6 +341,9 @@ func (w *writer) spellings(f *File) error {
 			at := int(col) - 1
 			if at < 0 || at >= len(before) || j < len(after) && before[at] == after[j] {
 				continue
+			}
+			if w.requote && j == 0 && before[at] == "" && len(after) == 1 && after[0] == `""` {
+				continue // the only spelling of an empty field alone in its row
 			}
 			was := w.f.sheet.Get(int(row.from)+1, at+1)
 			now := key{}

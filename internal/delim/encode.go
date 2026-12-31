@@ -226,9 +226,12 @@ func (t *texts) keep(col int, v *grid.Cell, fm grid.Format) (string, bool) {
 // went since: what of it is still there is written as it was.
 type Origin struct {
 	File *File
+	// Cleared: none of its records remain, only the file's dialect
+	// and separator directive. Do not match rows by value.
+	Cleared bool
 	// Rows and Cols tell of each row and column of the sheet which of the
-	// file's it is, from 1, 0 for a new one; beyond their end all are new. nil:
-	// each is where it was.
+	// file's it is, from 1, 0 for a new one; beyond their end all are new.
+	// With nil Rows, match by value; nil Cols leaves each where it was.
 	Rows, Cols []int32
 }
 
@@ -271,7 +274,10 @@ func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, er
 	if w.inner = w.nl; d.CR {
 		w.inner = "\n"
 	}
-	if orig == nil {
+	if orig != nil {
+		w.directive = orig.File.directive
+	}
+	if orig == nil || orig.Cleared {
 		err = w.fresh(rows)
 	} else {
 		err = w.over(rows, orig)

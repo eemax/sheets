@@ -48,6 +48,7 @@ type Values struct {
 	lined   bool         // rows or columns came or went
 	went    []Went       // where they put the cells, and a sort
 	created bool
+	cleared bool // the sheet's contents went as a whole, even if new values followed
 }
 
 // valueEdit is one edit, to be made again.
@@ -282,6 +283,7 @@ func (v *Values) Result() (*grid.Workbook, error) {
 }
 
 func (v *Values) Created() bool       { return v.created }
+func (v *Values) Cleared() bool       { return v.cleared }
 func (v *Values) SheetList() []string { return []string{v.sheet} }
 
 func (v *Values) Close() error {
@@ -633,7 +635,12 @@ func (v *Values) ExtendTable(sheet string, body grid.Range, n int) {
 }
 
 // Clear is Editor.Clear: every cell in use, its format with it.
-func (v *Values) Clear(sheet string) error {
+func (v *Values) Clear(sheet string) (err error) {
+	defer func() {
+		if err == nil && v.sheetName(sheet) == nil {
+			v.cleared = true
+		}
+	}()
 	if v.full != nil {
 		return v.full.Clear(sheet)
 	}
@@ -669,6 +676,15 @@ func (v *Values) stretch(r grid.Range) grid.Range {
 
 // ClearRange is Editor.ClearRange, for contents.
 func (v *Values) ClearRange(sheet string, r grid.Range, w ClearWhat) (res RangeResult, err error) {
+	// Both editors begin a range operation from the settled workbook.
+	// Clearing its used range (as a script can) replaces the CSV records
+	// just as Clear does. Clearing only some cells leaves the records.
+	defer func() {
+		if err == nil && w.Contents && !v.cleared {
+			used := v.Workbook().Sheets[0].Used()
+			v.cleared = r.OpenDown() && r.OpenRight() || !used.Empty() && r.Intersect(used) == used
+		}
+	}()
 	do := func(e *Editor) error { res, err = e.ClearRange(sheet, r, w); return err }
 	if v.full != nil || v.sheetName(sheet) != nil || w != (ClearWhat{Contents: true}) {
 		err = v.on(do)

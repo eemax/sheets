@@ -162,7 +162,15 @@ func (c *csvEditor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeRe
 	if !w.Contents {
 		return RangeResult{}, errCSV(c.path, "formatting, notes or links")
 	}
-	return c.Values.ClearRange(sheet, r, w)
+	res, err := c.Values.ClearRange(sheet, r, w)
+	if err == nil && res.Cells == 0 && r.OpenDown() && r.OpenRight() && c.orig != nil && c.orig.Cols() == 0 && c.orig.Len() > 0 {
+		// Even a file of nothing but empty fields has records to
+		// remove. Do not report a no-op and skip the save.
+		res.To = grid.QuoteSheet(sheet)
+		res.Cells = c.orig.FieldCount()
+		res.Notes = append(res.Notes, "removed the CSV records, whose fields were all empty")
+	}
+	return res, err
 }
 
 // CopyRange copies values.
@@ -280,6 +288,9 @@ func (c *csvEditor) Save(dryRun bool) error {
 func (c *csvEditor) origin() *delim.Origin {
 	if c.orig == nil {
 		return nil
+	}
+	if c.Values.Cleared() {
+		return &delim.Origin{File: c.orig, Cleared: true}
 	}
 	t := c.orig.Trail()
 	for _, ef := range c.Values.Effects() {
