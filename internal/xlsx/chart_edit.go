@@ -3,8 +3,10 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"fmt"
 	"html"
+	"io"
 	"path"
 	"regexp"
 	"slices"
@@ -174,19 +176,32 @@ func (p *pkg) drawnSheets() map[string]string {
 
 // repack is the package with parts written anew, or left out (nil).
 func (p *pkg) repack(data []byte, parts map[string][]byte) ([]byte, error) {
+	return repackParts(data, parts, false)
+}
+
+func repackParts(data []byte, parts map[string][]byte, stream bool) ([]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
+	if stream {
+		// A quick edit can write one or many steps. Pack a renewed
+		// stamp exactly as the streaming editor packs the final step.
+		zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, levelStream) })
+	}
 	for _, zf := range zr.File {
 		b, changed := parts[strings.ToLower(zf.Name)]
 		switch {
 		case !changed:
 			err = copyRaw(zw, zf)
 		case b != nil:
-			w, e := zw.CreateHeader(&zip.FileHeader{Name: zf.Name, Method: zip.Deflate, Modified: zf.Modified})
+			h := &zip.FileHeader{Name: zf.Name, Method: zip.Deflate}
+			if !stream {
+				h.Modified = zf.Modified
+			}
+			w, e := zw.CreateHeader(h)
 			if err = e; err == nil {
 				_, err = w.Write(b)
 			}

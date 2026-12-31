@@ -757,6 +757,16 @@ func (e *Editor) Render() ([]byte, error) {
 			e.warnOfRefs(before, after)
 		}
 	}
+	// A following line can reuse the part numbers of a deleted
+	// sheet. Make the same numbers available as after a disk save.
+	for _, op := range e.lineOps {
+		if op.Gone {
+			if buf, err = cleanWritten(buf, nil); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	e.out = buf
 	return buf, nil
 }

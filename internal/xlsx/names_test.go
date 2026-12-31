@@ -130,6 +130,10 @@ func TestRenameNameReaches(t *testing.T) {
 		`<x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines>` +
 		`<x14:sparkline><xm:f>Tax</xm:f><xm:sqref>E2</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>`
 	path := namesBook(t, map[string]func(string) string{
+		// These caches must belong to live pivots to survive a save.
+		"xl/worksheets/_rels/sheet2.xml.rels": func(s string) string {
+			return strings.Replace(s, "</Relationships>", `<Relationship Id="rId91" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable9.xml"/><Relationship Id="rId92" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable10.xml"/></Relationships>`, 1)
+		},
 		"xl/worksheets/sheet2.xml": func(s string) string {
 			return strings.Replace(s, "</worksheet>", x14+"</worksheet>", 1)
 		},
@@ -137,6 +141,8 @@ func TestRenameNameReaches(t *testing.T) {
 		"[Content_Types].xml": func(s string) string {
 			for part, typ := range map[string]string{
 				"ctrlProps/ctrlProp1":               "application/vnd.ms-excel.controlproperties+xml",
+				"pivotTables/pivotTable9":           "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml",
+				"pivotTables/pivotTable10":          "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml",
 				"pivotCache/pivotCacheDefinition9":  "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml",
 				"pivotCache/pivotCacheDefinition10": "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml",
 			} {
@@ -145,9 +151,13 @@ func TestRenameNameReaches(t *testing.T) {
 			return s
 		},
 	}, map[string]string{
-		"xl/ctrlProps/ctrlProp1.xml":               `<formControlPr xmlns="x" objectType="Drop" fmlaLink="Tax" fmlaRange="Tax!$A$1:$A$2"/>`,
-		"xl/pivotCache/pivotCacheDefinition9.xml":  `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource name="Tax"/></cacheSource></pivotCacheDefinition>`,
-		"xl/pivotCache/pivotCacheDefinition10.xml": `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource ref="A1:B2" sheet="Tax"/></cacheSource></pivotCacheDefinition>`,
+		"xl/ctrlProps/ctrlProp1.xml":                 `<formControlPr xmlns="x" objectType="Drop" fmlaLink="Tax" fmlaRange="Tax!$A$1:$A$2"/>`,
+		"xl/pivotTables/pivotTable10.xml":            `<pivotTableDefinition name="Report10" cacheId="10"><location ref="L1:L3"/></pivotTableDefinition>`,
+		"xl/pivotTables/_rels/pivotTable10.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition10.xml"/></Relationships>`,
+		"xl/pivotTables/pivotTable9.xml":             `<pivotTableDefinition name="Report9" cacheId="9"><location ref="K1:K3"/></pivotTableDefinition>`,
+		"xl/pivotTables/_rels/pivotTable9.xml.rels":  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition9.xml"/></Relationships>`,
+		"xl/pivotCache/pivotCacheDefinition9.xml":    `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource name="Tax"/></cacheSource></pivotCacheDefinition>`,
+		"xl/pivotCache/pivotCacheDefinition10.xml":   `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource ref="A1:B2" sheet="Tax"/></cacheSource></pivotCacheDefinition>`,
 	})
 	editNames(t, path, func(e *Editor) error {
 		ch, err := e.RenameName("tax", "", "VAT")

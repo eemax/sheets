@@ -35,7 +35,7 @@ func (o *opening) cleanDeleted(data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return o.p.repack(data, parts)
+	return repackParts(data, parts, true)
 }
 
 // quickEdit doesn't go through the guard again on materialization.
