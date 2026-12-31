@@ -188,3 +188,34 @@ func calcToCell(v engine.Value) grid.Cell {
 	}
 	return grid.Cell{}
 }
+
+// Use the sparse path for large rectangles. Small or growing ranges
+// benefit from the incremental column scans, particularly in dense books.
+func largeArea(r grid.Range) bool {
+	return !r.Empty() && int64(r.Rows())*int64(r.Cols()) >= 1<<20
+}
+
+func (b *gridBook) EachPresent(sheet string, a engine.Area, visit func(int, int) bool) bool {
+	rg := grid.Range(a)
+	if !largeArea(rg) {
+		return false
+	}
+	sh := b.sheet(sheet)
+	if sh == nil || b.tableSource != nil {
+		return false
+	}
+	for _, areas := range [][]grid.Range{sh.Arrays, sh.Spills, sh.WhatIf} {
+		for _, x := range areas {
+			if !x.Intersect(rg).Empty() {
+				return false
+			}
+		}
+	}
+	more := true
+	sh.Each(rg, func(r, c int, _ *grid.Cell) {
+		if more {
+			more = visit(r, c)
+		}
+	})
+	return true
+}

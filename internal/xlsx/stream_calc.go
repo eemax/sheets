@@ -9,6 +9,7 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Results for a streaming edit are computed in a workbook of their own,
@@ -255,46 +256,79 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 			// A sample of the stored results read, spread over each
 			// column, is computed again and checked (see crossCheck).
 			step := max(1, used.Rows()/crossCheck)
+			take := func(r, c int, v *grid.Cell) {
+				ck := colKey{lower, c}
+				k := cellKey{lower, r, c}
+				if v.Formula == "" {
+					cells.set(lower, r, c, cellEntry{v: v})
+					// Part of an array formula's result: that formula's.
+					if a, ok := arrays[lower].at(r, c); ok {
+						if g := find(cellKey{lower, a.R1, a.C1}); g != nil && (computing[g] || g.pending) {
+							include(g)
+						}
+					}
+					return
+				}
+				g := find(k)
+				if g == nil {
+					return
+				}
+				if computing[g] || g.pending || !freezable(g.stored) {
+					include(g)
+					return
+				}
+				// A stored result to take; or one of the sample, of
+				// the formulas the calculator can compute (it takes
+				// the others at their results anyway).
+				if checked[ck] < crossCheck && (r-used.R1)%step == 0 && (len(s.wb.Sheet(sheet).Spills) == 0 && !rs.spills && !maySpill(g.text) || !s.spillsAt(g, rs)) {
+					if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
+						checked[ck]++
+						include(g)
+						return
+					}
+				}
+				if !included(g) {
+					cells.set(lower, r, c, cellEntry{v: &g.stored, f: g})
+				}
+			}
+			// For a wide, possibly sparse rectangle walk the rows once.
+			// A column at a time would visit every blank row for each column.
+			wide := largeArea(rg)
+			if wide {
+				// Repeated or growing sums need only the uncovered strip.
+				missing := grid.Range{R1: rg.R2 + 1, C1: rg.C2 + 1}
+				for c := rg.C1; c <= rg.C2; c++ {
+					sp := covered[colKey{lower, c}]
+					if sp == nil {
+						sp = &rowSpans{}
+					}
+					for _, x := range sp.missing(rg.R1, rg.R2) {
+						missing.R1 = min(missing.R1, x[0])
+						missing.R2 = max(missing.R2, x[1])
+						missing.C1 = min(missing.C1, c)
+						missing.C2 = max(missing.C2, c)
+					}
+				}
+				if missing.Empty() {
+					continue
+				}
+				s.eachNow(sheet, missing, func(r, c int, v *grid.Cell) {
+					if sp := covered[colKey{lower, c}]; sp == nil || !sp.has(r) {
+						take(r, c, v)
+					}
+				})
+			}
 			for c := rg.C1; c <= rg.C2; c++ {
 				ck := colKey{lower, c}
 				if covered[ck] == nil {
 					covered[ck] = &rowSpans{}
 				}
+				if wide {
+					covered[ck].add(rg.R1, rg.R2)
+					continue
+				}
 				for _, part := range covered[ck].missing(rg.R1, rg.R2) {
-					s.eachNow(sheet, grid.Range{R1: part[0], C1: c, R2: part[1], C2: c}, func(r, c int, v *grid.Cell) {
-						k := cellKey{lower, r, c}
-						if v.Formula == "" {
-							cells.set(lower, r, c, cellEntry{v: v})
-							// Part of an array formula's result: that formula's.
-							if a, ok := arrays[lower].at(r, c); ok {
-								if g := find(cellKey{lower, a.R1, a.C1}); g != nil && (computing[g] || g.pending) {
-									include(g)
-								}
-							}
-							return
-						}
-						g := find(k)
-						if g == nil {
-							return
-						}
-						if computing[g] || g.pending || !freezable(g.stored) {
-							include(g)
-							return
-						}
-						// A stored result to take; or one of the sample, of
-						// the formulas the calculator can compute (it takes
-						// the others at their results anyway).
-						if checked[ck] < crossCheck && (r-used.R1)%step == 0 && (len(s.wb.Sheet(sheet).Spills) == 0 && !rs.spills && !maySpill(g.text) || !s.spillsAt(g, rs)) {
-							if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
-								checked[ck]++
-								include(g)
-								return
-							}
-						}
-						if !included(g) {
-							cells.set(lower, r, c, cellEntry{v: &g.stored, f: g})
-						}
-					})
+					s.eachNow(sheet, grid.Range{R1: part[0], C1: c, R2: part[1], C2: c}, take)
 					covered[ck].add(part[0], part[1])
 				}
 			}
@@ -320,6 +354,30 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 			sp := covered[colKey{sheet, col}]
 			return sp != nil && sp.has(row) || !s.usedNow(sheet).Contains(row, col)
 		}}
+	book.present = func(sheet string, rg grid.Range, visit func(int, int) bool) bool {
+		if !largeArea(rg) {
+			return false
+		}
+		lower := strings.ToLower(sheet)
+		for c := rg.C1; c <= rg.C2; c++ {
+			sp := covered[colKey{lower, c}]
+			if sp == nil || len(sp.missing(rg.R1, rg.R2)) != 0 {
+				return false
+			}
+		}
+		for _, a := range s.arraysWorked(sheet) {
+			if !a.Intersect(rg).Empty() {
+				return false
+			}
+		}
+		more := true
+		s.eachNow(sheet, rg, func(r, c int, _ *grid.Cell) {
+			if more {
+				more = visit(r, c)
+			}
+		})
+		return true
+	}
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
@@ -347,11 +405,12 @@ type cellsBook struct {
 	keptValues
 	// read tells whether a cell was read from the file: what none of the
 	// formulas was seen to read is not known to be blank.
-	read   func(sheet string, row, col int) bool
-	cells  *byCell[cellEntry]
-	sheets map[string]string // lower-cased name to name
-	used   func(sheet string) grid.Range
-	rs     *resolver
+	read    func(sheet string, row, col int) bool
+	present func(string, grid.Range, func(int, int) bool) bool
+	cells   *byCell[cellEntry]
+	sheets  map[string]string // lower-cased name to name
+	used    func(sheet string) grid.Range
+	rs      *resolver
 	// arrays are a sheet's array formulas, where they are now; arrayAt
 	// finds them, by sheet as asked for.
 	arrays  func(sheet string) []grid.Range
@@ -614,13 +673,39 @@ func hasFn(f string, fns ...string) bool {
 	return false
 }
 
+func (b *cellsBook) EachPresent(sheet string, a engine.Area, visit func(int, int) bool) bool {
+	return b.present != nil && b.present(sheet, grid.Range(a), visit)
+}
+
 // eachNow calls fn with every non-empty cell of a range as it is now.
 func (s *StreamEditor) eachNow(sheet string, rg grid.Range, fn func(r, c int, v *grid.Cell)) {
 	sh := s.wb.Sheet(sheet)
 	edits := s.edits[strings.ToLower(sheet)]
+	var last map[int]int
+	if largeArea(rg) && len(edits) > 0 {
+		last = map[int]int{}
+		for rc := range edits {
+			if rg.Contains(rc[0], rc[1]) {
+				last[rc[0]] = max(last[rc[0]], rc[1])
+			}
+		}
+	}
 	for r := rg.R1; r <= rg.R2; r++ {
+		if r&255 == 0 {
+			work.Poll()
+		}
 		orig, ok := s.rowThen(sheet, r)
-		for c := rg.C1; c <= rg.C2; c++ {
+		if (!ok || sh == nil) && len(edits) == 0 {
+			continue
+		}
+		end := rg.C2
+		if last != nil {
+			end = last[r]
+			if ok && sh != nil {
+				end = max(end, min(rg.C2, sh.RowLen(orig)))
+			}
+		}
+		for c := rg.C1; c <= end; c++ {
 			if e, ok := edits[[2]int{r, c}]; ok {
 				if v := s.cellNow(sheet, r, c); !v.IsEmpty() || e.v.Formula != "" {
 					fn(r, c, &v)
@@ -749,6 +834,10 @@ func nativeAggregates(has func(sheet string) bool, usedNow func(sheet string) gr
 				return grid.Cell{}, false
 			}
 			rg := u.Range.Intersect(usedOf(sheet))
+			if largeArea(rg) {
+				// The engine can visit just the cells present, in reading order.
+				return grid.Cell{}, false
+			}
 			if rg.Empty() {
 				continue
 			}
