@@ -73,6 +73,7 @@ func (c *ctx) spend(n int) bool {
 	if c.stopped() {
 		return false
 	}
+	c.e.tick(1) // even a LAMBDA that reads no cells can take time
 	if c.calls.work += n; c.calls.work > max(workLeast, workMost/(1+c.e.runaways*c.e.runaways)) {
 		c.e.runaways++
 		c.fail(unsupported("it takes more steps than the sheets calculator goes through"))
@@ -127,6 +128,7 @@ func (c *ctx) weigh(vals ...Value) {
 // invoke calls a value with arguments as a formula gives them. One left empty
 // counts as left out.
 func (c *ctx) invoke(f Value, args []*node) Value {
+	before := c.e.space
 	d := c.child(!c.plain())
 	vals := make([]Value, len(args))
 	for i, a := range args {
@@ -136,13 +138,18 @@ func (c *ctx) invoke(f Value, args []*node) Value {
 		}
 		vals[i] = d.eval(a)
 	}
-	return c.apply(f, vals...)
+	return c.e.afterLambda(before, c.runLambda(f, vals...))
 }
 
 // apply calls a function with values. Its body is of the kind of the formula it
 // was written in: in a plain one =LAMBDA(x,x*2)(A1:A3) takes the cell of the
 // range beside the formula.
 func (c *ctx) apply(f Value, args ...Value) Value {
+	before := c.e.space
+	return c.e.afterLambda(before, c.runLambda(f, args...))
+}
+
+func (c *ctx) runLambda(f Value, args ...Value) Value {
 	if f.Kind == Ref || f.Kind == Array {
 		f = c.child(true).scalar(f)
 	}
@@ -292,6 +299,12 @@ func (c *ctx) element(v Value) (Value, bool) {
 	return v, true
 }
 
+// oneResult keeps only the value going into the output array.
+func (c *ctx) oneResult(before formulaSpace, f Value, args ...Value) (Value, bool) {
+	v, ok := c.element(c.runLambda(f, args...))
+	return c.e.afterLambda(before, v), ok
+}
+
 // beyond tells whether a cell lies outside the rows and columns its sheet uses. A blank
 // one there, given by a LAMBDA of MAP and its like, makes SUM or MAX over the
 // result #N/A in Excel, where one between filled cells is a blank as any. Where
@@ -400,7 +413,7 @@ func lazyMap(c *ctx, a []*node) Value {
 		if out.V[i] = errv(ErrNA); short {
 			continue
 		}
-		if out.V[i], ok = c.element(c.apply(f, args...)); !ok {
+		if out.V[i], ok = c.oneResult(c.e.space, f, args...); !ok {
 			return errv(ErrCalc)
 		}
 		if c.stopped() {
@@ -441,6 +454,7 @@ func lazyReduce(c *ctx, a []*node, steps bool) Value {
 		}
 	}
 	var acc Value
+	before := c.e.space
 	first := a[0].kind == nMissing
 	if !first {
 		acc = c.child(true).eval(a[0])
@@ -450,7 +464,7 @@ func lazyReduce(c *ctx, a []*node, steps bool) Value {
 		if i == 0 && first {
 			acc = x
 		} else {
-			acc = c.apply(f, acc, x)
+			acc = c.e.afterLambda(before, c.runLambda(f, acc, x))
 		}
 		if c.stopped() {
 			return c.halted()
@@ -459,6 +473,7 @@ func lazyReduce(c *ctx, a []*node, steps bool) Value {
 			if out.V[i], ok = c.element(acc); !ok {
 				return errv(ErrCalc)
 			}
+			before = c.e.space // SCAN keeps each step
 		}
 	}
 	if steps {
@@ -486,13 +501,14 @@ func lazyBy(c *ctx, a []*node, byRow bool) Value {
 		out = c.newArr(1, s.cols)
 	}
 	for i := range out.V {
+		before := c.e.space
 		var x Value
 		if byRow {
 			x = s.part(c, i, 0, i, s.cols-1)
 		} else {
 			x = s.part(c, 0, i, s.rows-1, i)
 		}
-		if out.V[i], ok = c.element(c.apply(f, x)); !ok {
+		if out.V[i], ok = c.oneResult(before, f, x); !ok {
 			return errv(ErrCalc)
 		}
 		if c.stopped() {
@@ -537,7 +553,7 @@ func lazyMakeArray(c *ctx, a []*node) Value {
 		return c.halted()
 	}
 	for i := range out.V {
-		if out.V[i], ok = c.element(c.apply(f, num(float64(i/out.Cols+1)), num(float64(i%out.Cols+1)))); !ok {
+		if out.V[i], ok = c.oneResult(c.e.space, f, num(float64(i/out.Cols+1)), num(float64(i%out.Cols+1))); !ok {
 			return errv(ErrCalc)
 		}
 		if c.stopped() {

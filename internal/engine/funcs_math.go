@@ -1271,7 +1271,7 @@ func divisors(f func(xs []float64) Value) *fnSpec {
 					}
 				}
 			}
-			c.each(v, func(x Value, _ bool) bool {
+			c.eachValue(v, false, func(x Value, _ bool) bool {
 				n, err := toNumber(x)
 				if err == nil && x.Kind == Bool {
 					e := errv(ErrValue)

@@ -258,12 +258,6 @@ func (c *ctx) totalled(target *condition, cs []condition, given []Value, rows, c
 			next := *had // it may meet what cannot be kept
 			t = &next
 		}
-		for i := range cs {
-			cs[i].keep(c, rows, cols)
-		}
-		if target != nil {
-			target.keep(c, rows, cols)
-		}
 	}
 	for i := range cs {
 		cs[i].lang, cs[i].unordered, cs[i].e = &t.lang, &t.unordered, c.e
@@ -311,6 +305,17 @@ func (c *ctx) through(t *total, target *condition, cs []condition, rows, cols in
 		return true
 	}
 	from := t.upto
+	if quick {
+		if n, ok := c.sparseTotal(t, target, cs, rows, cols, one); ok {
+			return n
+		}
+		for i := range cs {
+			cs[i].keep(c, rows, cols)
+		}
+		if target != nil {
+			target.keep(c, rows, cols)
+		}
+	}
 	if quick && cols == 1 && from < rows {
 		if n, ok := c.countedIn(target, cs, from, rows); ok {
 			t.count += n
@@ -360,6 +365,35 @@ func (c *ctx) through(t *total, target *condition, cs []condition, rows, cols in
 		}
 	}
 	return (rows - from) * cols
+}
+
+// Try the first range's present cells before building dense columns.
+// Where its blanks do not match, nothing else would be read there. Where
+// they do, we can count the gaps, but cannot skip a different range that
+// could hold a value or an error.
+func (c *ctx) sparseTotal(t *total, target *condition, cs []condition, rows, cols int, one func(int, int) bool) (int, bool) {
+	q := &cs[0]
+	b, ok := c.e.book.(PresentBook)
+	if !ok || isExternal(q.sheet) || cols == 0 {
+		return 0, false
+	}
+	blank := q.match(Value{})
+	if blank && (len(cs) > 1 || target != nil && (target.sheet != q.sheet || target.R1 != q.R1 || target.C1 != q.C1)) {
+		return 0, false
+	}
+	a := Area{q.R1 + t.upto, q.C1, q.R1 + rows - 1, q.C1 + cols - 1}
+	seen := 0
+	if !c.e.present(b, q.sheet, a, func(r, col int) bool {
+		seen++
+		c.e.tick(1)
+		return one(r-q.R1, col-q.C1)
+	}) {
+		return 0, false
+	}
+	if blank && target == nil {
+		t.count += a.Rows()*a.Cols() - seen
+	}
+	return seen, true
 }
 
 // countedIn counts the numbers over one and under another, of one column, in the rows

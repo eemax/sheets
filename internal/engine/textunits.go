@@ -110,7 +110,7 @@ type delimiters struct {
 // where TEXTAFTER("a-b",E1:E8) finds the "" of E6.
 func delimitersOf(c *ctx, v Value) (d delimiters, bad *Value) {
 	many := v.Kind == Ref && isMulti(v)
-	c.each(v, func(x Value, _ bool) bool {
+	c.eachValue(v, false, func(x Value, _ bool) bool {
 		s, err := toText(x)
 		if err == nil && s == "" && many && (!c.array || x.Kind == Empty) {
 			e := errv(ErrValue)

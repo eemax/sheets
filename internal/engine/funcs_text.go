@@ -138,7 +138,7 @@ func init() {
 	reg("TEXTJOIN", &fnSpec{min: 3, max: -1, args: []argKind{aRef, aVal, aRef}, f: func(c *ctx, a []Value) Value {
 		var delims []string
 		var badDelim *Value
-		c.each(a[0], func(x Value, _ bool) bool {
+		c.eachValue(a[0], false, func(x Value, _ bool) bool {
 			t, err := toText(x)
 			c.e.space.reserve(1, 1)
 			delims, badDelim = append(delims, t), err
@@ -160,7 +160,7 @@ func init() {
 		count := 0
 		var bad *Value
 		for _, v := range a[2:] {
-			c.each(v, func(x Value, _ bool) bool {
+			c.eachValue(v, skip, func(x Value, _ bool) bool {
 				t, err := toText(x)
 				if err != nil {
 					bad = err

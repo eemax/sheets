@@ -31,6 +31,16 @@ type PresentBook interface {
 	EachPresent(sheet string, a Area, visit func(row, col int) bool) bool
 }
 
+// Even an empty range can take time to walk, without a single cell read
+// to ask whether the caller is still waiting.
+func (e *Engine) present(b PresentBook, sheet string, a Area, visit func(int, int) bool) bool {
+	ok := b.EachPresent(sheet, a, visit)
+	if ok && e.Watch != nil {
+		e.lookUp()
+	}
+	return ok
+}
+
 // SheetsBook is a Book that knows at once whether there is a sheet of a name. Extent may go
 // through all of its cells, which every reference with a sheet's name would ask for.
 type SheetsBook interface {
@@ -799,9 +809,10 @@ func isMulti(v Value) bool {
 // of a reference (bounded to their sheet, row by row), an array's values,
 // or the value itself. fromRef tells the callback whether a value came
 // from a cell (where text and logical values are skipped by SUM and the
-// like) or was given directly.
+// like) or was given directly. Empty cells in a reference may be skipped.
+// Where they matter (as in LCM), call eachValue with skipBlanks false.
 func (c *ctx) each(v Value, fn func(x Value, fromRef bool) bool) {
-	c.eachValue(v, false, fn)
+	c.eachValue(v, true, fn)
 }
 
 // eachValue can skip blanks in a reference, never in an array: COUNTA
@@ -818,7 +829,7 @@ func (c *ctx) eachValue(v Value, skipBlanks bool, fn func(x Value, fromRef bool)
 			a := c.bounded(v.Ref.Sheet, area)
 			if b != nil && a.Rows()*a.Cols() >= keptFrom {
 				more := true
-				if b.EachPresent(v.Ref.Sheet, a, func(r, col int) bool {
+				if c.e.present(b, v.Ref.Sheet, a, func(r, col int) bool {
 					more = fn(c.cell(v.Ref.Sheet, r, col), true)
 					return more
 				}) {
