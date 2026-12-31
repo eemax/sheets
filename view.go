@@ -148,6 +148,7 @@ type Chart struct {
 	ValueFormat string // the number format of the value axis
 	Reversed    bool   // categories run from the far end
 	CrossesMax  bool   // the value axis stands at the last category
+	VisibleOnly bool   // only cells in visible rows and columns are plotted
 	Series      []Series
 }
 
@@ -300,7 +301,8 @@ func (w *Workbook) viewOf(s *xlsx.Sight, sheet string, rules []xlsx.Rule) (*View
 		v.Tables = append(v.Tables, out)
 	}
 	for _, c := range x.Charts {
-		out := Chart{Spot: Spot(c.Place), Type: c.Type, Title: c.Title, Legend: c.Legend, ValueFormat: c.ValueFormat, Reversed: c.Reversed, CrossesMax: c.CrossesMax}
+		out := Chart{Spot: Spot(c.Place), Type: c.Type, Title: c.Title, Legend: c.Legend, ValueFormat: c.ValueFormat,
+			Reversed: c.Reversed, CrossesMax: c.CrossesMax, VisibleOnly: c.VisibleOnly}
 		n := 0
 		for _, d := range c.Series {
 			ser := Series(d)

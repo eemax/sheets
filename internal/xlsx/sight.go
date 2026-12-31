@@ -112,6 +112,7 @@ type ChartSight struct {
 	ValueFormat string // the number format of the value axis
 	Reversed    bool   // categories run from the far end
 	CrossesMax  bool   // the value axis stands at the last category
+	VisibleOnly bool   // hidden rows and columns are left out
 	Series      []SeriesSight
 }
 
@@ -791,7 +792,8 @@ func (s *Sight) chart(p *pkg, part string) ChartSight {
 		p.now[strings.ToLower(strings.TrimPrefix(part, "/"))] = s.palette.ownColors(b)
 	}
 	c := p.chart(part).Shown()
-	out := ChartSight{Type: c.Type, Title: c.Title, Legend: c.Legend, ValueFormat: c.ValueFormat, Reversed: c.Reversed, CrossesMax: c.CrossesMax}
+	out := ChartSight{Type: c.Type, Title: c.Title, Legend: c.Legend, ValueFormat: c.ValueFormat,
+		Reversed: c.Reversed, CrossesMax: c.CrossesMax, VisibleOnly: c.VisibleOnly}
 	color := func(v string) string { return s.palette.color(colorRef{RGB: v}) }
 	for _, x := range c.Series {
 		y := SeriesSight{Kind: x.Kind, Name: x.Name, Categories: x.Categories, Values: x.Values, Color: color(x.Color)}

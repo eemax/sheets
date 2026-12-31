@@ -70,8 +70,16 @@ func fixes(some []cli.Offer) (out []Fix) {
 	return out
 }
 
-// Changed tells whether the workbook is another one now.
+// Changed tells whether the workbook is another one now. See UndoStep for
+// edits that move empty cells but leave the file alone.
 func (c *Change) Changed() bool { return c.After != c.Before }
+
+// UndoStep tells whether there is something to undo: a new workbook version
+// or a move of cells. Deleting an empty column beyond the last used one can
+// leave Changed false but still move a place a program is keeping, or one a
+// later edit will write. A read, a dry run or clearing an already empty cell
+// makes no step. A program keeping a History calls Then for the steps it wants.
+func (c *Change) UndoStep() bool { return c.Changed() || c.Way.Moves() }
 
 // Report is what the command line says after a change: the values that moved,
 // new errors and unknown results, features lost, what is left to finish, each

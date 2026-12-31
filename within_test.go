@@ -151,6 +151,17 @@ var workCalls = map[string]func(x *theWork) string{
 		}
 		return saidOf(as, said)
 	},
+	"Workbook.CSV": func(x *theWork) string {
+		w, err := Open("Costs.csv", []byte("Item;Price\nCap;1,5\n"))
+		if err != nil {
+			return saidOf(err)
+		}
+		csv, err := w.CSV()
+		if err != nil {
+			return saidOf(err)
+		}
+		return saidOf(csv.DecimalComma, csv.Row(2))
+	},
 	"Workbook.AsLike": func(x *theWork) string {
 		csv, err := Open("s.csv", []byte("Key;Units;Sum;Twice\r\nk1;1,5;2;No\r\n"))
 		if err != nil {
@@ -280,7 +291,7 @@ func askedOf(x *theWork, sql string) string {
 // Every method a workbook, a change, a history, a view and a filter have is ended in
 // TestWithinEndsAll, or is known to only give what is there.
 func TestWithinKnowsAll(t *testing.T) {
-	there := setOfWords("Workbook.Name Workbook.Fault Change.Changed History.Now History.Changes")
+	there := setOfWords("Workbook.Name Workbook.Fault Change.Changed Change.UndoStep History.Now History.Changes")
 	for _, x := range []any{&Workbook{}, &Change{}, &History{}, &View{}, &Filter{}} {
 		of := reflect.TypeOf(x)
 		for i := range of.NumMethod() {

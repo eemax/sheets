@@ -139,6 +139,7 @@ func (p *pkg) charts(drawingPart string) []grid.Chart {
 // chart reads one chart part.
 func (p *pkg) chart(part string) grid.Chart {
 	c := grid.Chart{}
+	visibilitySet := false
 	r, err := p.open(part)
 	if err != nil {
 		return c
@@ -183,6 +184,10 @@ func (p *pkg) chart(part string) grid.Chart {
 			switch {
 			case name == "plotArea":
 				inPlotArea = true
+			case name == "plotVisOnly" && !inPlotArea:
+				visibilitySet = true
+				v := attr(t, "val")
+				c.VisibleOnly = v == "" || v == "1" || v == "true"
 			case name == "title" && ser == nil && !inPlotArea:
 				inTitle++ // the chart's title; axis titles live in the plot area
 			case name == "t" && inTitle > 0:
@@ -371,6 +376,15 @@ func (p *pkg) chart(part string) grid.Chart {
 	}
 	c.Type = strings.Join(kinds, "+")
 	c.Title, c.Under = titleOf(paragraphs)
+	if !visibilitySet {
+		// As in render.readChartBook: Excel takes an omitted flag for
+		// yes, except in a file that says it is Excel 2007's.
+		var app struct {
+			Version string `xml:"AppVersion"`
+		}
+		_ = p.decode("docProps/app.xml", &app)
+		c.VisibleOnly = !strings.HasPrefix(strings.TrimSpace(app.Version), "12.")
+	}
 	return c
 }
 
