@@ -133,7 +133,13 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) (sheetAlign, [][2]int
 		sa, blankA := rowSigs(A, ra, cols, 0)
 		sb, blankB := rowSigs(B, rb, cols, 1)
 		inOrder, moved, placed := findMoves(sa, sb, fillGaps(sa, sb, align(sa, sb)), blankA, blankB, func(known [][2]int) [][2]int {
-			ps, _ := keyRows(A, B, ra, rb, cols, [2]int{}, known, blankA, blankB)
+			left, right := make([]int, len(cols)), make([]int, len(cols))
+			for i, p := range cols {
+				left[i], right[i] = p[0], p[1]
+			}
+			ha, _ := headingIn(A, ra, len(cols), left)
+			hb, _ := headingIn(B, rb, len(cols), right)
+			ps, _ := keyRows(A, B, ra, rb, cols, [2]int{ha, hb}, known, blankA, blankB)
 			return ps
 		})
 		if !distinct(sa, sb, moved) {

@@ -137,7 +137,7 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 	// Rounds that once went wrong: a row whose key and value both changed, then a sort;
 	// two rows as likely as each other, told apart by what changed least.
 	var all []int64
-	for _, once := range [][2]int64{{777, 200}, {5000, 5}} {
+	for _, once := range [][2]int64{{777, 200}, {5000, 5}, {1099, 255}} {
 		all = append(all, once[0]*1_000_003+once[1])
 	}
 	for round := range int64(rounds) {

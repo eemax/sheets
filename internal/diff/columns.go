@@ -45,12 +45,24 @@ type columnSide struct {
 // that is about as full of typed cells as any near the top (a title above has
 // fewer); 0 for none. texts are the rows of the first text of each column.
 func headingRow(x side, rows, cols int) (row int, texts []int) {
+	return headingIn(x, rows, cols, nil)
+}
+
+// For independently sorted blocks, look for headings within that block.
+// Another table beside it can start higher up or occupy many more columns.
+func headingIn(x side, rows, cols int, only []int) (row int, texts []int) {
 	last := min(rows, headRows)
 	texts = make([]int, cols)
 	typed, worded := make([]int, last+1), make([]bool, last+1)
 	most := 0
 	for r := 1; r <= last; r++ {
-		for k := 1; k <= min(cols, x.s.RowLen(r)); k++ {
+		for i := range cols {
+			k := i + 1
+			if only != nil {
+				k = only[i]
+			} else if k > x.s.RowLen(r) {
+				break
+			}
 			v := x.s.At(r, k)
 			if v == nil || v.IsEmpty() || v.Formula != "" {
 				continue
@@ -58,8 +70,8 @@ func headingRow(x side, rows, cols int) (row int, texts []int) {
 			typed[r]++
 			if v.Kind == grid.Text {
 				worded[r] = true
-				if texts[k-1] == 0 {
-					texts[k-1] = r
+				if texts[i] == 0 {
+					texts[i] = r
 				}
 			}
 		}
