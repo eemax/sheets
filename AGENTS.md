@@ -382,6 +382,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   is the untouched blank it just opened, close only that book and retry.
   For a one-off sort probe, make the workbook in memory in Excel. Opening
   a path outside its container can block AppleScript on a file access dialog.
+  To inspect a generated file on macOS, use `/usr/bin/open -g -b com.microsoft.Excel "$book"`
+  with its absolute path. Address the workbook by its unique name in AppleScript. Use
+  `save b` on the workbook object b, then close only that workbook.
   After a change to how the newer functions are stored, open what both editors write in
   desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
   (`internal/cli`) write the workbooks, each with its commands at its head.
