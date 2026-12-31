@@ -9,6 +9,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Filters in Office Scripts: a sheet's AutoFilter, a table's, a table column's
@@ -233,6 +234,7 @@ func (s *scriptSession) valuesCondition(v goja.Value) string {
 	}
 	var out []string
 	for i := 0; i < int(arr.Get("length").ToInteger()); i++ {
+		work.Poll()
 		item := arr.Get(fmt.Sprint(i))
 		if _, text := item.Export().(string); !text {
 			if o, ok := item.(*goja.Object); ok && isGiven(o.Get("date")) {
@@ -328,6 +330,7 @@ func (r *jsRange) GetVisibleView() *jsRangeView {
 	r.s.state()
 	v := &jsRangeView{rg: r}
 	for n := b.R1; n <= b.R2; n++ {
+		work.Poll()
 		if !sh.RowHidden(n) {
 			v.rows = append(v.rows, n)
 		}
@@ -348,6 +351,7 @@ func (v *jsRangeView) cells(resolve bool, fn func(c *grid.Cell, row, col int) an
 	sh := s.sheet(v.rg.sheet)
 	var rows []any
 	for _, row := range v.rows {
+		work.Poll()
 		var line []any
 		for _, col := range v.cols {
 			var c *grid.Cell
@@ -374,6 +378,7 @@ func (v *jsRangeView) GetRange() *jsRange      { return v.rg }
 func (v *jsRangeView) GetRows() goja.Value {
 	var out []any
 	for _, n := range v.rows {
+		work.Poll()
 		r := v.rg.r
 		r.R1, r.R2 = n, n
 		out = append(out, &jsRangeView{rg: v.rg.sub(r), rows: []int{n}, cols: slices.Clone(v.cols)})
@@ -402,6 +407,7 @@ func (r *jsRange) lineHidden(cols bool) goja.Value {
 	}
 	n := 0
 	for i := from; i <= to; i++ {
+		work.Poll()
 		if hidden(i) {
 			n++
 		}

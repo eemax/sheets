@@ -555,28 +555,41 @@ func (x *sheetFile) removeRows(sheet string, from, to int, whatIf bool) error {
 	if from == to {
 		return x.RemoveRow(sheet, from)
 	}
+	runs := []grid.Run{{From: from, To: to}}
+	return x.removeRuns(sheet, runs, grid.Deleted(runs), whatIf)
+}
+
+func (x *sheetFile) removeRuns(sheet string, runs []grid.Run, deleted *grid.Deletions, whatIf bool) error {
 	_, ws, err := worksheetIn(x.f, sheet)
 	if err != nil {
 		return err
 	}
 	kind, ok := worksheetType()
-	if whatIf || !ok || ws.Type() != kind || !ws.FieldByName("TableParts").IsNil() {
-		for i := to; i >= from; i-- {
-			if i&255 == 0 {
-				work.Poll()
-			}
-			if err := x.RemoveRow(sheet, i); err != nil {
-				return err
+	remove := func(fn func(string, int) error) error {
+		for _, run := range runs {
+			work.Poll()
+			for i := run.To; i >= run.From; i-- {
+				if i&255 == 0 {
+					work.Poll()
+				}
+				if err := fn(sheet, i); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
 	}
+	if whatIf || !ok || ws.Type() != kind || !ws.FieldByName("TableParts").IsNil() {
+		return remove(x.RemoveRow)
+	}
 	var kept reflect.Value
 	if s := x.on(sheet); s != nil {
-		if from <= s.sh.Filter.R1 && s.sh.Filter.R1 <= to {
-			x.rows.whole("a filter's header row goes, and with it the filter")
+		for _, run := range runs {
+			if run.From <= s.sh.Filter.R1 && s.sh.Filter.R1 <= run.To {
+				x.rows.whole("a filter's header row goes, and with it the filter")
+			}
+			s.takeRows(run.From, run.To)
 		}
-		s.takeRows(from, to)
 	} else {
 		for _, name := range x.f.GetSheetList() {
 			_, _ = x.f.GetSheetProps(name) // loaded by RemoveRow in any case
@@ -605,13 +618,8 @@ func (x *sheetFile) removeRows(sheet string, from, to int, whatIf bool) error {
 			return true
 		})
 	}
-	for i := to; i >= from; i-- {
-		if i&255 == 0 {
-			work.Poll()
-		}
-		if err := x.f.RemoveRow(sheet, i); err != nil {
-			return err
-		}
+	if err := remove(x.f.RemoveRow); err != nil {
+		return err
 	}
 	if kept.IsValid() {
 		n := 0
@@ -621,11 +629,12 @@ func (x *sheetFile) removeRows(sheet string, from, to int, whatIf bool) error {
 			}
 			row := kept.Index(i)
 			r := int(row.FieldByName("R").Int())
-			if from <= r && r <= to {
+			now, ok := deleted.Now(r)
+			if !ok {
 				continue
 			}
-			if r > to {
-				r -= to - from + 1
+			if now != r {
+				r = now
 				row.FieldByName("R").SetInt(int64(r))
 				cells := row.FieldByName("C")
 				for j := range cells.Len() {

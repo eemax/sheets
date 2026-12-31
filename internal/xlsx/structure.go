@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -273,6 +274,14 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 // inserted or deleted, as Excel does: lines among the frozen ones move the
 // split.
 func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) error {
+	last := grid.MaxRows
+	if cols {
+		last = grid.MaxCols
+	}
+	return e.moveSplit(sheet, cols, func(split int) int { return splitAfter(split, from, to, insert, last) })
+}
+
+func (e *Editor) moveSplit(sheet string, cols bool, move func(int) int) error {
 	// The recorded freeze (sheets view) moves as the pane does: it is
 	// where the pane splits, not a cell whose content it follows.
 	for _, rec := range e.Records() {
@@ -282,9 +291,9 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 		at := rec.Range()
 		y, x := at.R1-1, at.C1-1
 		if cols {
-			x = splitAfter(x, from, to, insert, grid.MaxCols)
+			x = move(x)
 		} else {
-			y = splitAfter(y, from, to, insert, grid.MaxRows)
+			y = move(y)
 		}
 		if moved := (grid.Range{R1: y + 1, C1: x + 1, R2: y + 1, C2: x + 1}); moved != at {
 			if err := e.setAreas(rec, []grid.Range{moved}); err != nil {
@@ -296,11 +305,11 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 	if err != nil || !p.Freeze {
 		return err
 	}
-	split, last := &p.YSplit, grid.MaxRows
+	split := &p.YSplit
 	if cols {
-		split, last = &p.XSplit, grid.MaxCols
+		split = &p.XSplit
 	}
-	moved := splitAfter(*split, from, to, insert, last)
+	moved := move(*split)
 	if moved == *split {
 		return nil
 	}
@@ -467,6 +476,9 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 	texts, reach := make([]string, len(all)), make([]bool, len(all))
 	sideBySide(len(all), func(from, to int) {
 		for i := from; i < to; i++ {
+			if i&255 == 0 {
+				work.Poll()
+			}
 			f := all[i]
 			moved := rewrite(f.text, f.sheet)
 			texts[i] = moved
@@ -479,6 +491,9 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 		}
 	})
 	for i, f := range all {
+		if i&255 == 0 {
+			work.Poll()
+		}
 		wasDynamic := e.wasDynamic(f.sheet, grid.CellName(f.row, f.col))
 		if err := e.f.SetCellFormula(f.sheet, grid.CellName(f.row, f.col), ""); err != nil {
 			return err
@@ -699,7 +714,10 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 			return err
 		}
 	}
-	for _, m := range keep {
+	for i, m := range keep {
+		if i&255 == 0 {
+			work.Poll()
+		}
 		cell := grid.CellName(m.row, m.col)
 		if rg, ok := moved[keyOf(m.sheet, m.row, m.col)]; ok {
 			if err := e.f.SetCellFormula(m.sheet, cell, formula.ToFile(m.text), arrayOver(rg.String())...); err != nil {

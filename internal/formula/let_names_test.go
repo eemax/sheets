@@ -92,10 +92,12 @@ func TestLetNamesBesideColumns(t *testing.T) {
 // What moves references gives a formula back in the form it was given: typed without
 // marks, held with the same ones. A name that is called has none in either, a1(5).
 func TestFormsComeBack(t *testing.T) {
+	rows := grid.Deleted([]grid.Run{{From: 4, To: 4}, {From: 1, To: 1}})
 	moves := map[string]func(f string) string{
 		"Shift":           func(f string) string { return Shift(f, 1, 1) },
 		"ShiftRows":       func(f string) string { return ShiftRows(f, 1, 1) },
 		"InsertLines":     func(f string) string { return InsertLines(f, "S", "S", false, 2, 1) },
+		"DeleteRows":      func(f string) string { return DeleteRows(f, "S", "S", rows) },
 		"DeleteLines":     func(f string) string { return DeleteLines(f, "S", "S", false, 1, 1) },
 		"InsertCells":     func(f string) string { return InsertCells(f, "S", "S", 1, 9, 1, 1) },
 		"DeleteCells":     func(f string) string { return DeleteCells(f, "S", "S", 1, 9, 1, 1) },

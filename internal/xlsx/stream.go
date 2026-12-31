@@ -16,6 +16,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // A StreamEditor edits a large workbook without loading its sheets into
@@ -91,6 +92,7 @@ type StreamEditor struct {
 	tables []tableSource // Excel tables as opened
 
 	ops       []streamOp
+	deleted   *grid.Deletions                   // initial run of deletions applied together
 	plainRows bool                              // no formula in any sheet as opened
 	condsRead map[string][]map[string]lineEdit  // see recordEdits
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
@@ -242,7 +244,17 @@ func (s *StreamEditor) rowNow(sheet string, r int) (int, bool) {
 		}
 		return r - gone, true
 	}
-	for _, op := range s.ops {
+	ops := s.ops
+	if s.deleted != nil {
+		if strings.EqualFold(ops[0].sheet, sheet) {
+			var ok bool
+			if r, ok = s.deleted.Now(r); !ok {
+				return 0, false
+			}
+		}
+		ops = ops[s.deleted.Len():]
+	}
+	for _, op := range ops {
 		if !strings.EqualFold(op.sheet, sheet) {
 			continue
 		}
@@ -269,7 +281,11 @@ func (s *StreamEditor) rowNow(sheet string, r int) (int, bool) {
 // rowThen is the row of the sheet as opened that row r now is; false for
 // a row inserted since.
 func (s *StreamEditor) rowThen(sheet string, r int) (int, bool) {
-	for i := len(s.ops) - 1; i >= 0; i-- {
+	first := 0
+	if s.deleted != nil {
+		first = s.deleted.Len()
+	}
+	for i := len(s.ops) - 1; i >= first; i-- {
 		op := s.ops[i]
 		if !strings.EqualFold(op.sheet, sheet) {
 			continue
@@ -288,13 +304,21 @@ func (s *StreamEditor) rowThen(sheet string, r int) (int, bool) {
 			}
 		}
 	}
+	if s.deleted != nil && strings.EqualFold(s.ops[0].sheet, sheet) {
+		r = s.deleted.Then(r)
+	}
 	return r, true
 }
 
 // rewrite brings a formula of the workbook as opened, held on sheet home
 // ("" for names), up to the rows as they are now.
 func (s *StreamEditor) rewrite(f, home string) string {
-	for _, op := range s.ops {
+	ops := s.ops
+	if s.deleted != nil {
+		f = formula.DeleteRows(f, home, ops[0].sheet, s.deleted)
+		ops = ops[s.deleted.Len():]
+	}
+	for _, op := range ops {
 		f = op.formula(f, home)
 	}
 	return f
@@ -947,21 +971,6 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	if op.kind == 'd' {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
 	}
-	rs := s.resolver()
-	var before []*formulaAt
-	if !s.plainRows || len(s.edits) > 0 {
-		before = s.formulasNow().list
-		if len(s.ops) == 0 && len(before) == 0 && len(s.edits) == 0 {
-			s.plainRows = true
-		}
-	}
-	if op.kind == 'd' {
-		if n := len(s.ops); n == 0 {
-			op.deleted = op.to - op.from + 1
-		} else if last := s.ops[n-1]; last.deleted != 0 && last.sheet == name && op.to < last.from {
-			op.deleted = last.deleted + op.to - op.from + 1
-		}
-	}
 	move := func(r, c int) (int, int, bool) {
 		switch op.kind {
 		case 'i':
@@ -981,11 +990,42 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		}
 		return r, c, true
 	}
-	change := lineImpact{target: name, hit: hit, move: move}
+	return s.applyLines(lineImpact{target: name, hit: hit, move: move}, op, look, nil, nil)
+}
+
+// applyLines moves the cells and determines which formulas to compute
+// again, once even for many runs taken out together.
+func (s *StreamEditor) applyLines(change lineImpact, op streamOp, look *rowSpec, runs []grid.Run, rows *grid.Deletions) error {
+	name, move := change.target, change.move
+	sh := s.wb.Sheet(name)
+	rs := s.resolver()
+	var before []*formulaAt
+	if !s.plainRows || len(s.edits) > 0 {
+		before = s.formulasNow().list
+		if len(s.ops) == 0 && len(before) == 0 && len(s.edits) == 0 {
+			s.plainRows = true
+		}
+	}
+	if rows == nil && op.kind == 'd' {
+		if n := len(s.ops); n == 0 {
+			op.deleted = op.to - op.from + 1
+		} else if last := s.ops[n-1]; last.deleted != 0 && last.sheet == name && op.to < last.from {
+			op.deleted = last.deleted + op.to - op.from + 1
+		}
+	}
 	if len(before) > 0 {
 		change.beyond(s.usedNow(name))
 	}
-	s.ops = append(s.ops, op)
+	if rows == nil {
+		s.ops = append(s.ops, op)
+	} else {
+		s.deleted = rows
+		n := 0
+		for _, r := range runs {
+			n += r.To - r.From + 1
+			s.ops = append(s.ops, streamOp{sheet: name, kind: 'd', from: r.From, to: r.To, deleted: n})
+		}
+	}
 	s.moveSpecs(name, move)
 	delete(s.appended, strings.ToLower(name))
 	if op.kind == 'i' {
@@ -1011,10 +1051,18 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	reach := make([]bool, len(before))
 	sideBySide(len(before), func(from, to int) {
 		for i := from; i < to; i++ {
+			if i&255 == 0 {
+				work.Poll()
+			}
 			f := before[i]
 			same, grows := false, false
 			if change.past || op.top {
-				m := op.moved(f.text, f.sheet)
+				var m string
+				if rows != nil {
+					m = formula.DeleteRows(f.text, f.sheet, name, rows)
+				} else {
+					m = op.moved(f.text, f.sheet)
+				}
 				same, grows = m == f.text, op.top && op.grown(m, f.sheet) != m
 			}
 			reach[i] = grows || change.reaches(rs, f, false, same)

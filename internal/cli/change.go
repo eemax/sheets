@@ -823,6 +823,23 @@ func (s *session) formats(order map[string]int, before, after *grid.Workbook) *c
 	return groupLooks(looks, order, s.path, changeListed)
 }
 
+// deletedRows identifies whole rows of one sheet deleted from the bottom
+// up. A report should no more replay those moves per cell than an editor.
+func (s *session) deletedRows() (string, *grid.Deletions) {
+	if len(s.ops) < 2 {
+		return "", nil
+	}
+	var runs []grid.Run
+	for i, op := range s.ops {
+		if op.N >= 0 || op.Cols || op.C2 != 0 || op.R2 != 0 || op.Sheet != s.ops[0].Sheet ||
+			i > 0 && op.At-op.N > s.ops[i-1].At {
+			return "", nil
+		}
+		runs = append(runs, grid.Run{From: op.At, To: op.At - op.N - 1})
+	}
+	return strings.ToLower(s.ops[0].Sheet), grid.Deleted(runs)
+}
+
 // judgeMoves bounds the work of following the cells of the file before
 // through the session's moves (cells times moves): about 0.2 s.
 const judgeMoves = 10_000_000
@@ -840,6 +857,7 @@ func (s *session) judge(before, after *grid.Workbook) ([]xlsx.NewLook, bool) {
 	if cells*len(s.ops) > judgeMoves {
 		return nil, false
 	}
+	target, deleted := s.deletedRows()
 	had, rows := map[cellPos]bool{}, map[cellPos]bool{}
 	names := map[string]bool{}
 	for _, sa := range before.Sheets {
@@ -848,9 +866,17 @@ func (s *session) judge(before, after *grid.Workbook) ([]xlsx.NewLook, bool) {
 				return
 			}
 			p, name, ok := cellPos{strings.ToLower(sa.Name), row, col}, sa.Name, true
-			for _, op := range s.ops {
-				if p, name, ok = opMove(op, p, name); !ok {
-					return
+			if deleted != nil {
+				if p.sheet == target {
+					if p.row, ok = deleted.Now(p.row); !ok {
+						return
+					}
+				}
+			} else {
+				for _, op := range s.ops {
+					if p, name, ok = opMove(op, p, name); !ok {
+						return
+					}
 				}
 			}
 			names[p.sheet], had[p], rows[cellPos{p.sheet, p.row, 0}] = true, true, true

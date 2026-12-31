@@ -16,6 +16,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // The ExcelScript objects: Workbook, Worksheet, Range, Table and their
@@ -56,7 +57,7 @@ func (w *jsWorkbook) GetActiveWorksheet() *jsWorksheet {
 }
 
 func (w *jsWorkbook) GetFirstWorksheet(visibleOnly bool) *jsWorksheet {
-	wb := w.s.state()
+	wb := w.s.sheetOrder()
 	sh := wb.Sheets[0]
 	if visibleOnly {
 		sh = wb.FirstVisible()
@@ -65,7 +66,7 @@ func (w *jsWorkbook) GetFirstWorksheet(visibleOnly bool) *jsWorksheet {
 }
 
 func (w *jsWorkbook) GetLastWorksheet(visibleOnly bool) *jsWorksheet {
-	wb := w.s.state()
+	wb := w.s.sheetOrder()
 	for i := len(wb.Sheets) - 1; i >= 0; i-- {
 		if !visibleOnly || !wb.Sheets[i].Hidden {
 			return w.sheetObj(wb.Sheets[i].Name)
@@ -462,6 +463,7 @@ func (r *jsRange) cells(resolve bool, fn func(c *grid.Cell, row, col int) any) g
 	sh := r.s.sheet(r.sheet)
 	rows := make([]any, 0, b.Rows())
 	for row := b.R1; row <= b.R2; row++ {
+		work.Poll()
 		line := make([]any, 0, b.Cols())
 		for col := b.C1; col <= b.C2; col++ {
 			var c *grid.Cell
@@ -504,6 +506,9 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetValues() goja.Value { return r.cells(true, r.value) }
 func (r *jsRange) GetValue() any {
+	if c, ok := r.s.deletes.Constant(r.sheet.name, r.r.R1, r.r.C1); ok {
+		return r.value(c, r.r.R1, r.r.C1)
+	}
 	return r.value(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
@@ -531,18 +536,24 @@ func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetFormulas() goja.Value { return r.cells(false, r.formulaOf) }
 func (r *jsRange) GetFormula() any {
+	if c, ok := r.s.deletes.Constant(r.sheet.name, r.r.R1, r.r.C1); ok {
+		return r.value(c, r.r.R1, r.r.C1)
+	}
 	return r.formulaOf(r.s.sheet(r.sheet).At(r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
 // text is a cell as Excel shows it, by its number format.
 func (r *jsRange) text(c *grid.Cell, row, col int) any {
+	return scriptText(r.s.state(), c)
+}
+
+func scriptText(wb *grid.Workbook, c *grid.Cell) any {
 	if c == nil {
 		return ""
 	}
 	if c.Pending {
 		return ""
 	}
-	wb := r.s.state()
 	switch c.Kind {
 	case grid.Number:
 		f := wb.FormatOf(c)
@@ -562,6 +573,9 @@ func (r *jsRange) text(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetTexts() goja.Value { return r.cells(true, r.text) }
 func (r *jsRange) GetText() any {
+	if c, ok := r.s.deletes.Constant(r.sheet.name, r.r.R1, r.r.C1); ok {
+		return scriptText(r.s.ed.Workbook(), c)
+	}
 	return r.text(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
@@ -627,6 +641,7 @@ func (r *jsRange) grid2(v goja.Value, what string) [][]goja.Value {
 	}
 	out := make([][]goja.Value, len(rows))
 	for i, row := range rows {
+		work.Poll()
 		ro, ok := row.(*goja.Object)
 		if !ok || ro.ClassName() != "Array" {
 			r.s.fail("%s: row %d is not an array", what, i)
@@ -643,6 +658,7 @@ func (r *jsRange) list(o *goja.Object) []goja.Value {
 	n := int(o.Get("length").ToInteger())
 	out := make([]goja.Value, n)
 	for i := 0; i < n; i++ {
+		work.Poll()
 		out[i] = o.Get(fmt.Sprint(i))
 	}
 	return out
@@ -685,6 +701,7 @@ func (s *scriptSession) input(v goja.Value) (input.Value, bool) {
 
 // put writes one cell.
 func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
+	work.Poll()
 	if v.Formula != "" {
 		// What was read there is written back as it was.
 		text, read := r.s.plain[cellKey{strings.ToLower(r.sheet.name), row, col}]
@@ -710,6 +727,7 @@ func (r *jsRange) SetValues(v goja.Value) {
 	r.s.sheetName(r.sheet)
 	ed := r.s.forValues()
 	for i, row := range rows {
+		work.Poll()
 		for j, x := range row {
 			if in, ok := r.s.input(x); ok {
 				r.put(ed, r.r.R1+i, r.r.C1+j, in)
@@ -728,6 +746,7 @@ func (r *jsRange) SetValue(v goja.Value) {
 	r.s.sheetName(r.sheet)
 	ed := r.s.forValues()
 	for row := rg.R1; row <= rg.R2; row++ {
+		work.Poll()
 		for col := rg.C1; col <= rg.C2; col++ {
 			c := in
 			if in.Formula != "" && !formula.HasRowPlaceholder(in.Formula) {
@@ -754,6 +773,7 @@ func (r *jsRange) SetNumberFormat(code string) { r.style("format=" + code) }
 func (r *jsRange) SetNumberFormats(v goja.Value) {
 	rows := r.grid2(v, "setNumberFormats")
 	for i, row := range rows {
+		work.Poll()
 		for j, x := range row {
 			if x == nil || goja.IsUndefined(x) || goja.IsNull(x) {
 				continue
@@ -816,7 +836,7 @@ func (r *jsRange) Delete(shift string) {
 	name := r.s.sheetName(r.sheet)
 	switch {
 	case rows || !cols && strings.EqualFold(shift, "Up") && r.spansUsedWidth():
-		r.s.must(r.s.editor().DeleteRows(name, r.r.R1, r.r.R2))
+		r.s.deleteRows(name, r.r.R1, r.r.R2)
 		r.s.done = append(r.s.done, lineSpan("row", r.r.R1, r.r.R2, strconv.Itoa)+" deleted")
 	case cols || strings.EqualFold(shift, "Left") && r.spansUsedHeight():
 		r.s.must(r.s.editor().DeleteCols(name, r.r.C1, r.r.C2))
@@ -845,6 +865,9 @@ func (r *jsRange) Insert(shift string) *jsRange {
 // spansUsedWidth tells whether the range covers the sheet's used columns,
 // so that shifting it up or down is shifting whole rows.
 func (r *jsRange) spansUsedWidth() bool {
+	if r.s.deletes.Spanned(r.sheet.name, r.r) {
+		return true
+	}
 	u := r.s.sheet(r.sheet).Used()
 	return r.r.C1 <= u.C1 && r.r.C2 >= u.C2
 }
@@ -938,6 +961,7 @@ func (r *jsRange) SetHyperlink(v goja.Value) {
 	name := r.s.sheetName(r.sheet)
 	ed := r.s.editor()
 	for row := rg.R1; row <= rg.R2; row++ {
+		work.Poll()
 		for col := rg.C1; col <= rg.C2; col++ {
 			at := l
 			r.s.must(ed.SetLink(name, row, col, &at, get("textToDisplay")))
@@ -1261,6 +1285,7 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 	cols := t.GetHeaderRowRange().r.Cols()
 	var rows [][]input.Value
 	for i, row := range t.part("#All").list(obj) {
+		work.Poll()
 		ro, ok := row.(*goja.Object)
 		if !ok || ro.ClassName() != "Array" {
 			t.s.fail("addRows: row %d is not an array", i)
@@ -1541,8 +1566,19 @@ func (s *scriptSession) sheetName(ref *sheetRef) string {
 	return ""
 }
 
+// Deletions cannot change the order or visibility of the sheets.
+func (s *scriptSession) sheetOrder() *grid.Workbook {
+	if s.deletes != nil {
+		return s.ed.Workbook()
+	}
+	return s.state()
+}
+
 // sheetNames lists the sheets as they are now.
 func (s *scriptSession) sheetNames() []string {
+	if s.deletes != nil {
+		return s.ed.Workbook().SheetNames()
+	}
 	if s.ed != nil {
 		return s.ed.SheetList()
 	}
@@ -1687,6 +1723,7 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 	var dups []int
 	fields := make([]string, len(keys))
 	for row := first; row <= area.R2; row++ {
+		work.Poll()
 		missing := false
 		for i, c := range keys {
 			v := r.s.cellValue(sh, row, c)
@@ -1714,7 +1751,7 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 		for j > 0 && dups[j-1] == dups[j]-1 {
 			j--
 		}
-		r.s.must(r.s.editor().DeleteRows(name, dups[j], dups[i]))
+		r.s.deleteRows(name, dups[j], dups[i])
 		i = j - 1
 	}
 	if len(dups) > 0 {
@@ -1758,6 +1795,7 @@ func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 		return strings.Contains(got, want)
 	}
 	for i := 0; i < area.Rows()*area.Cols(); i++ {
+		work.Poll()
 		k := i
 		if backwards {
 			k = area.Rows()*area.Cols() - 1 - i

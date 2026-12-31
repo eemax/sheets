@@ -93,6 +93,18 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 		}
 		return sheet
 	}
+	// A row taken out from the bottom up has not moved at the time
+	// it goes. A remaining row can be led back in one lookup.
+	target, deleted := s.deletedRows()
+	before := func(p cellPos, upTo int) (cellPos, bool) {
+		if deleted == nil {
+			return s.placeBefore(p, upTo)
+		}
+		if p.sheet == target && upTo == len(s.ops) {
+			p.row = deleted.Then(p.row)
+		}
+		return p, true
+	}
 	type cell struct {
 		now cellPos
 		was cellPos
@@ -102,7 +114,7 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 	for sheet, set := range s.written.Sheets() {
 		for row, col := range set.All() {
 			p := cellPos{sheet, row, col}
-			if was, ok := s.placeBefore(p, len(s.ops)); ok {
+			if was, ok := before(p, len(s.ops)); ok {
 				cells = append(cells, cell{p, was})
 				touched[was.sheet] = true
 			}
@@ -115,7 +127,7 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 	}
 	var given []block
 	give := func(sheet string, r grid.Range, upTo int) {
-		if was, ok := s.placeBefore(cellPos{strings.ToLower(sheet), r.R1, r.C1}, upTo); ok {
+		if was, ok := before(cellPos{strings.ToLower(sheet), r.R1, r.C1}, upTo); ok {
 			given = append(given, block{strings.ToLower(sheet), r, was})
 			touched[was.sheet] = true
 		}
@@ -126,7 +138,7 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 		}
 	}
 	for i, op := range s.ops {
-		if was, ok := s.placeBefore(cellPos{strings.ToLower(op.Sheet), max(op.R1, 1), max(op.C1, 1)}, i); ok && op.N != 0 {
+		if was, ok := before(cellPos{strings.ToLower(op.Sheet), max(op.R1, 1), max(op.C1, 1)}, i); ok && op.N != 0 {
 			touched[was.sheet] = true
 		}
 	}
@@ -189,7 +201,7 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 			continue
 		}
 		p := cellPos{strings.ToLower(op.Sheet), 1, 1}
-		was, ok := s.placeBefore(p, i)
+		was, ok := before(p, i)
 		l := locks[was.sheet]
 		if !ok || l == nil {
 			continue
@@ -208,7 +220,7 @@ func (s *session) lockedEdits(old, saved *xlsx.Unpacked) string {
 				if op.Cols {
 					p.row, p.col = 1, n
 				}
-				if q, ok := s.placeBefore(p, i); ok {
+				if q, ok := before(p, i); ok {
 					may = l.MayGo(op.Cols, map[bool]int{true: q.col, false: q.row}[op.Cols])
 				}
 			}

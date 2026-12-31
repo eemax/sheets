@@ -501,7 +501,24 @@ func Calls(f string) []string {
 // deleted lines become #REF!, ranges partly inside shrink, and references
 // beyond move up (or left). home is the sheet holding the formula ("" for
 // names, which are always qualified).
-func DeleteLines(f, home, target string, cols bool, from, to int) (gives string) {
+func DeleteLines(f, home, target string, cols bool, from, to int) string {
+	return deleteLines(f, home, target, cols, func(v int) (int, bool) {
+		switch {
+		case v < from:
+			return v, true
+		case v <= to:
+			return from, false
+		}
+		return v - (to - from + 1), true
+	})
+}
+
+// DeleteRows rewrites every reference just once for a bottom-up series of deletions.
+func DeleteRows(f, home, target string, rows *grid.Deletions) string {
+	return deleteLines(f, home, target, false, rows.Now)
+}
+
+func deleteLines(f, home, target string, cols bool, now func(int) (int, bool)) (gives string) {
 	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	changed := false
@@ -520,20 +537,11 @@ func DeleteLines(f, home, target string, cols bool, from, to int) (gives string)
 		}
 		return 0, false // a whole row is untouched by deleting columns, and vice versa
 	}
-	in := func(n int) bool { return n >= from && n <= to }
-	n := to - from + 1
 	set := func(p *part, v int) {
 		if cols {
 			p.col = v
 		} else {
 			p.row = v
-		}
-	}
-	// shift moves a reference beyond the deleted block back by its size.
-	shift := func(p *part) {
-		if v, ok := line(*p); ok && v > to {
-			set(p, v-n)
-			changed = true
 		}
 	}
 	for i := 0; i < len(ps); i++ {
@@ -553,32 +561,39 @@ func DeleteLines(f, home, target string, cols bool, from, to int) (gives string)
 			q := &ps[i+2]
 			a, aok := line(*p)
 			b, bok := line(*q)
-			switch {
-			case !aok || !bok:
-			case in(a) && in(b):
-				*p = part{text: "#REF!"}
-				ps[i+1].text, *q = "", part{}
-				changed = true
-			case in(a):
-				set(p, to+1)
-				changed = true
-			case in(b):
-				set(q, from-1)
-				changed = true
-			}
-			if p.isRef {
-				shift(p)
-				shift(q)
+			if aok && bok {
+				lo, hi := p, q
+				if a > b {
+					lo, hi, a, b = q, p, b, a
+				}
+				first, _ := now(a)
+				last, kept := now(b)
+				if !kept {
+					last-- // now gave the next surviving line
+				}
+				if first > last {
+					*p = part{text: "#REF!"}
+					ps[i+1].text, *q = "", part{}
+					changed = true
+				} else if first != a || last != b {
+					set(lo, first)
+					set(hi, last)
+					changed = true
+				}
 			}
 			i += 2
 			continue
 		}
-		if v, ok := line(*p); ok && in(v) && p.kind == cellRef {
-			*p = part{text: "#REF!"}
-			changed = true
-			continue
+		if v, ok := line(*p); ok {
+			n, kept := now(v)
+			if !kept && p.kind == cellRef {
+				*p = part{text: "#REF!"}
+				changed = true
+			} else if kept && n != v {
+				set(p, n)
+				changed = true
+			}
 		}
-		shift(p)
 	}
 	if !changed {
 		return f

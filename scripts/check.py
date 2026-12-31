@@ -28,7 +28,7 @@ TIMED = {
         TestGrowthOfCommands TestGrowthOfBatchLines TestGrowthOfBatchFormulas
         TestBatchCalculationTime TestGrowthOfCSVImports
         TestGrowthOfCheckAgainstSort TestGrowthOfChartAdds TestGrowthOfBatchInserts
-        TestGrowthOfRemovingDuplicates TestGrowthOfWideWrites
+        TestGrowthOfRemovingDuplicates TestScriptNativeTimeout TestGrowthOfWideWrites
         TestGrowthWithNotes TestBatchCostsItsParts""",
     "./internal/engine": "TestLongTexts TestRunawaysStop TestRunawaysTogether TestCostsAreCounted",
     "./internal/fuzz": "TestFuzz TestEditsDeterministic TestHangIsAFinding TestSlowEditIsNoHang",

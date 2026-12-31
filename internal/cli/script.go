@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/dop251/goja"
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -146,9 +148,6 @@ for at most --timeout.
 				return fmt.Errorf("%w; nothing was saved", runErr)
 			}
 			res.Result = out
-			if err := s.finish(); err != nil {
-				return fmt.Errorf("%w; nothing was saved", err)
-			}
 			res.Done = s.done
 			if len(s.styled) > 0 {
 				res.Done = append(res.Done, "styling on "+plural(len(s.styled), "range"))
@@ -251,10 +250,11 @@ type scriptSession struct {
 	file   string
 	vm     *goja.Runtime
 
-	same   *xlsx.EntryCheck // while only retyping existing constants
-	ed     book.Editor      // open while there are writes to save
-	wb     *grid.Workbook   // what reads see; nil when writes came since
-	sheets map[string]*sheetRef
+	deletes *xlsx.RowDeletes // consecutive bottom-up deletions
+	same    *xlsx.EntryCheck // while only retyping existing constants
+	ed      book.Editor      // open while there are writes to save
+	wb      *grid.Workbook   // what reads see; nil when writes came since
+	sheets  map[string]*sheetRef
 
 	kept      keptTexts // texts among numbers
 	console   []string
@@ -313,9 +313,27 @@ func (s *scriptSession) editor() book.Editor {
 	return ed
 }
 
+// deleteRows can defer moving the cells until just before the next read,
+// another kind of edit or the end of the script.
+func (s *scriptSession) deleteRows(sheet string, from, to int) {
+	if s.ed == nil {
+		s.deletes = xlsx.DeletingRows(s.editor(), sheet)
+	}
+	if !s.deletes.Add(sheet, from, to) {
+		s.must(s.editor().DeleteRows(sheet, from, to))
+	}
+}
+
+func (s *scriptSession) applyDeletes() error {
+	d := s.deletes
+	s.deletes = nil
+	return d.Apply()
+}
+
 // Only setValue and setValues can keep the proof across calls. Any
 // other edit, even one without a single cell written, goes through editor.
 func (s *scriptSession) forValues() book.Editor {
+	s.must(s.applyDeletes())
 	if s.ed == nil {
 		ed, err := book.Edit(s.file, true)
 		s.must(err)
@@ -350,6 +368,9 @@ func (s *scriptSession) emptyRange() {
 
 // flush saves the writes so far into the batch.
 func (s *scriptSession) flush() error {
+	if err := s.applyDeletes(); err != nil {
+		return err
+	}
 	if s.ed == nil {
 		return nil
 	}
@@ -510,8 +531,46 @@ func (s *scriptSession) renamed(from, to string) {
 	s.sheets[strings.ToLower(to)] = r
 }
 
-// run runs the script and gives main's result as JSON.
-func (s *scriptSession) run(name, js string, args []string, timeout time.Duration) (json.RawMessage, error) {
+// run gives JavaScript, native workbook calls and the final in-memory
+// save the same deadline. Interrupt alone cannot stop a Go method. End
+// reaches those methods and their workers too, without ending a caller
+// that may want to go on using the workbook.
+func (s *scriptSession) run(name, js string, args []string, timeout time.Duration) (out json.RawMessage, err error) {
+	run := func() {
+		out, err = s.execute(name, js, args)
+		work.Poll()
+		if err == nil {
+			err = s.finish()
+		}
+	}
+	if timeout <= 0 {
+		run()
+		return
+	}
+	w := work.Child()
+	defer context.AfterFunc(work.Context(), w.End)()
+	start := time.Now()
+	timer := time.AfterFunc(timeout, w.End)
+	defer timer.Stop()
+	defer func() {
+		p := recover()
+		if p != nil {
+			if _, interrupted := p.(*goja.InterruptedError); !interrupted && !fault.Ended(fault.Of(p)) {
+				panic(p)
+			}
+		}
+		work.Poll() // the parent's cancellation is not a script timeout
+		if time.Since(start) >= timeout {
+			out, err = nil, fmt.Errorf("script stopped: the script ran longer than %s (--timeout)", timeout)
+		} else if p != nil {
+			panic(p)
+		}
+	}()
+	w.Run(run)
+	return
+}
+
+func (s *scriptSession) execute(name, js string, args []string) (json.RawMessage, error) {
 	vm := goja.New()
 	s.vm = vm
 	vm.SetFieldNameMapper(goja.UncapFieldNameMapper())
@@ -524,10 +583,6 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 	vm.Set("__log", func(line string) { s.console = append(s.console, line) })
 	if _, err := vm.RunString(scriptPrelude); err != nil {
 		return nil, fmt.Errorf("internal error in the script runtime: %v", err)
-	}
-	if timeout > 0 {
-		t := time.AfterFunc(timeout, func() { vm.Interrupt(fmt.Sprintf("the script ran longer than %s (--timeout)", timeout)) })
-		defer t.Stop()
 	}
 	// Where a program ends it, no line of the script runs any more.
 	defer context.AfterFunc(work.Context(), func() { vm.Interrupt(work.Ended{}.String()) })()
@@ -558,7 +613,8 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 	if err != nil {
 		return nil, scriptError(err)
 	}
-	if p, ok := out.Export().(*goja.Promise); ok {
+	if out != nil && out.ExportType() == reflect.TypeFor[*goja.Promise]() {
+		p := out.Export().(*goja.Promise)
 		// An async main: its jobs have run with the call.
 		switch p.State() {
 		case goja.PromiseStateRejected:
@@ -577,6 +633,7 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 	}
 	stringify, _ := goja.AssertFunction(text)
 	j, err := stringify(goja.Undefined(), out)
+	work.Poll()
 	if err != nil || goja.IsUndefined(j) {
 		return json.RawMessage(fmt.Sprintf("%q", out.String())), nil
 	}
@@ -635,6 +692,9 @@ var framePlace = regexp.MustCompile(`at .*?\(?([^\s()]+):(\d+):\d+`)
 // results as saved, and for those written since the last read, why the
 // calculator left one out.
 func (s *scriptSession) finish() error {
+	if err := s.applyDeletes(); err != nil {
+		return err
+	}
 	last := s.ed
 	was := &grid.Workbook{}
 	if last != nil {

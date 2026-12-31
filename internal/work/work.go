@@ -198,3 +198,14 @@ func goroutine() int64 {
 	}
 	return n
 }
+
+// Child has its own stop, but shares the calculation budget and progress of
+// this call. The caller runs it with Run and passes on the parent's End.
+func Child() *Work {
+	w := New(0)
+	if p := Now(); p != nil {
+		w.Time, w.More, w.used = p.Time, p.More, p.used
+		w.done, w.of = p.done, p.of
+	}
+	return w
+}
