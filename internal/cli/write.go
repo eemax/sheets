@@ -304,6 +304,9 @@ func (a *app) writeRows(ed book.Editor, file, ref string, rows [][]input.Value, 
 					return nil, err
 				}
 			}
+			if into == nil && anchor != nil && !strings.Contains(ref, "!") && len(s.Tables) > 0 {
+				return nil, fmt.Errorf("--append: %s is a cell outside the tables. Give a table name from sheets info, or %s to append in that column", ref, shellQuote(grid.FormatRef(sheet, *anchor)))
+			}
 			if into != nil && into.several && !sure {
 				res.Table = into.String()
 			}

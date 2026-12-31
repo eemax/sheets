@@ -24,9 +24,8 @@ func (a *app) tableCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "table",
 		Short: "Make, resize, rename, style and undo Excel tables (Insert > Table)",
-		Long: `Excel tables: a named range with a header, which grows with what is typed
-below it, fills its calculated columns down, and is read by name in formulas
-(=SUM(Sales[Net])).
+		Long: `List tables with sheets info BOOK. A table grows as you type below it, fills
+calculated columns and works in formulas like =SUM(Sales[Net]).
 
   sheets table add book.xlsx 'Data!A1:E40' --name Sales --total
   sheets table resize book.xlsx Sales A1:F60

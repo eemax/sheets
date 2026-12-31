@@ -1,0 +1,16 @@
+exec sheets set b.xlsx Win!A1 Price B1 Net A2 1 B2 '=A2*2' A3 2 B3 '=A3*2'
+exec sheets table add b.xlsx Win!A1:B3 Items
+cp b.xlsx before.xlsx
+! exec sheets set b.xlsx Wni!A1 10
+stderr 'Win'
+stdin row
+! exec sheets write b.xlsx T1 --append
+stderr 'T1 is a cell outside the tables.*Win!T1'
+cmp b.xlsx before.xlsx
+stdin row
+exec sheets write b.xlsx Win!T1 --append
+stdout 'Win!T4'
+exec sheets read b.xlsx Win!B4 --formulas
+! stdout 'A4'
+-- row --
+3

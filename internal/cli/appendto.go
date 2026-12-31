@@ -123,7 +123,7 @@ func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named stri
 		return only(its)
 	case len(all) == 0:
 		return only(nil)
-	case len(all) == 1:
+	case len(all) == 1 && anchor == nil:
 		return only(&all[0])
 	}
 	among := all

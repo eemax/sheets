@@ -8,7 +8,8 @@ import (
 )
 
 // Nearest is the name of these most like one that is not among them, "" where none is
-// near enough to be meant. Short names must agree apart from case, blanks and marks.
+// near enough to be meant. Short names must agree apart from case, blanks and marks,
+// or a swap in a three-letter name.
 // Longer ones may differ by a letter in four, at most three (Sale for Sales,
 // Jnauary for January), but not as two names in a series do.
 func Nearest(name string, names []string) string {
@@ -29,10 +30,12 @@ func Nearest(name string, names []string) string {
 			continue
 		}
 		far := apart(want, have)
-		if far > min(3, min(len(want), len(have))/4) {
+		swapped := len(want) == 3 && len(have) == 3 && far == 1 && want[1] != have[1] &&
+			((want[0] == have[1] && want[1] == have[0]) || (want[2] == have[1] && want[1] == have[2]))
+		if !swapped && far > min(3, min(len(want), len(have))/4) {
 			continue
 		}
-		if far != 0 && (max(len(want), len(have)) < 5 || sheetSeries(name, n)) {
+		if far != 0 && (!swapped && max(len(want), len(have)) < 5 || sheetSeries(name, n)) {
 			continue
 		}
 		if best == "" || far < by {
