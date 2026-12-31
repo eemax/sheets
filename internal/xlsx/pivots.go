@@ -60,6 +60,7 @@ func (p *pkg) pivot(part string, caches []xPivotCache, byID map[string]xRel) gri
 			}
 		}
 	}
+	pv.Cache = cache
 	pv.Sources, pv.Problem = p.pivotSources(cache)
 	return pv
 }

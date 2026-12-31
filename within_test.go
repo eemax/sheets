@@ -160,7 +160,8 @@ var workCalls = map[string]func(x *theWork) string{
 		if err != nil {
 			return saidOf(err)
 		}
-		return saidOf(csv.DecimalComma, csv.Row(2))
+		field, ok := csv.Field(2, 2)
+		return saidOf(csv.DecimalComma, csv.Row(2), field, ok)
 	},
 	"Workbook.AsLike": func(x *theWork) string {
 		csv, err := Open("s.csv", []byte("Key;Units;Sum;Twice\r\nk1;1,5;2;No\r\n"))
@@ -193,6 +194,7 @@ var workCalls = map[string]func(x *theWork) string{
 	"Workbook.Has":     func(x *theWork) string { return saidOf(x.w.Has(Area{"S", 1, 1, 90, 4})) },
 	"Workbook.First":   func(x *theWork) string { return both(x.w.First("S")) },
 	"Workbook.View":    func(x *theWork) string { return both(x.w.View("S")) },
+	"Workbook.Pivots":  func(x *theWork) string { return both(x.w.Pivots()) },
 	"Workbook.Ready":   func(x *theWork) string { x.w.Ready(); return "" },
 	"Workbook.Reads":   func(x *theWork) string { return saidOf(x.w.Reads(Place{"S", 5, 3})) },
 	"Workbook.ReadBy":  func(x *theWork) string { return saidOf(x.w.ReadBy(Place{"S", 5, 1})) },

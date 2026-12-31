@@ -5,6 +5,7 @@ package grid
 // pivots; the definition in Part is the sheet's own.
 type Pivot struct {
 	Name, Part string
+	Cache      string // the cache definition part
 	Range      Range
 	Sources    []PivotSource
 	Problem    string

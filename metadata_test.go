@@ -66,6 +66,14 @@ func TestCSVFields(t *testing.T) {
 	if got := csv.Row(2); !slices.Equal(got, want) {
 		t.Fatalf("fields: %q", got)
 	}
+	for i, f := range want {
+		if got, ok := csv.Field(2, i+1); !ok || got != f {
+			t.Errorf("column %d: %q present=%t", i+1, got, ok)
+		}
+	}
+	if _, ok := csv.Field(4, 4); ok {
+		t.Error("field on a short row reported as present")
+	}
 	if csv.Row(0) != nil || csv.Row(3) != nil || len(csv.Row(4)) != 3 || csv.Row(5) != nil {
 		t.Error("wrong blank or ragged rows")
 	}

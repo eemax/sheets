@@ -81,7 +81,8 @@
 // A .csv file goes on being written the way it is: separator, decimal comma, quotes,
 // encoding and byte mark, line ends. A row no command touched stays as it is to the
 // byte, wherever it went, and so do the values left alone in one that was. What the
-// file's encoding has no letter for is refused, and named. AsLike writes a workbook
+// file's encoding has no letter for is refused, and named. CSV gives the fields
+// as written, and the decimal convention. AsLike writes a workbook
 // that was made of such a file the way the file is.
 //
 // # A history
@@ -117,6 +118,7 @@
 //
 // Workbook.Cell and Cells give what cells hold, and View what is needed to draw a
 // sheet: sizes, freezes, looks, and what conditional formats paint over them.
+// Pivots gives the areas owned by pivot tables and checks their stored figures.
 package sheets
 
 import (
@@ -137,7 +139,8 @@ import (
 // safe for use by several goroutines.
 type Workbook struct {
 	name, kind string
-	state      *xlsx.State // nil: no file yet
+	state      *xlsx.State    // nil: no file yet
+	pivotBase  *grid.Workbook // the source cells as opened, only for files with pivot tables
 	values     struct {
 		marking sync.Mutex
 		mark    string // what holds gives, once it did
@@ -285,7 +288,7 @@ func (w *Workbook) Settle() (settled *Workbook, err error) {
 	if after == w.state {
 		return w, nil
 	}
-	return &Workbook{name: w.name, kind: w.kind, state: after}, nil
+	return w.nextVersion(after)
 }
 
 // A Command is one command of the command line, without "sheets" and the file.
@@ -372,7 +375,9 @@ func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, 
 		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i], r.Made[i], fixes(r.Offers[i])})
 	}
 	if r.After != w.state {
-		c.After = &Workbook{name: w.name, kind: w.kind, state: r.After}
+		if c.After, err = w.nextVersion(r.After); err != nil {
+			return nil, err
+		}
 		w.values.Lock()
 		if w.values.recent == nil {
 			w.values.recent = &xlsx.Recent{}
