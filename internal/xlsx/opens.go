@@ -755,6 +755,17 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, sou
 	if err != nil {
 		return after, false, nil // no workbook: not for this to say
 	}
+	original := after
+	after, err = o.cleanDeleted(after)
+	if err != nil {
+		return nil, false, err
+	}
+	if !sameBytes(after, original) {
+		o, err = openPackage(after)
+		if err != nil {
+			return nil, false, err
+		}
+	}
 	o.known = known
 	var had []Refusal
 	var was *opening
