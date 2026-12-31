@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // FilterChoice is a condition on a column of a filter.
@@ -853,6 +854,12 @@ func (e *Editor) checkHiddenAmong(sheet string, from, to int) error {
 }
 
 func hiddenAmong(wb *grid.Workbook, sheet string, from, to int) error {
+	return hiddenAmongNow(wb, sheet, from, to, nil)
+}
+
+// A bottom-up deletion can still ask the original sheet which rows are
+// hidden. In a refusal, though, the filter must be named as it stands now.
+func hiddenAmongNow(wb *grid.Workbook, sheet string, from, to int, now func(grid.Range) (grid.Range, bool)) error {
 	s := wb.Sheet(sheet)
 	if s == nil {
 		return nil
@@ -864,6 +871,9 @@ func hiddenAmong(wb *grid.Workbook, sheet string, from, to int) error {
 		}
 		var shown, hides []grid.Run
 		for row := from; row <= to; row++ {
+			if row&255 == 0 {
+				work.Poll()
+			}
 			if row >= r.R1 && row <= r.R2 && s.RowHidden(row) {
 				hides = grid.AddRun(hides, row, row)
 			} else {
@@ -871,6 +881,12 @@ func hiddenAmong(wb *grid.Workbook, sheet string, from, to int) error {
 			}
 		}
 		if len(hides) > 0 && len(shown) > 0 {
+			if now != nil {
+				var ok bool
+				if on.Ref, ok = now(on.Ref); !ok {
+					return errUpgrade
+				}
+			}
 			target := on.Table
 			if target == "" {
 				target = cliSheet(sheet)

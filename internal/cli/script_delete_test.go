@@ -10,7 +10,65 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/work"
+	"github.com/xuri/excelize/v2"
 )
+
+func TestScriptDeleteRuleAnchor(t *testing.T) {
+	// The first deletion breaks a reference. The second moves the
+	// anchor; it must not bring the broken reference back to life.
+	file := followBook(t, func(f *excelize.File) error {
+		id, err := f.NewConditionalStyle(&excelize.Style{Font: &excelize.Font{Bold: true}})
+		if err != nil {
+			return err
+		}
+		if err := f.SetConditionalFormat("Data", "A2:B10", []excelize.ConditionalFormatOptions{
+			{Type: "formula", Criteria: "$A2=$A4", Format: &id},
+		}); err != nil {
+			return err
+		}
+		return f.AddDataValidation("Data", &excelize.DataValidation{Type: "custom", Sqref: "C2:C10", Formula1: "$A2=$A4"})
+	})
+	original := mustRead(t, file)
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		for _, between := range []string{"", "s.getUsedRange();"} {
+			writeText(t, file, string(original))
+			out, code := runCLI("", "script", file, "-e", `const s=workbook.getWorksheet("Data")
+				s.getRange("4:4").delete();`+between+`s.getRange("2:2").delete()`)
+			if code != 0 {
+				t.Fatal(out)
+			}
+			p, _ := partsOf(t, mustRead(t, file))
+			_, tail, _ := strings.Cut(p["xl/worksheets/sheet1.xml"], "</sheetData>")
+			if strings.Count(tail, "$A2=#REF!") != 2 || !strings.Contains(tail, `sqref="A2:B8"`) || !strings.Contains(tail, `sqref="C2:C8"`) {
+				t.Errorf("%s %q: %.600s", mode, between, tail)
+			}
+		}
+	}
+}
+
+func TestScriptDeleteFilterRefusal(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "data.xlsx")
+	if out, code := runCLI("Type\tN\nIn\t1\nOut\t2\nIn\t3\nIn\t4\nIn\t5\nIn\t6\n", "write", file, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	if out, code := runCLI("", "filter", file, "Data", "Type = In"); code != 0 {
+		t.Fatal(out)
+	}
+	original := mustRead(t, file)
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		writeText(t, file, string(original))
+		out, code := runCLI("", "script", file, "-e", `const s=workbook.getWorksheet("Data")
+			s.getRange("7:7").delete()
+			s.getRange("5:5").delete()
+			try { s.getRange("2:3").delete() } catch(e) { console.log(e.message) }
+			console.log(s.getUsedRange().getRowCount())`)
+		if code != 0 || !strings.Contains(out, "the filter over Data!A1:B5 hides 3 of rows 2:3") || !strings.Contains(out, "\n5\n") {
+			t.Errorf("%s: %s", mode, out)
+		}
+	}
+}
 
 func TestScriptScatteredDeletes(t *testing.T) {
 	t.Setenv("SHEETS_UNDO", "off")

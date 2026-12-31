@@ -12,6 +12,7 @@ import (
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -231,25 +232,29 @@ func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
 	return dvs, e.f.beside().DeleteDataValidation(sheet)
 }
 
-// putBack adds held validations again, moved by le; a validation whose
+// putBack adds held validations again, moved in order; a validation whose
 // cells all went is left out.
-func (h heldValidations) putBack(e *Editor, sheet string, le lineEdit) error {
-	le.grow = nil
+func (h heldValidations) putBack(e *Editor, sheet string, edits ...lineEdit) error {
+next:
 	for _, dv := range h {
-		sq, fix, ok := le.rule(dv.Sqref)
-		if ok && le.lift != nil && strings.Contains(fix(unescapeXML(dv.Formula1))+fix(unescapeXML(dv.Formula2)), "#REF!") {
-			sq, fix, ok = le.plain.rule(dv.Sqref)
-		}
-		if !ok {
-			continue
-		}
 		c := *dv
-		c.Sqref = sq
-		if c.Formula1 != "" {
-			c.Formula1 = escapeXML(fix(unescapeXML(c.Formula1)))
-		}
-		if c.Formula2 != "" {
-			c.Formula2 = escapeXML(fix(unescapeXML(c.Formula2)))
+		for _, le := range edits {
+			work.Poll()
+			le.grow = nil
+			sq, fix, ok := le.rule(c.Sqref)
+			if ok && le.lift != nil && strings.Contains(fix(unescapeXML(c.Formula1))+fix(unescapeXML(c.Formula2)), "#REF!") {
+				sq, fix, ok = le.plain.rule(c.Sqref)
+			}
+			if !ok {
+				continue next
+			}
+			c.Sqref = sq
+			if c.Formula1 != "" {
+				c.Formula1 = escapeXML(fix(unescapeXML(c.Formula1)))
+			}
+			if c.Formula2 != "" {
+				c.Formula2 = escapeXML(fix(unescapeXML(c.Formula2)))
+			}
 		}
 		if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
 			return err

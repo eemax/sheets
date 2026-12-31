@@ -354,16 +354,12 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 				rewrite: rewrite,
 				grow:    grow,
 			})
+		case op.kind == 'd' && strings.EqualFold(op.sheet, sheet):
+			out = append(out, deleteRule(sheet, op.from, op.to))
 		case strings.EqualFold(op.sheet, sheet):
 			le := lineEdit{
-				place: func(r grid.Range) (grid.Range, bool) { return s.areaOp(r, op) },
-				first: func(r grid.Range) (int, int) {
-					row := r.R1
-					if op.kind == 'd' && row >= op.from && row <= op.to {
-						row = op.to + 1
-					}
-					return row, r.C1
-				},
+				place:   func(r grid.Range) (grid.Range, bool) { return s.areaOp(r, op) },
+				first:   func(r grid.Range) (int, int) { return r.R1, r.C1 },
 				rewrite: rewrite,
 				grow:    grow,
 			}
@@ -910,7 +906,10 @@ func (s *StreamEditor) DeleteRows(sheet string, from, to int) error {
 				return errUpgrade
 			}
 		}
-		if err := hiddenAmong(s.wb, name, from, to); err != nil {
+		if err := hiddenAmongNow(s.wb, name, from, to, func(r grid.Range) (grid.Range, bool) {
+			current, err := grid.ParseRange(s.rewrite(r.String(), name))
+			return current, err == nil
+		}); err != nil {
 			return err
 		}
 	}

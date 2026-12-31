@@ -28,6 +28,14 @@ func TestGrowthOfRemovingDuplicates(t *testing.T) {
 				}
 			}
 			console.log(n)`, true},
+		{"computed", `let n=0
+			for(let r=range.getRowCount()-1;r>=1;r--) {
+				if(range.getCell(r,2).getValue()%4) {
+					range.getRow(r).delete("Up")
+					n++
+				}
+			}
+			console.log(n)`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			growthOfDeletions(t, c.code, c.formulas)

@@ -509,7 +509,7 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetValues() goja.Value { return r.cells(true, r.value) }
 func (r *jsRange) GetValue() any {
-	if c, ok := r.s.deletes.Constant(r.sheet.name, r.r.R1, r.r.C1); ok {
+	if c, ok := r.s.deletes.Value(r.sheet.name, r.r.R1, r.r.C1); ok {
 		return r.value(c, r.r.R1, r.r.C1)
 	}
 	return r.value(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
@@ -576,7 +576,7 @@ func scriptText(wb *grid.Workbook, c *grid.Cell) any {
 
 func (r *jsRange) GetTexts() goja.Value { return r.cells(true, r.text) }
 func (r *jsRange) GetText() any {
-	if c, ok := r.s.deletes.Constant(r.sheet.name, r.r.R1, r.r.C1); ok {
+	if c, ok := r.s.deletes.Value(r.sheet.name, r.r.R1, r.r.C1); ok {
 		return scriptText(r.s.ed.Workbook(), c)
 	}
 	return r.text(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)

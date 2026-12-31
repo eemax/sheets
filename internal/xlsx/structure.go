@@ -420,7 +420,7 @@ type insertRules interface {
 	record(was, ref string) string
 }
 
-func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
+func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error, cuts ...grid.Run) error {
 	grown := func(f, home string) string { // see lineInsert.grown
 		f = rewrite(f, home)
 		if ins != nil {
@@ -593,13 +593,21 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 	}
 	e.follow(step)
 	e.dropMerges()
-	edit := func(home string) lineEdit {
+	edits := func(home string) []lineEdit {
 		if !strings.EqualFold(home, target) {
 			le := stay(func(f string) string { return rewrite(f, home) })
 			if ins != nil {
 				le.grow = func(f string) string { return ins.grown(f, home, target) }
 			}
-			return le
+			return []lineEdit{le}
+		}
+		if len(cuts) > 0 {
+			steps := make([]lineEdit, 0, len(cuts))
+			for _, cut := range cuts {
+				work.Poll()
+				steps = append(steps, deleteRule(target, cut.From, cut.To))
+			}
+			return steps
 		}
 		le := lineEdit{
 			place: func(r grid.Range) (grid.Range, bool) {
@@ -629,7 +637,7 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 			le.grow = func(f string) string { return ins.grown(f, target, target) }
 			le = ins.into(le)
 		}
-		return le
+		return []lineEdit{le}
 	}
 	for name, h := range held {
 		// Their formulas name sheets as excelize holds them, renamed when
@@ -641,19 +649,42 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 				}
 			}
 		}
-		if err := h.putBack(e, name, edit(name)); err != nil {
+		if err := h.putBack(e, name, edits(name)...); err != nil {
 			return err
 		}
 	}
 	recorded := map[string]Record{}                                // of the conditional formats, where they are now
 	recs, _ := recordsOf(names, func(string) bool { return true }) // the names are off the workbook as its cells move
 	for home, sec := range e.patches.conds {
-		maps.Copy(recorded, edit(home).moveConds(sec, slices.DeleteFunc(slices.Clone(recs), func(rec Record) bool {
+		here := slices.DeleteFunc(slices.Clone(recs), func(rec Record) bool {
 			return rec.Kind != "cond" || !strings.EqualFold(rec.Sheet, home)
-		})))
+		})
+		var moved map[string]Record
+		for _, le := range edits(home) {
+			work.Poll()
+			moved = le.moveConds(sec, here)
+			here = slices.DeleteFunc(here, func(r Record) bool {
+				_, ok := moved[r.name]
+				return !ok
+			})
+			for i, r := range here {
+				here[i] = moved[r.name]
+			}
+		}
+		maps.Copy(recorded, moved)
 		sec.dropGone()
 	}
-	e.x14Rule(func(home string) func([]byte) []byte { return edit(home).moveRule })
+	e.x14Rule(func(home string) func([]byte) []byte {
+		return func(el []byte) []byte {
+			for _, le := range edits(home) {
+				work.Poll()
+				if el = le.moveRule(el); el == nil {
+					break
+				}
+			}
+			return el
+		}
+	})
 	if err := e.moveNotes(target, move); err != nil {
 		return err
 	}
@@ -686,7 +717,13 @@ func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, re
 			case rec.Kind == "cond":
 				now, ok := recorded[rec.name]
 				if !ok {
-					now, ok = edit(rec.Sheet).moveCond(rec)
+					now = rec
+					for _, le := range edits(rec.Sheet) {
+						work.Poll()
+						if now, ok = le.moveCond(now); !ok {
+							break
+						}
+					}
 				}
 				if ok {
 					if err := e.putRecord(now); err != nil {
