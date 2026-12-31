@@ -24,7 +24,7 @@ func init() {
 			x := c.child(true).eval(a[i+1])
 			if x.Kind == Array || isMulti(x) {
 				arr := c.toArr(x)
-				out := newArr(arr.Rows, arr.Cols) // it is #VALUE! for each: TRIMRANGE(A1:C9,{1,2})
+				out := c.newArr(arr.Rows, arr.Cols) // it is #VALUE! for each: TRIMRANGE(A1:C9,{1,2})
 				for j := range out.V {
 					out.V[j] = errv(ErrValue)
 				}

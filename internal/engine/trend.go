@@ -332,7 +332,7 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 	k, several, byRow := 1, false, ys.Rows == 1
 	switch {
 	case xs == nil:
-		xs = newArr(ys.Rows, ys.Cols)
+		xs = c.newArr(ys.Rows, ys.Cols)
 		for i := range xs.V {
 			xs.V[i] = num(float64(i + 1))
 		}
@@ -389,15 +389,18 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 		if to == nil {
 			to = xs
 		}
-		out := newArr(to.Rows, to.Cols)
+		rows, cols := to.Rows, to.Cols
 		if several {
 			if byRow && to.Rows != k || !byRow && to.Cols != k {
 				return errv(ErrRef)
 			}
-			if out = newArr(to.Rows, 1); byRow {
-				out = newArr(1, to.Cols)
+			if byRow {
+				rows = 1
+			} else {
+				cols = 1
 			}
 		}
+		out := c.newArr(rows, cols)
 		news, one := variables(to), make([]float64, k)
 		for i := range out.V {
 			for j := range one {
@@ -430,7 +433,7 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 	if stats {
 		height = 5
 	}
-	out := newArr(height, k+1)
+	out := c.newArr(height, k+1)
 	for i := range out.V {
 		out.V[i] = errv(ErrNA)
 	}

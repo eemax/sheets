@@ -140,6 +140,7 @@ func init() {
 		var badDelim *Value
 		c.each(a[0], func(x Value, _ bool) bool {
 			t, err := toText(x)
+			c.e.space.reserve(1, 1)
 			delims, badDelim = append(delims, t), err
 			return err == nil
 		})
@@ -155,7 +156,8 @@ func init() {
 			}
 			skip = b
 		}
-		var parts []string
+		var b strings.Builder
+		count := 0
 		var bad *Value
 		for _, v := range a[2:] {
 			c.each(v, func(x Value, _ bool) bool {
@@ -167,20 +169,19 @@ func init() {
 				if t == "" && skip {
 					return true
 				}
-				parts = append(parts, t)
+				// Past the text limit only a later error matters. Do
+				// not store the entire range (including its blanks).
+				if b.Len() <= tooManyBytes {
+					if count > 0 && len(delims) > 0 {
+						b.WriteString(delims[(count-1)%len(delims)])
+					}
+					b.WriteString(t)
+					count++
+				}
 				return true
 			})
 			if bad != nil {
 				return *bad
-			}
-		}
-		var b strings.Builder
-		for i, t := range parts {
-			if i > 0 && len(delims) > 0 {
-				b.WriteString(delims[(i-1)%len(delims)])
-			}
-			if b.WriteString(t); b.Len() > tooManyBytes {
-				break
 			}
 		}
 		return joined(b.String(), ErrCalc)

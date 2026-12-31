@@ -142,7 +142,10 @@ func (c *ctx) ran(name string, v Value) (Value, bool) {
 	key := blockKey{c.e.lower(v.Ref.Sheet), Area{a.R1, a.C1, -int(b2f(counts)), a.C2}}
 	t := c.e.kept.scans[key]
 	if t == nil || t.upto > a.R2 {
-		if name == "SUM" || name == "AVERAGE" || name == "COUNT" {
+		// Do not ask for a dense column first when the book can
+		// walk just the cells of a whole column that are there.
+		_, sparse := c.e.book.(PresentBook)
+		if (!sparse || v.Ref.Areas[0].R2 != maxRows) && (name == "SUM" || name == "AVERAGE" || name == "COUNT") {
 			if v, ok := c.plainSum(name, v.Ref.Sheet, a); ok {
 				return v, true
 			}
@@ -153,7 +156,7 @@ func (c *ctx) ran(name string, v Value) (Value, bool) {
 		next := *t
 		t = &next
 		part := Area{t.upto + 1, a.C1, a.R2, a.C2}
-		c.each(Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{part}}}, func(x Value, _ bool) bool {
+		c.eachValue(Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{part}}}, true, func(x Value, _ bool) bool {
 			if x.Kind != Empty {
 				t.filled++
 			}

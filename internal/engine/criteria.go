@@ -568,7 +568,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		}
 		return run(cs, given)
 	}
-	out := newArr(rr, cc)
+	out := c.newArr(rr, cc)
 	for i := 0; i < rr; i++ {
 		for j := 0; j < cc; j++ {
 			cs, given := make([]criterion, len(crits)), make([]Value, len(crits))

@@ -150,7 +150,7 @@ func (c *ctx) called(n *node) Value {
 						return vals[0]
 					}
 					if vals[0].Kind == Array && v.Kind == Error && v.Str != ErrUnsupported {
-						out := newArr(vals[0].Arr.Rows, vals[0].Arr.Cols)
+						out := c.newArr(vals[0].Arr.Rows, vals[0].Arr.Cols)
 						for k, x := range vals[0].Arr.V {
 							if out.V[k] = v; x.Kind == Error {
 								out.V[k] = x
@@ -251,6 +251,9 @@ func (c *ctx) called(n *node) Value {
 
 // known passes a function's result on, noting it when it is unknown.
 func (c *ctx) known(v Value) Value {
+	if v.Kind == Text {
+		c.e.space.addText(len(v.Str))
+	}
 	if v.Kind == Error && v.Str == ErrUnsupported {
 		return c.fail(v)
 	}
@@ -277,7 +280,7 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 			rows, cols = max(rows, a.Rows), max(cols, a.Cols)
 		}
 	}
-	out := newArr(rows, cols)
+	out := c.newArr(rows, cols)
 	args := make([]Value, len(vals))
 	for i := 0; i < rows; i++ {
 		for j := 0; j < cols; j++ {
@@ -432,7 +435,7 @@ func init() {
 		}
 		if c.arr && len(a[0].Ref.Areas) == 1 && isMulti(a[0]) {
 			x := c.spread(a[0])
-			out := newArr(x.Rows, x.Cols)
+			out := c.newArr(x.Rows, x.Cols)
 			for i := range out.V {
 				out.V[i] = has(ar.R1+i/out.Cols, ar.C1+i%out.Cols)
 			}
@@ -464,7 +467,7 @@ func init() {
 				ar := v.Ref.Areas[0]
 				return f(c.cell(v.Ref.Sheet, ar.R1, ar.C1))
 			case Array:
-				out := newArr(v.Arr.Rows, v.Arr.Cols)
+				out := c.newArr(v.Arr.Rows, v.Arr.Cols)
 				for i, x := range v.Arr.V {
 					out.V[i] = f(x)
 				}
@@ -566,7 +569,7 @@ func rowCol(c *ctx, a []Value, row bool) Value {
 		// element by element, an error stays itself and anything else is
 		// #VALUE!, as Excel gives (MATCH(3,ERROR.TYPE(COLUMN(IF(...))),0)
 		// finds the first cell the IF kept).
-		out := newArr(v.Arr.Rows, v.Arr.Cols)
+		out := c.newArr(v.Arr.Rows, v.Arr.Cols)
 		for i, x := range v.Arr.V {
 			switch {
 			case x.Kind == Error:
@@ -595,14 +598,14 @@ func rowCol(c *ctx, a []Value, row bool) Value {
 		if row && c.wholeRef(v) {
 			// From the last filled row on, a span.
 			rows := max(c.lastRow(v.Ref.Sheet)+2-ar.R1, 1)
-			out = tailed(newArr(rows, 1), n)
+			out = tailed(c.newArr(rows, 1), n)
 			c.whole.spans = true
 			out.V[rows-1] = span2(float64(ar.R1+rows-1), float64(ar.R2))
 			n = rows - 1
 		} else if row {
-			out = newArr(n, 1)
+			out = c.newArr(n, 1)
 		} else {
-			out = newArr(1, n)
+			out = c.newArr(1, n)
 		}
 		for i := 0; i < n; i++ {
 			if row {
@@ -661,7 +664,7 @@ func lazyIf(c *ctx, a []*node) Value {
 				rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 			}
 		}
-		out := newArr(rows, cols)
+		out := c.newArr(rows, cols)
 		for i := 0; i < rows; i++ {
 			for j := 0; j < cols; j++ {
 				cv := c.noSpan(pick(ca, i, j))
@@ -742,7 +745,7 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 			return c.unfollowed()
 		}
 		rows, cols := max(va.Rows, alt.Rows), max(va.Cols, alt.Cols)
-		out := newArr(rows, cols)
+		out := c.newArr(rows, cols)
 		for i := range out.V {
 			x := pick(va, i/cols, i%cols)
 			if _, _, ok := x.bounds(); isSpan(x) && !ok {
@@ -793,7 +796,7 @@ func (c *ctx) choice(n *node, zero bool) choice {
 		if !oneValue(n) {
 			c.fail(*ch.failed)
 		}
-		ch.Arr = newArr(1, 1)
+		ch.Arr = c.newArr(1, 1)
 	}
 	return choice{ch.Arr, ch.failed}
 }
@@ -938,7 +941,7 @@ func ifsArray(c *ctx, a []*node) Value {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
 	}
-	out := newArr(rows, cols)
+	out := c.newArr(rows, cols)
 	for i := 0; i < rows; i++ {
 		for j := 0; j < cols; j++ {
 			r := errv(ErrNA)
@@ -984,7 +987,7 @@ func lazyChoose(c *ctx, a []*node) Value {
 		for i := range a[1:] {
 			rows, cols = max(rows, choices[i+1].Rows), max(cols, choices[i+1].Cols)
 		}
-		out := newArr(rows, cols)
+		out := c.newArr(rows, cols)
 		for k := range out.V {
 			n, err := toNumber(c.noSpan(pick(ia, k/cols, k%cols)))
 			if err != nil {
@@ -1074,7 +1077,7 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
 	}
-	out := newArr(rows, cols)
+	out := c.newArr(rows, cols)
 	for i := 0; i < rows; i++ {
 		for j := 0; j < cols; j++ {
 			x := c.noSpan(pick(xa, i, j))

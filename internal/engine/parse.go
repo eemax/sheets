@@ -806,11 +806,15 @@ func (p *parser) arrayConst() (*node, error) {
 		case tRBrace:
 			rows = append(rows, row)
 			cols := len(rows[0])
-			a := newArr(len(rows), cols)
-			for i, r := range rows {
+			// A long first row followed by many short ones isn't an
+			// array. Check before allocating their bounding rectangle.
+			for _, r := range rows {
 				if len(r) != cols {
 					return nil, ErrSyntax
 				}
+			}
+			a := newArr(len(rows), cols)
+			for i, r := range rows {
 				copy(a.V[i*cols:], r)
 			}
 			return &node{kind: nArray, arr: a}, nil

@@ -265,7 +265,7 @@ func (c *ctx) keptArr(sheet string, a Area) *Arr {
 	if ks == nil {
 		return nil
 	}
-	out := newArr(rows, cols)
+	out := c.newArr(rows, cols)
 	for j, k := range ks {
 		for i, v := range k.rows(a.R1, a.R2) {
 			out.V[i*cols+j] = v
@@ -294,7 +294,8 @@ func (c *ctx) keptArr(sheet string, a Area) *Arr {
 
 // columnsOf gives all columns of an area, nil where one is not kept.
 func (e *Engine) columnsOf(sheet string, a Area, ahead bool) []*column {
-	if e.Plain || a.Rows() < keptFrom {
+	// Do not build (and hold on to) columns that cannot fit together.
+	if e.Plain || a.Rows() < keptFrom || a.Cols() > keptMost/a.Rows() {
 		return nil
 	}
 	ks, all := make([]*column, a.Cols()), true

@@ -141,6 +141,7 @@ func (c *ctx) ifWhere(n *node, i int, texts bool) (Value, bool) {
 			}
 		}
 	}
+	c.e.space.reserve(1, len(rows)+1)
 	vals := make([]Value, 0, len(rows)+1)
 	for _, r := range rows {
 		v := f.at(x, int(r))
@@ -186,7 +187,8 @@ func (c *ctx) filtered(n *node) (Value, bool) {
 	if len(rows) == 0 {
 		rows = []int32{0}
 	}
-	out, tests := newArr(len(rows), len(ks)), make([]Value, len(rows))
+	c.e.space.reserve(1, len(rows))
+	out, tests := c.newArr(len(rows), len(ks)), make([]Value, len(rows))
 	for i, r := range rows {
 		tests[i] = keep
 		for j, k := range ks {
@@ -307,6 +309,7 @@ func (c *ctx) aggregated(n *node) (Value, bool) {
 	if !ok || !f.value(x, true) {
 		return Value{}, false
 	}
+	c.e.space.reserve(1, len(rows)+1)
 	vals := make([]Value, 0, len(rows)+1)
 	for _, r := range rows {
 		v := f.at(x, int(r))

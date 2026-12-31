@@ -232,12 +232,12 @@ func (c *ctx) spread(v Value) *Arr {
 	}
 	if a.C2 == grid.MaxCols && a.Rows()*a.Cols() > 1<<21 {
 		c.unfollowed()
-		return newArr(1, 1)
+		return c.newArr(1, 1)
 	}
 	if k := c.keptArr(v.Ref.Sheet, a); k != nil {
 		return tailed(&Arr{Rows: k.Rows, Cols: k.Cols, V: k.V}, full)
 	}
-	out := newArr(a.Rows(), a.Cols())
+	out := c.newArr(a.Rows(), a.Cols())
 	if out.Full = full; full == out.Rows {
 		out.Full = 0
 	}
@@ -289,10 +289,11 @@ func (c *ctx) lengthened(a *Arr, rows int) *Arr {
 	if a.tailHas(isSpan) {
 		c.unfollowed()
 	}
-	out := &Arr{Rows: rows, Cols: a.Cols, Full: a.Full, V: make([]Value, 0, rows*a.Cols)}
-	out.V = append(out.V, a.V...)
-	for range rows - a.Rows {
-		out.V = append(out.V, last...)
+	out := c.newArr(rows, a.Cols)
+	out.Full = a.Full
+	copy(out.V, a.V)
+	for i := a.Rows; i < rows; i++ {
+		copy(out.V[i*a.Cols:], last)
 	}
 	return out
 }
@@ -325,9 +326,9 @@ func (a *Arr) height() int { return max(a.Rows, a.Full) }
 
 // cut is an array without its last row: what is left of a tail that counts
 // for nothing.
-func (a *Arr) cut() *Arr {
+func (a *Arr) cut(c *ctx) *Arr {
 	if a.Rows == 1 {
-		return newArr(1, a.Cols)
+		return c.newArr(1, a.Cols)
 	}
 	return &Arr{Rows: a.Rows - 1, Cols: a.Cols, V: a.V[:(a.Rows-1)*a.Cols]}
 }
@@ -413,7 +414,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 				}
 			}
 			others := append([]Value{}, vals...)
-			others[i] = arrOf(a.cut())
+			others[i] = arrOf(a.cut(c))
 			if a.Rows == 1 {
 				others[i] = arrOf(&Arr{Cols: a.Cols})
 			}
@@ -427,7 +428,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			return r, true
 		case "TOCOL", "TOROW":
 			if n, ok := opt(vals, 1); ok && (n.Kind == Number && (n.Num == 1 || n.Num == 3)) && !a.tailHas(func(y Value) bool { return y.Kind != Empty }) {
-				vals[i] = arrOf(a.cut()) // blanks left out
+				vals[i] = arrOf(a.cut(c)) // blanks left out
 				continue
 			}
 		case "CONCAT", "TEXTJOIN":
@@ -436,7 +437,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 				skips, _ = boolArg(vals, 1, true)
 			}
 			if skips && !a.tailHas(func(y Value) bool { return y.Kind != Empty && (y.Kind != Text || y.Str != "") }) {
-				vals[i] = arrOf(a.cut())
+				vals[i] = arrOf(a.cut(c))
 			} else {
 				vals[i] = arrOf(c.lengthened(a, min(a.Full, a.Rows+maxText+1)).solid()) // too long, as it is with them all
 			}
@@ -448,7 +449,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			switch {
 			case skipErr && !a.tailHas(func(y Value) bool { return y.Kind != Error && y.Kind != Text && y.Kind != Empty && y.Kind != Bool }),
 				!a.tailHas(func(y Value) bool { return y.Kind == Number || y.Kind == Error }):
-				vals[i] = arrOf(a.cut())
+				vals[i] = arrOf(a.cut(c))
 				continue
 			case !skipErr && a.tailHas(isError):
 				vals[i] = arrOf(a.solid())
@@ -468,7 +469,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			vals[i] = arrOf(a.solid())
 			continue
 		case !a.tailHas(isNumber):
-			vals[i] = arrOf(a.cut())
+			vals[i] = arrOf(a.cut(c))
 			continue
 		}
 		zero := !a.tailHas(func(y Value) bool { return y.Kind == Number && y.Num != 0 })
@@ -479,7 +480,8 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 				continue
 			}
 			if a.integers() {
-				b := &Arr{Rows: a.Rows, Cols: a.Cols, V: append([]Value{}, a.V...)}
+				b := c.newArr(a.Rows, a.Cols)
+				copy(b.V, a.V)
 				for k, y := range b.last() {
 					if y.Kind == Number {
 						b.last()[k].Num *= rest

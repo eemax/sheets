@@ -486,14 +486,7 @@ func init() {
 		if a[0].Kind == Error {
 			return a[0]
 		}
-		x := c.toArr(a[0])
-		out := newArr(x.Cols, x.Rows)
-		for i := 0; i < x.Rows; i++ {
-			for j := 0; j < x.Cols; j++ {
-				out.V[j*x.Rows+i] = x.At(i, j)
-			}
-		}
-		return arrOf(out)
+		return arrOf(c.transpose(c.toArr(a[0])))
 	}})
 	reg("SEQUENCE", &fnSpec{min: 1, max: 4, f: func(c *ctx, a []Value) Value {
 		r, err := numArg(a, 0, 1)
@@ -523,10 +516,10 @@ func init() {
 		if ri < 1 || ci < 1 {
 			return errv(ErrCalc)
 		}
-		if ri*ci > 1<<22 {
+		if ri > formulaValues/ci {
 			return unsupported("SEQUENCE makes more values than the sheets calculator holds")
 		}
-		out := newArr(ri, ci)
+		out := c.newArr(ri, ci)
 		for i := range out.V {
 			out.V[i] = num(start + float64(i)*step)
 		}
@@ -542,7 +535,7 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		items, n := slices(x, byCol)
+		items, n := c.slices(x, byCol)
 		same := &sameness{c: c}
 		keyOf := func(vs []Value) string { return same.key(vs...) }
 		count := map[string]int{}
@@ -562,7 +555,7 @@ func init() {
 		if len(keep) == 0 {
 			return errv(ErrCalc)
 		}
-		return arrOf(unslices(keep, n, byCol))
+		return arrOf(c.unslices(keep, n, byCol))
 	}})
 	reg("SORT", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
 		x := c.toArr(a[0])
@@ -597,8 +590,11 @@ func init() {
 		if len(orders) != 1 && len(orders) != len(idx) {
 			return errv(ErrValue)
 		}
-		items, n := slices(x, byCol)
+		items, n := c.slices(x, byCol)
 		var keys []sortKey
+		// Each requested key copies a whole column (or row), even
+		// when the same column is requested many times.
+		c.e.space.reserve(len(idx), len(items))
 		for i, k := range idx {
 			key := sortKey{order: orders[0]}
 			if len(orders) > 1 {
@@ -607,8 +603,9 @@ func init() {
 			if k < 1 || k > float64(n) {
 				return errv(ErrValue)
 			}
-			for _, it := range items {
-				key.vals = append(key.vals, it[int(k)-1])
+			key.vals = make([]Value, len(items))
+			for j, it := range items {
+				key.vals[j] = it[int(k)-1]
 			}
 			keys = append(keys, key)
 		}
@@ -653,7 +650,7 @@ func init() {
 			}
 			keys = append(keys, key)
 		}
-		items, n := slices(x, byCol)
+		items, n := c.slices(x, byCol)
 		return c.sorted(items, n, byCol, keys)
 	}})
 	reg("FILTER", &fnSpec{min: 2, max: 3, args: []argKind{aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
@@ -680,7 +677,7 @@ func init() {
 		default:
 			return errv(ErrValue)
 		}
-		items, n := slices(x, byCol)
+		items, n := c.slices(x, byCol)
 		var keep [][]Value
 		for i, it := range items {
 			v := c.noSpan(inc.V[i])
@@ -704,7 +701,7 @@ func init() {
 			}
 			return errv(ErrCalc)
 		}
-		out := unslices(keep, n, byCol)
+		out := c.unslices(keep, n, byCol)
 		if byCol && x.Full != 0 {
 			out = tailed(out, x.Full)
 		}
@@ -744,7 +741,7 @@ func init() {
 				r1 = min(r1, x.Rows-1)
 				r2 = x.Rows
 			}
-			out := newArr(r2-r1, c2-c1)
+			out := c.newArr(r2-r1, c2-c1)
 			for i := r1; i < r2; i++ {
 				for j := c1; j < c2; j++ {
 					out.V[(i-r1)*(c2-c1)+j-c1] = x.At(i, j)
@@ -761,7 +758,7 @@ func init() {
 	chooseLines := func(cols bool) *fnSpec {
 		return &fnSpec{min: 2, max: -1, args: []argKind{aArr, aRef}, f: func(c *ctx, a []Value) Value {
 			x := c.toArr(a[0])
-			items, n := slices(x, cols)
+			items, n := c.slices(x, cols)
 			var keep [][]Value
 			var which []Value
 			for _, v := range a[1:] { // each may be several: CHOOSEROWS(A1:B9,{3,1},9)
@@ -774,6 +771,7 @@ func init() {
 				if v.Arr.Rows > 1 && v.Arr.Cols > 1 {
 					return errv(ErrValue)
 				}
+				c.e.space.reserve(1, len(v.Arr.V))
 				which = append(which, v.Arr.V...)
 			}
 			for _, v := range which {
@@ -790,7 +788,7 @@ func init() {
 				}
 				keep = append(keep, items[i-1])
 			}
-			return arrOf(unslices(keep, n, cols))
+			return arrOf(c.unslices(keep, n, cols))
 		}}
 	}
 	reg("CHOOSECOLS", chooseLines(true))
@@ -813,7 +811,7 @@ func init() {
 			if rows > maxRows {
 				return errv(ErrNum)
 			}
-			out := newArr(rows, cols)
+			out := c.newArr(rows, cols)
 			for i := range out.V {
 				out.V[i] = errv(ErrNA)
 			}
@@ -878,9 +876,9 @@ func init() {
 			}
 			var out *Arr
 			if col {
-				out = newArr(len(vals), 1)
+				out = c.newArr(len(vals), 1)
 			} else {
-				out = newArr(1, len(vals))
+				out = c.newArr(1, len(vals))
 			}
 			copy(out.V, vals)
 			return arrOf(out)
@@ -911,28 +909,31 @@ func span(n, k int, take bool) (int, int) {
 	return 0, max(0, n+k)
 }
 
-// slices splits an array into rows (or columns, byCol).
-func slices(x *Arr, byCol bool) ([][]Value, int) {
-	var out [][]Value
-	if byCol {
-		for j := 0; j < x.Cols; j++ {
-			col := make([]Value, x.Rows)
-			for i := 0; i < x.Rows; i++ {
-				col[i] = x.At(i, j)
-			}
-			out = append(out, col)
+func (c *ctx) transpose(x *Arr) *Arr {
+	out := c.newArr(x.Cols, x.Rows)
+	for i := range x.Rows {
+		for j := range x.Cols {
+			out.V[j*x.Rows+i] = x.At(i, j)
 		}
-		return out, x.Rows
 	}
-	for i := 0; i < x.Rows; i++ {
-		out = append(out, append([]Value(nil), x.V[i*x.Cols:(i+1)*x.Cols]...))
+	return out
+}
+
+// slices splits an array into rows (or columns, byCol), for reading only.
+func (c *ctx) slices(x *Arr, byCol bool) ([][]Value, int) {
+	if byCol {
+		x = c.transpose(x)
+	}
+	out := make([][]Value, x.Rows)
+	for i := range out {
+		out[i] = x.V[i*x.Cols : (i+1)*x.Cols : (i+1)*x.Cols]
 	}
 	return out, x.Cols
 }
 
-func unslices(items [][]Value, n int, byCol bool) *Arr {
+func (c *ctx) unslices(items [][]Value, n int, byCol bool) *Arr {
 	if byCol {
-		out := newArr(n, len(items))
+		out := c.newArr(n, len(items))
 		for j, col := range items {
 			for i := 0; i < n && i < len(col); i++ {
 				out.V[i*len(items)+j] = col[i]
@@ -940,7 +941,7 @@ func unslices(items [][]Value, n int, byCol bool) *Arr {
 		}
 		return out
 	}
-	out := newArr(len(items), n)
+	out := c.newArr(len(items), n)
 	for i, row := range items {
 		copy(out.V[i*n:], row)
 	}
@@ -981,7 +982,7 @@ func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
 	for i, k := range order {
 		out[i] = items[k]
 	}
-	return arrOf(unslices(out, n, byCol))
+	return arrOf(c.unslices(out, n, byCol))
 }
 
 // sortCompare orders values as SORT does: numbers (to the last bit), text,
@@ -1110,15 +1111,15 @@ func indexFn(c *ctx, a []Value) Value {
 		if hasCol || along {
 			return x.At(r-1, col-1)
 		}
-		out := newArr(1, 1)
+		out := c.newArr(1, 1)
 		out.V[0] = x.At(r-1, col-1)
 		return arrOf(out)
 	case r > 0:
-		out := newArr(1, x.Cols)
+		out := c.newArr(1, x.Cols)
 		copy(out.V, x.V[(r-1)*x.Cols:r*x.Cols])
 		return arrOf(out)
 	case col > 0:
-		out := newArr(x.Rows, 1)
+		out := c.newArr(x.Rows, 1)
 		for i := 0; i < x.Rows; i++ {
 			out.V[i] = x.At(i, col-1)
 		}
@@ -1326,7 +1327,7 @@ func xlookup(c *ctx, a []Value) Value {
 		if r.Cols == 1 {
 			return r.At(i, 0)
 		}
-		out := newArr(1, r.Cols)
+		out := c.newArr(1, r.Cols)
 		copy(out.V, r.V[i*r.Cols:(i+1)*r.Cols])
 		return arrOf(out)
 	}
@@ -1336,7 +1337,7 @@ func xlookup(c *ctx, a []Value) Value {
 	if r.Rows == 1 {
 		return r.At(0, i)
 	}
-	out := newArr(r.Rows, 1)
+	out := c.newArr(r.Rows, 1)
 	for k := 0; k < r.Rows; k++ {
 		out.V[k] = r.At(k, i)
 	}
@@ -1552,7 +1553,7 @@ func (c *ctx) offsets(n *node) Value {
 	if !several {
 		return s.f(c, args)
 	}
-	out := newArr(rows, cols)
+	out := c.newArr(rows, cols)
 	for k := range out.V {
 		one := make([]Value, len(args))
 		for i, v := range args {

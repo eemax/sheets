@@ -23,6 +23,14 @@ type Book interface {
 	Name(name, sheet string) (string, bool)
 }
 
+// PresentBook can leave out empty cells when an aggregate reads a range.
+// EachPresent visits in row order, stopping when visit returns false. It
+// must include formulas, unknown cells and array results even where the
+// file stores no cell. If it cannot, it returns false without any visits.
+type PresentBook interface {
+	EachPresent(sheet string, a Area, visit func(row, col int) bool) bool
+}
+
 // SheetsBook is a Book that knows at once whether there is a sheet of a name. Extent may go
 // through all of its cells, which every reference with a sheet's name would ask for.
 type SheetsBook interface {
@@ -113,6 +121,7 @@ type Engine struct {
 	Plain bool
 
 	kept             kept
+	space            formulaSpace
 	work, look       int // see tick
 	late             bool
 	lowerOf, lowered string // see lower
@@ -248,16 +257,21 @@ func (e *Engine) parse(text string) (*node, error) {
 const parsedMost = 4096
 
 func (e *Engine) evalCell(sheet string, row, col int, text string) (v Value) {
-	defer func(naming, nested int) {
+	defer func(naming, nested int, previous formulaSpace) {
+		e.space = previous // a referenced formula has a budget of its own
 		switch p := recover(); p.(type) {
 		case nil:
 		case outOfTime:
 			e.naming, e.nested = naming, nested
 			v = unsupported(OutOfTime)
+		case outOfSpace:
+			e.naming, e.nested = naming, nested
+			v = unsupported(spaceWhy)
 		default:
 			panic(p)
 		}
-	}(e.naming, e.nested)
+	}(e.naming, e.nested, e.space)
+	e.space = formulaSpace{}
 	e.tick(1)
 	n, err := e.parse(text)
 	if err != nil {
@@ -329,7 +343,7 @@ func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill 
 		if refs(a) || a.has(func(x Value) bool { return x.Kind == Func }) {
 			// Elements that are references (INDEX over an array) show the
 			// values they refer to.
-			b := newArr(a.Rows, a.Cols)
+			b := c.newArr(a.Rows, a.Cols)
 			for i, x := range a.V {
 				if b.V[i] = c.child(false).scalar(x); x.Kind == Func {
 					b.V[i] = finalScalar(x)
@@ -571,6 +585,7 @@ func (c *ctx) evalNode(n *node) Value {
 				return errv(ErrValue)
 			}
 			sheet = v.Ref.Sheet
+			c.e.space.reserve(1, len(v.Ref.Areas))
 			areas = append(areas, v.Ref.Areas...)
 		}
 		return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: areas}}
@@ -710,7 +725,7 @@ func (c *ctx) toArr(v Value) *Arr {
 	case Ref:
 		r := v.Ref
 		if len(r.Areas) != 1 {
-			a := newArr(1, 1)
+			a := c.newArr(1, 1)
 			a.V[0] = errv(ErrValue)
 			return a
 		}
@@ -718,12 +733,12 @@ func (c *ctx) toArr(v Value) *Arr {
 		rows, cols := ar.Rows(), ar.Cols()
 		if rows <= 0 || cols <= 0 {
 			// Past the last cell filled: one row of blanks.
-			return newArr(1, max(cols, 1))
+			return c.newArr(1, max(cols, 1))
 		}
 		if a := c.keptArr(r.Sheet, ar); a != nil {
 			return a
 		}
-		a := newArr(rows, cols)
+		a := c.newArr(rows, cols)
 		for i := 0; i < rows; i++ {
 			for j := 0; j < cols; j++ {
 				a.V[i*cols+j] = c.cell(r.Sheet, ar.R1+i, ar.C1+j)
@@ -731,7 +746,7 @@ func (c *ctx) toArr(v Value) *Arr {
 		}
 		return a
 	}
-	a := newArr(1, 1)
+	a := c.newArr(1, 1)
 	a.V[0] = v
 	return a
 }
@@ -781,10 +796,33 @@ func isMulti(v Value) bool {
 // from a cell (where text and logical values are skipped by SUM and the
 // like) or was given directly.
 func (c *ctx) each(v Value, fn func(x Value, fromRef bool) bool) {
+	c.eachValue(v, false, fn)
+}
+
+// eachValue can skip blanks in a reference, never in an array: COUNTA
+// counts the latter. Read even the sparse cells through cell, for formulas,
+// cycles and unknowns, and stop at the same first error as a dense walk.
+func (c *ctx) eachValue(v Value, skipBlanks bool, fn func(x Value, fromRef bool) bool) {
 	switch v.Kind {
 	case Ref:
+		var b PresentBook
+		if skipBlanks && !c.e.Plain && !isExternal(v.Ref.Sheet) {
+			b, _ = c.e.book.(PresentBook)
+		}
 		for _, area := range v.Ref.Areas {
 			a := c.bounded(v.Ref.Sheet, area)
+			if b != nil && a.Rows()*a.Cols() >= keptFrom {
+				more := true
+				if b.EachPresent(v.Ref.Sheet, a, func(r, col int) bool {
+					more = fn(c.cell(v.Ref.Sheet, r, col), true)
+					return more
+				}) {
+					if !more {
+						return
+					}
+					continue
+				}
+			}
 			if ks := c.e.columnsOf(v.Ref.Sheet, a, false); ks != nil {
 				if !c.eachKept(ks, a, fn) {
 					return
@@ -833,7 +871,7 @@ func (c *ctx) eachKept(ks []*column, a Area, fn func(x Value, fromRef bool) bool
 func (c *ctx) lift1(v Value, fn func(Value) Value) Value {
 	if c.lifts(v) {
 		a := c.spread(v)
-		out := newArr(a.Rows, a.Cols)
+		out := c.newArr(a.Rows, a.Cols)
 		c.e.tick(len(a.V) / 4)
 		for i, x := range a.V {
 			if out.V[i] = unfollowedSpan; !isSpan(x) {
@@ -869,7 +907,7 @@ func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
 			return c.unfollowed()
 		}
 		rows, cols := max(x.Rows, y.Rows), max(x.Cols, y.Cols)
-		out := newArr(rows, cols)
+		out := c.newArr(rows, cols)
 		for i := 0; i < rows; i++ {
 			c.e.tick(cols/4 + i&3/3)
 			for j := 0; j < cols; j++ {
@@ -1073,6 +1111,7 @@ func (c *ctx) intersect(a, b Value) Value {
 		for _, y := range b.Ref.Areas {
 			ar := Area{max(x.R1, y.R1), max(x.C1, y.C1), min(x.R2, y.R2), min(x.C2, y.C2)}
 			if ar.R1 <= ar.R2 && ar.C1 <= ar.C2 {
+				c.e.space.reserve(1, 1)
 				out = append(out, ar)
 			}
 		}

@@ -25,7 +25,7 @@ func (c *ctx) collect(a []Value, all, skipErr bool, fn func(x float64)) *Value {
 			continue
 		}
 		all := all && v.Kind != Array
-		c.each(v, func(x Value, fromRef bool) bool {
+		c.eachValue(v, true, func(x Value, fromRef bool) bool {
 			switch x.Kind {
 			case Number:
 				fn(x.Num)
@@ -72,7 +72,10 @@ func (c *ctx) collect(a []Value, all, skipErr bool, fn func(x float64)) *Value {
 
 func (c *ctx) numbers(a []Value, all bool) ([]float64, *Value) {
 	var xs []float64
-	err := c.collect(a, all, false, func(x float64) { xs = append(xs, x) })
+	err := c.collect(a, all, false, func(x float64) {
+		c.e.space.reserve(1, 1)
+		xs = append(xs, x)
+	})
 	return xs, err
 }
 
@@ -102,8 +105,8 @@ func sum(xs []float64) float64 {
 
 // ofCells is what a function that reads cells alone gives for an array:
 // #VALUE! for each of its values.
-func ofCells(a *Arr) Value {
-	out := newArr(a.Rows, a.Cols)
+func (c *ctx) ofCells(a *Arr) Value {
+	out := c.newArr(a.Rows, a.Cols)
 	for i := range out.V {
 		out.V[i] = errv(ErrValue)
 	}
@@ -129,7 +132,13 @@ func variance(xs []float64, sample bool) Value {
 }
 
 func init() {
-	reg("SUM", aggregate(false, func(xs []float64) Value { return num(sum(xs)) }))
+	reg("SUM", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		var t total
+		if err := c.collect(a, false, false, t.add); err != nil {
+			return *err
+		}
+		return num(t.sum())
+	}})
 	reg("SUMSQ", aggregate(false, func(xs []float64) Value {
 		s := 0.0
 		for _, x := range xs {
@@ -165,6 +174,7 @@ func init() {
 			if v.Kind == Array {
 				for _, x := range v.Arr.V {
 					if x.Kind == Text {
+						c.e.space.reserve(1, 1)
 						xs = append(xs, 0)
 					}
 				}
@@ -313,7 +323,7 @@ func init() {
 			if isMissing(v) {
 				continue
 			}
-			c.each(v, func(x Value, fromRef bool) bool {
+			c.eachValue(v, true, func(x Value, fromRef bool) bool {
 				switch x.Kind {
 				case Number:
 					n++
@@ -339,7 +349,7 @@ func init() {
 			if isMissing(v) {
 				continue
 			}
-			c.each(v, func(x Value, fromRef bool) bool {
+			c.eachValue(v, true, func(x Value, fromRef bool) bool {
 				// An array's blanks count, a range's do not:
 				// COUNTA(TOCOL(D1:D3)) is 3.
 				if x.Kind != Empty || !fromRef || v.Kind == Array {
@@ -352,7 +362,7 @@ func init() {
 	}})
 	reg("COUNTBLANK", &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
 		if a[0].Kind == Array {
-			return ofCells(a[0].Arr)
+			return c.ofCells(a[0].Arr)
 		}
 		if a[0].Kind == Error {
 			return a[0]
@@ -366,7 +376,7 @@ func init() {
 			total += ar.Rows() * ar.Cols()
 		}
 		filled := 0
-		c.each(a[0], func(x Value, _ bool) bool {
+		c.eachValue(a[0], true, func(x Value, _ bool) bool {
 			if x.Kind == Text && x.Str == "" {
 				n++
 			}
@@ -694,7 +704,7 @@ func init() {
 		if x.Cols != y.Rows {
 			return errv(ErrValue)
 		}
-		out := newArr(x.Rows, y.Cols)
+		out := c.newArr(x.Rows, y.Cols)
 		for i := 0; i < x.Rows; i++ {
 			for j := 0; j < y.Cols; j++ {
 				s := 0.0
@@ -720,6 +730,7 @@ func init() {
 		var bins []float64
 		c.each(a[1], func(x Value, _ bool) bool {
 			if x.Kind == Number {
+				c.e.space.reserve(1, 1)
 				bins = append(bins, x.Num)
 			}
 			return true
@@ -738,7 +749,7 @@ func init() {
 			counts[i], below = float64(upTo-below), upTo
 		}
 		counts[len(bins)] = float64(len(data) - below)
-		out := newArr(len(counts), 1)
+		out := c.newArr(len(counts), 1)
 		for i, n := range counts {
 			out.V[i] = num(n)
 		}
@@ -780,7 +791,7 @@ func init() {
 	}})
 	reg("COUNTIF", &fnSpec{min: 2, max: 2, args: []argKind{aRef, aRef}, f: func(c *ctx, a []Value) Value {
 		if a[0].Kind == Array && !isMulti(a[1]) {
-			return ofCells(a[0].Arr)
+			return c.ofCells(a[0].Arr)
 		}
 		return ifs(c, "count", Value{}, a[0:1], a[1:2])
 	}})
@@ -1273,6 +1284,7 @@ func divisors(f func(xs []float64) Value) *fnSpec {
 				if bad = err; bad != nil {
 					return false
 				}
+				c.e.space.reserve(1, 1)
 				xs = append(xs, math.Trunc(n))
 				return true
 			})
@@ -1368,7 +1380,7 @@ type leaving struct {
 // left reads an area without the cells left out, which are blank.
 func (c *ctx) left(sheet string, area Area, without leaving) *Arr {
 	ar := c.bounded(sheet, area)
-	sub := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
+	sub := c.newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
 	book, ok := c.e.book.(HiddenBook)
 	// A filter in use makes SUBTOTAL(9) leave out every hidden row of the
 	// sheet, those hidden by hand and those outside the filter too.
@@ -1513,7 +1525,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 	names := map[int]string{14: "LARGE", 15: "SMALL", 16: "PERCENTILE.INC", 17: "QUARTILE.INC", 18: "PERCENTILE.EXC", 19: "QUARTILE.EXC"}
 	if isMulti(a[3]) {
 		ka := c.toArr(a[3])
-		out := newArr(ka.Rows, ka.Cols)
+		out := c.newArr(ka.Rows, ka.Cols)
 		for i, kv := range ka.V {
 			out.V[i] = fns[names[fi]].f(c, []Value{data, kv})
 		}
@@ -1543,7 +1555,7 @@ func (c *ctx) leave(v Value, without leaving) Value {
 		return v
 	}
 	a := c.toArr(v)
-	out := newArr(a.Rows, a.Cols)
+	out := c.newArr(a.Rows, a.Cols)
 	for i, x := range a.V {
 		if x.Kind != Error {
 			out.V[i] = x

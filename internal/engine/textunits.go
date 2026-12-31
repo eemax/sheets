@@ -126,6 +126,8 @@ func delimitersOf(c *ctx, v Value) (d delimiters, bad *Value) {
 		if s == "" {
 			d.empty = true
 		} else {
+			c.e.space.reserve(1, 1)
+			c.e.space.addText(4 * len(s))
 			d.texts = append(d.texts, []rune(s))
 		}
 		return true
@@ -344,7 +346,7 @@ func textSplit(c *ctx, a []Value) Value {
 	if cols == 0 {
 		return errv(ErrCalc)
 	}
-	out := newArr(len(grid), cols)
+	out := c.newArr(len(grid), cols)
 	for i := range grid {
 		for j := 0; j < cols; j++ {
 			v := pad

@@ -244,21 +244,21 @@ func (c *ctx) source(n *node) (s source, bad Value, ok bool) {
 }
 
 // at is one element.
-func (s source) at(r, c int) Value {
+func (s source) at(c *ctx, r, col int) Value {
 	switch s.v.Kind {
 	case Array:
-		return s.v.Arr.At(r, c)
+		return s.v.Arr.At(r, col)
 	case Ref:
-		return s.part(r, c, r, c)
+		return s.part(c, r, col, r, col)
 	}
 	return s.v
 }
 
 // part is some of its rows or columns.
-func (s source) part(r1, c1, r2, c2 int) Value {
+func (s source) part(c *ctx, r1, c1, r2, c2 int) Value {
 	switch s.v.Kind {
 	case Array:
-		out := newArr(r2-r1+1, c2-c1+1)
+		out := c.newArr(r2-r1+1, c2-c1+1)
 		for i := range out.V {
 			out.V[i] = s.v.Arr.At(r1+i/out.Cols, c1+i%out.Cols)
 		}
@@ -394,7 +394,7 @@ func lazyMap(c *ctx, a []*node) Value {
 		r, col, short := i/cols, i%cols, false
 		for k, s := range from {
 			if short = short || r >= s.rows || col >= s.cols; !short {
-				args[k] = s.at(r, col)
+				args[k] = s.at(c, r, col)
 			}
 		}
 		if out.V[i] = errv(ErrNA); short {
@@ -417,7 +417,7 @@ func (c *ctx) sheetful(rows, cols int) *Arr {
 		c.fail(unsupported("it makes more values than the sheets calculator holds"))
 		return nil
 	}
-	return newArr(rows, cols)
+	return c.newArr(rows, cols)
 }
 
 // lazyReduce is REDUCE, and SCAN, which gives each step. With no value to
@@ -446,7 +446,7 @@ func lazyReduce(c *ctx, a []*node, steps bool) Value {
 		acc = c.child(true).eval(a[0])
 	}
 	for i := range s.rows * s.cols {
-		x := s.at(i/s.cols, i%s.cols)
+		x := s.at(c, i/s.cols, i%s.cols)
 		if i == 0 && first {
 			acc = x
 		} else {
@@ -479,16 +479,18 @@ func lazyBy(c *ctx, a []*node, byRow bool) Value {
 	if !ok {
 		return bad
 	}
-	out := newArr(1, s.cols)
+	var out *Arr
 	if byRow {
-		out = newArr(s.rows, 1)
+		out = c.newArr(s.rows, 1)
+	} else {
+		out = c.newArr(1, s.cols)
 	}
 	for i := range out.V {
 		var x Value
 		if byRow {
-			x = s.part(i, 0, i, s.cols-1)
+			x = s.part(c, i, 0, i, s.cols-1)
 		} else {
-			x = s.part(0, i, s.rows-1, i)
+			x = s.part(c, 0, i, s.rows-1, i)
 		}
 		if out.V[i], ok = c.element(c.apply(f, x)); !ok {
 			return errv(ErrCalc)
