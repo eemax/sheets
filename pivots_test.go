@@ -64,6 +64,7 @@ func TestPivotAges(t *testing.T) {
 		stale, unknown bool
 	}{
 		{pivotRecords, false, false},
+		{strings.Replace(pivotRecords, `<x v="1"/>`, `<s v="north"/>`, 1), false, false},
 		{strings.Replace(pivotRecords, `v="8"`, `v="9"`, 1), true, false},
 		{strings.Replace(pivotRecords, `v="1"`, `v="0"`, 1), true, false},
 		{strings.Replace(pivotRecords, `v="1"`, `v="3"`, 1), false, true},
@@ -138,4 +139,37 @@ func TestPivotInvalid(t *testing.T) {
 	if ps, err := w.Pivots(); err != nil || len(ps) != 1 || !ps[0].Stale || ps[0].Unknown != "" {
 		t.Fatalf("invalid cache: %+v %v", ps, err)
 	}
+}
+
+// Excel can give differently cased labels the same shared item, and
+// represent the blank tail of a whole column by a single missing item.
+func TestPivotSharedItems(t *testing.T) {
+	b := pivotData(t, pivotRecords)
+	cache := "xl/pivotCache/pivotCacheDefinition1.xml"
+	b = editPart(t, b, cache, func(s string) string {
+		s = strings.Replace(s, `ref="A1:B3"`, `ref="A1:B1048576"`, 1)
+		s = strings.Replace(s, `recordCount="2"`, `recordCount="3"`, 1)
+		return strings.Replace(s, `<s v="West"/><s v="North"/>`, `<s v="North"/><m/>`, 1)
+	})
+	b = editPart(t, b, "xl/pivotCache/pivotCacheRecords1.xml", func(s string) string {
+		s = strings.Replace(s, `count="2"`, `count="3"`, 1)
+		return strings.Replace(s, pivotRecords, `<r><x v="0"/><n v="2"/></r><r><x v="0"/><n v="8"/></r><r><x v="1"/><m/></r>`, 1)
+	})
+	w, err := Open("Sales.xlsx", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(book *Workbook, stale bool) {
+		t.Helper()
+		if ps, err := book.Pivots(); err != nil || len(ps) != 1 || ps[0].Stale != stale || ps[0].Unknown != "" {
+			t.Fatalf("want stale=%t: %+v %v", stale, ps, err)
+		}
+	}
+	check(w, true) // West is not North
+	check(run(t, w, "set", "Sheet1!A3", "North").After, false)
+	match := run(t, w, "set", "Sheet1!A3", "north").After
+	check(match, false)
+	check(run(t, match, "set", "Sheet1!C500", "9").After, false)
+	check(run(t, match, "set", "Sheet1!B500", "0").After, true)
+	check(run(t, match, "set", "Sheet1!B4", "0").After, true)
 }

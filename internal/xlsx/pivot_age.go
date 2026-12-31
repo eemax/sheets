@@ -140,6 +140,7 @@ func (v pivotItem) cell(field pivotField, date1904 bool) (grid.Cell, bool) {
 func comparePivot(d *xml.Decoder, fields []pivotField, sh *grid.Sheet, cells grid.Range, date1904 bool) (bool, string) {
 	const unread = "cannot compare the saved pivot records"
 	row := cells.R1
+	blank := false
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -161,20 +162,43 @@ func comparePivot(d *xml.Decoder, fields []pivotField, sh *grid.Sheet, cells gri
 			if d.DecodeElement(&record, &x) != nil || len(record.Values) != len(fields) {
 				return false, unread
 			}
+			blank = true
 			for i, v := range record.Values {
 				a, ok := v.cell(fields[i], date1904)
 				b := sh.Get(row, cells.C1+i)
 				if !ok || b.Pending {
 					return false, unread
 				}
-				if a.Kind != b.Kind || a.Text != b.Text || a.Num != b.Num || a.Bool != b.Bool {
+				blank = blank && a.Kind == grid.Empty
+				// A shared item can stand for several spellings of
+				// the same label. Case alone does not split a group.
+				if a.Kind != b.Kind || a.Num != b.Num || a.Bool != b.Bool ||
+					a.Text != b.Text && (a.Kind != grid.Text || !strings.EqualFold(a.Text, b.Text)) {
 					return true, ""
 				}
 			}
 		case xml.EndElement:
-			if x.Name.Local == "pivotCacheRecords" {
+			if x.Name.Local != "pivotCacheRecords" {
+				continue
+			}
+			if row == cells.R2 || !blank || !cells.OpenDown() {
 				return row != cells.R2, ""
 			}
+			// For whole columns, one blank record can stand for
+			// the rest of the sheet. Check only occupied cells.
+			cells.R1 = row + 1
+			stale, unknown := false, ""
+			sh.Each(cells, func(_, _ int, c *grid.Cell) {
+				if c.Pending {
+					unknown = unread
+				} else if c.Kind != grid.Empty {
+					stale = true
+				}
+			})
+			if stale {
+				return true, ""
+			}
+			return false, unknown
 		}
 	}
 }
