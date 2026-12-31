@@ -24,7 +24,7 @@ cp protected.xlsx b.xlsx
 exec sheets set b.xlsx Plan!B3 9 Plan!D3 seen Plan!F9 more Free!A2 pencil
 ! stdout 'protected'
 exec sheets style b.xlsx Plan!B2:B4 bold
-! stdout 'protected'
+stdout '^warning: Plan is protected, and Excel would refuse this edit: cells may not be formatted$'
 exec sheets set b.xlsx Plan!D4 seen Plan!G9 more
 stdout 'refuse this edit: 2 cells are locked \(D4, G9\)$'
 
