@@ -1088,3 +1088,42 @@ func TestAfterLastRichString(t *testing.T) {
 		}
 	}
 }
+
+// A slot left empty by a copy and validation IDs on a filtered sheet
+// must survive a second save in either editor and in a batch.
+func TestSavedAfterCopyOrFilter(t *testing.T) {
+	for _, tc := range []struct {
+		file  string
+		steps [][][]string
+	}{
+		{"internal/fuzz/testdata/pool/xlsxwriter-01.xlsx", [][][]string{
+			{{"copy", "Calc!C4", "Calc!B1"}},
+			{{"style", "Calc!C:C", "wrap", "border=outline:medium:red"}, {"set", "Calc!F1:F5", "=A1-Data!D1"}},
+			{{"cols", "insert", "Data!AM:AM", "-n", "3"}},
+		}},
+		{"internal/xlsx/testdata/edits/calc-excel.xlsx", [][][]string{
+			{{"filter", "FGrow!A2:J18", "E not blank"}, {"set", "FGrow!F2", "FALSE"}, {"style", "FCols!B9", "underline"}, {"set", "FAbove!B4", "232.125"}},
+		}},
+	} {
+		data, err := os.ReadFile(tc.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := samenessRun{start: startBook{name: "saved.xlsx", data: data}, disk: true}
+		for i, steps := range tc.steps {
+			s := samenessStep{from: i, save: true}
+			for _, words := range steps {
+				s.cmds = append(s.cmds, sheets.Command{Words: words})
+			}
+			p.steps = append(p.steps, s)
+		}
+		if d := p.judge(&samenessCounts{}); d != nil {
+			t.Errorf("%s: %s", tc.file, d.what)
+		}
+		for _, v := range p.want {
+			if v.err != nil {
+				t.Error(v.err)
+			}
+		}
+	}
+}

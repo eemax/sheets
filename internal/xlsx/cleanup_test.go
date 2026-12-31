@@ -65,7 +65,7 @@ func TestLeftoversFromAnotherWriter(t *testing.T) {
 	must(t, err)
 	o, err := openPackage(out)
 	must(t, err)
-	for key, want := range map[string]string{"xl/sharedstrings.xml": "<si><r><t>alive</t></r></si><!--keep--><si/>", "docprops/app.xml": "NamedPart</vt:lpstr><vt:lpstr>Sheet1"} {
+	for key, want := range map[string]string{"xl/sharedstrings.xml": "<si><r><t>alive</t></r></si><!--keep--><si></si>", "docprops/app.xml": "NamedPart</vt:lpstr><vt:lpstr>Sheet1"} {
 		b, err := o.p.raw(key)
 		must(t, err)
 		if bytes.Contains(b, []byte("expired")) || !bytes.Contains(b, []byte(want)) {

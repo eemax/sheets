@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ type setting struct {
 var sheetSettings = map[string]setting{
 	"sheetProtection": {whole: true}, "sheetCalcPr": {whole: true},
 	"sheetPr": {}, "tabColor": {own: "rgb theme indexed"}, "outlinePr": {}, "pageSetUpPr": {}, "sheetView": {}, "sheetFormatPr": {},
-	"dataValidations": {lost: "disablePrompts xWindow yWindow"}, "dataValidation": {lost: "imeMode"}, "printOptions": {}, "ignoredError": {}, "pageSetup": {}, "headerFooter": {}, "customSheetView": {},
+	"dataValidations": {lost: "disablePrompts xWindow yWindow"}, "dataValidation": {lost: "imeMode", made: "allowBlank"}, "printOptions": {}, "ignoredError": {}, "pageSetup": {}, "headerFooter": {}, "customSheetView": {},
 }
 
 var bookSettings = map[string]setting{
@@ -253,7 +254,20 @@ func (pt *patches) sheetSettings(b []byte, sheet string) []byte {
 		return at
 	}
 	mid := b[len(head) : len(b)-len(tail)]
-	head, tail = settingsBack(wasHead, head, sheetSettings, anyOf, anyOf), settingsBack(wasTail, tail, sheetSettings, moved, over)
+	head = settingsBack(wasHead, head, sheetSettings, anyOf, anyOf)
+	// Preserve the identity of a validation on its own sheet, never
+	// duplicating it on a copy or inventing a namespace binding.
+	settings := sheetSettings
+	if !w.copied && bytes.Contains(wasTail, []byte("xr:uid")) {
+		ns := []byte(`xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"`)
+		if bytes.Contains(worksheetTag.Find(wasHead), ns) && bytes.Contains(worksheetTag.Find(head), ns) {
+			settings = maps.Clone(sheetSettings)
+			dv := settings["dataValidation"]
+			dv.lost += " xr:uid"
+			settings["dataValidation"] = dv
+		}
+	}
+	tail = settingsBack(wasTail, tail, settings, moved, over)
 	if setup := pageSetupTag.Find(wasTail); setup != nil && w.copied && !pageSetupTag.Match(tail) {
 		// Excelize copies a sheet without. The printer's own settings stay with the first.
 		tag := []byte("<pageSetup")

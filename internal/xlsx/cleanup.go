@@ -227,7 +227,11 @@ func (o *opening) cleanTexts(parts map[string][]byte, shared []byte) error {
 		// Retain slots, not their contents. Rewriting the indices instead
 		// would touch every later string in every sheet, even untouched ones.
 		if index >= len(used) || !used[index] {
-			blank := "<" + string(x.qualified) + "/>"
+			// Use the full editor's spelling. Otherwise the next edit
+			// can appear to change this slot until the final cleanup,
+			// too late for a held run to recognize a no-op.
+			name := string(x.qualified)
+			blank := "<" + name + "></" + name + ">"
 			if string(shared[from:end]) != blank {
 				out = append(out, shared[last:from]...)
 				out = append(out, blank...)
