@@ -3,6 +3,7 @@ package diff
 import (
 	"sort"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -35,7 +36,7 @@ type columnSide struct {
 	head       []string // the heading's key, "" for none (0-based)
 	headRow    []int    // and its row
 	at         map[string]int
-	bags       []map[uint64]int
+	bags       []map[string]int
 	sizes      []int
 	filled     map[int]bool // the columns with a cell in them (1-based), once asked for
 }
@@ -74,7 +75,7 @@ func headingRow(x side, rows, cols int) (row int, texts []int) {
 
 func newColumnSide(x side, rows, cols int) *columnSide {
 	c := &columnSide{x: x, rows: rows, cols: cols, head: make([]string, cols), headRow: make([]int, cols),
-		at: map[string]int{}, bags: make([]map[uint64]int, cols), sizes: make([]int, cols)}
+		at: map[string]int{}, bags: make([]map[string]int, cols), sizes: make([]int, cols)}
 	row, texts := headingRow(x, rows, cols)
 	for k, r := range texts {
 		c.headRow[k] = r // the first text, for want of better
@@ -119,9 +120,9 @@ func (c *columnSide) has(head string) bool {
 }
 
 // bag counts what a column holds but its heading.
-func (c *columnSide) bag(k int) map[uint64]int {
+func (c *columnSide) bag(k int) map[string]int {
 	if c.bags[k] == nil {
-		m := map[uint64]int{}
+		m := map[string]int{}
 		if c.filled == nil {
 			c.filled = Columns(c.x.s)
 		}
@@ -134,7 +135,7 @@ func (c *columnSide) bag(k int) map[uint64]int {
 				continue
 			}
 			if v := c.x.key(r, k+1); v != "" {
-				m[hash(v)]++
+				m[v]++
 				c.sizes[k]++
 			}
 		}
@@ -349,12 +350,12 @@ func alignColumns(A, B side, ra, rb, ca, cb int, lostRefs bool, not map[[2]int]b
 // first values, the same or mostly alike (blank ones among them).
 func gapColumns(a, b *columnSide, known [][2]int, outA, outB map[int]bool, lostRefs bool, not map[[2]int]bool) []step {
 	ha, hb := firstValues(a.x, a.rows, a.cols), firstValues(b.x, b.rows, b.cols)
-	sign := func(heads [][]string, out map[int]bool, alone string) []uint64 {
-		s := make([]uint64, len(heads))
+	sign := func(heads [][]string, out map[int]bool, alone string) []string {
+		s := make([]string, len(heads))
 		for c, h := range heads {
-			s[c] = hash(h[:min(3, len(h))]...)
+			s[c] = engine.RowKey(h[:min(3, len(h))]...)
 			if out[c] {
-				s[c] = hash(alone, h[0]) // it is paired elsewhere
+				s[c] = engine.RowKey(alone, h[0]) // it is paired elsewhere
 			}
 		}
 		return s

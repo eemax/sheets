@@ -3,6 +3,7 @@ package diff
 import (
 	"strconv"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -57,8 +58,8 @@ func (x side) heldCols() map[int]bool {
 
 // rowSigs describes each row of a side over some columns, for alignment,
 // and tells which rows are blank there.
-func rowSigs(x side, rows int, cols [][2]int, pick int) ([]uint64, []bool) {
-	out := make([]uint64, rows)
+func rowSigs(x side, rows int, cols [][2]int, pick int) ([]string, []bool) {
+	out := make([]string, rows)
 	blank := make([]bool, rows)
 	parts := make([]string, len(cols))
 	for r := 1; r <= rows; r++ {
@@ -67,7 +68,7 @@ func rowSigs(x side, rows int, cols [][2]int, pick int) ([]uint64, []bool) {
 			parts[k] = x.key(r, p[pick])
 			empty = empty && parts[k] == ""
 		}
-		out[r-1], blank[r-1] = hash(parts...), empty
+		out[r-1], blank[r-1] = engine.RowKey(parts...), empty
 	}
 	return out, blank
 }
@@ -232,8 +233,8 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) (sheetAlign, [][2]int
 		}
 		return false
 	}
-	sig := func(x side, rows, pick int, alone []map[int]bool) []uint64 {
-		out := make([]uint64, rows)
+	sig := func(x side, rows, pick int, alone []map[int]bool) []string {
+		out := make([]string, rows)
 		parts := make([]string, len(still)+len(movingCols))
 		for r := 1; r <= rows; r++ {
 			for k, p := range still {
@@ -245,7 +246,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) (sheetAlign, [][2]int
 					parts[len(still)+k] = "alone" + strconv.Itoa(pick)
 				}
 			}
-			out[r-1] = hash(parts...)
+			out[r-1] = engine.RowKey(parts...)
 		}
 		return out
 	}
@@ -302,11 +303,11 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) (sheetAlign, [][2]int
 // distinct tells whether a row moved holds what only one row holds in each
 // version: a sort, not a value changed to one that other rows hold too (in
 // a column of repeated values, any change pairs with some other row).
-func distinct(a, b []uint64, moved [][2]int) bool {
+func distinct(a, b []string, moved [][2]int) bool {
 	if len(moved) == 0 {
 		return false
 	}
-	count := map[uint64][2]int{}
+	count := map[string][2]int{}
 	for _, h := range a {
 		c := count[h]
 		c[0]++

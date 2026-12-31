@@ -1685,29 +1685,27 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 	sh := r.s.sheet(r.sheet)
 	seen := map[string]bool{}
 	var dups []int
+	fields := make([]string, len(keys))
 	for row := first; row <= area.R2; row++ {
-		var key strings.Builder
 		missing := false
-		for _, c := range keys {
+		for i, c := range keys {
 			v := r.s.cellValue(sh, row, c)
 			if v != nil && v.Pending {
 				missing = true
 				continue
 			}
-			if v != nil {
-				key.WriteString(strings.ToLower(grid.Display(v, grid.Format{}, false)))
-			}
-			key.WriteByte(0)
+			fields[i] = engine.CellKey(v)
 		}
 		if missing {
 			// Even with --leave-out-unknown, never equate two missing keys.
 			r.s.dependent = true
 			continue
 		}
-		if seen[key.String()] {
+		key := engine.RowKey(fields...)
+		if seen[key] {
 			dups = append(dups, row)
 		}
-		seen[key.String()] = true
+		seen[key] = true
 	}
 	name := r.s.sheetName(r.sheet)
 	// From the bottom, a run of rows at a time.

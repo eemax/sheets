@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -163,7 +164,7 @@ func keyRows(A, B side, ra, rb int, cols [][2]int, heads [2]int, matches [][2]in
 		}
 		w := 1 / float64(max(h.allA, h.allB, 1))
 		w *= varied[c]
-		if strings.HasPrefix(k, textKey) {
+		if engine.IsTextKey(k) {
 			w *= 2
 		}
 		if c == key && h.allA == 1 && h.allB == 1 {

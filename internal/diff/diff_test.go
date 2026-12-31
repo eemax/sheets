@@ -7,13 +7,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-func seq(s string) []uint64 {
-	out := make([]uint64, len(s))
-	for i, c := range s {
-		out[i] = uint64(c)
-	}
-	return out
-}
+func seq(s string) []string { return strings.Split(s, "") }
 
 func TestAlign(t *testing.T) {
 	m := align(seq("abcdef"), seq("abXcdeYf"))

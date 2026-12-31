@@ -437,7 +437,7 @@ func textKeys(s string) (sure, maybe string) {
 		b.WriteRune(e.r)
 		b.WriteString(e.accents)
 		if e.variant {
-			b.WriteByte(1)
+			b.WriteByte(0xff) // cannot be a byte of the text itself (UTF-8)
 		}
 		if e.class != classHidden {
 			m.WriteRune(e.r)

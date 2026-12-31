@@ -9,13 +9,13 @@ import "sort"
 
 // align returns matched index pairs (i into a, j into b), increasing in
 // both.
-func align(a, b []uint64) [][2]int {
+func align(a, b []string) [][2]int {
 	var out [][2]int
 	alignRange(a, b, 0, len(a), 0, len(b), &out)
 	return out
 }
 
-func alignRange(a, b []uint64, a1, a2, b1, b2 int, out *[][2]int) {
+func alignRange(a, b []string, a1, a2, b1, b2 int, out *[][2]int) {
 	// Common prefix and suffix.
 	for a1 < a2 && b1 < b2 && a[a1] == b[b1] {
 		*out = append(*out, [2]int{a1, b1})
@@ -52,9 +52,9 @@ func alignRange(a, b []uint64, a1, a2, b1, b2 int, out *[][2]int) {
 
 // uniqueAnchors finds values occurring exactly once in each range and
 // keeps the longest run of them that is increasing in both.
-func uniqueAnchors(a, b []uint64, a1, a2, b1, b2 int) [][2]int {
+func uniqueAnchors(a, b []string, a1, a2, b1, b2 int) [][2]int {
 	type seen struct{ na, nb, ia, ib int }
-	m := map[uint64]*seen{}
+	m := map[string]*seen{}
 	for i := a1; i < a2; i++ {
 		s := m[a[i]]
 		if s == nil {
@@ -117,7 +117,7 @@ func longestIncreasing(pairs [][2]int) [][2]int {
 
 // lcsSmall aligns a gap without unique anchors by longest common
 // subsequence, when it is small enough; larger gaps stay unmatched.
-func lcsSmall(a, b []uint64, a1, a2, b1, b2 int, out *[][2]int) {
+func lcsSmall(a, b []string, a1, a2, b1, b2 int, out *[][2]int) {
 	n, m := a2-a1, b2-b1
 	if n*m > 1_000_000 {
 		return
@@ -213,12 +213,12 @@ func pairUpSkipping(na, nb int, matches [][2]int, similar func(i, j int) bool, s
 // in its place (placed: paired, but not in the others' order). Blank rows
 // never move. keyed gives the pairs of the rows still left over, given those
 // known: rows that changed, known by their keys; nil for none.
-func findMoves(a, b []uint64, matches [][2]int, blankA, blankB []bool, keyed func(known [][2]int) [][2]int) (inOrder, moved, placed [][2]int) {
+func findMoves(a, b []string, matches [][2]int, blankA, blankB []bool, keyed func(known [][2]int) [][2]int) (inOrder, moved, placed [][2]int) {
 	inA, inB := make([]bool, len(a)), make([]bool, len(b))
 	for _, m := range matches {
 		inA[m[0]], inB[m[1]] = true, true
 	}
-	free := map[uint64][]int{}
+	free := map[string][]int{}
 	for i := range a {
 		if !inA[i] && !blankA[i] {
 			free[a[i]] = append(free[a[i]], i)
@@ -289,7 +289,7 @@ const lookAhead = 64
 // lines unique in both versions, so rows that repeat (and gaps too large to
 // align line by line) are left to it; without it, move detection would pair
 // repeated rows far apart.
-func fillGaps(a, b []uint64, matches [][2]int) [][2]int {
+func fillGaps(a, b []string, matches [][2]int) [][2]int {
 	var out [][2]int
 	pi, pj := 0, 0
 	gap := func(i2, j2 int) {

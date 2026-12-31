@@ -23,24 +23,9 @@ type sameness struct {
 func (s *sameness) key(vs ...Value) string {
 	var b, m strings.Builder
 	for _, v := range vs {
-		b.WriteByte(byte(v.Kind))
-		m.WriteByte(byte(v.Kind))
-		switch v.Kind {
-		case Number:
-			t := strconv.FormatFloat(v.Num+0, 'g', -1, 64)
-			b.WriteString(t)
-			m.WriteString(t)
-		case Text:
-			k, l := textKeys(v.Str)
-			b.WriteString(k)
-			m.WriteString(l)
-		default:
-			t, _ := toText(v)
-			b.WriteString(t + v.Str)
-			m.WriteString(t + v.Str)
-		}
-		b.WriteByte(0)
-		m.WriteByte(0)
+		k, maybe := valueKeys(v)
+		addField(&b, k)
+		addField(&m, maybe)
 	}
 	k := b.String()
 	if was, ok := s.maybe[m.String()]; ok && was != k {

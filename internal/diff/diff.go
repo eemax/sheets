@@ -6,7 +6,6 @@ package diff
 
 import (
 	"fmt"
-	"hash/fnv"
 	"maps"
 	"math"
 	"regexp"
@@ -796,20 +795,7 @@ func (x side) key(row, col int) string {
 			c = &shifted
 		}
 	}
-	// (Rows alike but in the last digits pair: compare tells them apart.)
-	return strconv.Itoa(int(c.Kind)) + ":" + grid.Display(c, grid.Format{}, false)
-}
-
-// textKey begins the key of a text typed in.
-var textKey = strconv.Itoa(int(grid.Text)) + ":"
-
-func hash(parts ...string) uint64 {
-	h := fnv.New64a()
-	for _, p := range parts {
-		h.Write([]byte(p))
-		h.Write([]byte{0})
-	}
-	return h.Sum64()
+	return engine.CellKey(c)
 }
 
 // alike reports two formulas doing the same kind of thing (both a SUM,
@@ -831,9 +817,9 @@ func rowOverlap(A, B side) float64 {
 	if ua.Empty() || ub.Empty() {
 		return 0
 	}
-	rows := func(x side, u grid.Range) map[uint64]int {
+	rows := func(x side, u grid.Range) map[string]int {
 		x.rewritten = map[[2]int]string{}
-		m := map[uint64]int{}
+		m := map[string]int{}
 		for r := u.R1; r <= u.R2; r++ {
 			var parts []string
 			for c := u.C1; c <= u.C2; c++ {
@@ -845,7 +831,7 @@ func rowOverlap(A, B side) float64 {
 				continue // blank rows say nothing
 			}
 			sort.Strings(parts)
-			m[hash(parts...)]++
+			m[engine.RowKey(parts...)]++
 		}
 		return m
 	}
@@ -951,36 +937,9 @@ func alignLines(A, B side, opts Options, not map[[2]int]bool) (al sheetAlign, gu
 	// column empty on both sides keys every row alike (a used range that
 	// spans the grid, A1 and XFD1048576, holds two columns).
 	pairs := held(A.s, B.s, matched(colSteps))
-	sig := func(x side, rows int, pick int) ([]uint64, []bool) {
-		out := make([]uint64, rows)
-		blank := make([]bool, rows)
-		parts := make([]string, len(pairs))
-		for r := 1; r <= rows; r++ {
-			empty := true
-			for k, p := range pairs {
-				parts[k] = x.key(r, p[pick])
-				empty = empty && parts[k] == ""
-			}
-			out[r-1], blank[r-1] = hash(parts...), empty
-		}
-		return out, blank
-	}
-	sa1, blankA := sig(A, ra, 0)
-	sb1, blankB := sig(B, rb, 1)
-	similar := func(i, j int) bool {
-		same, used := 0, 0
-		for _, p := range pairs {
-			ka, kb := A.key(i+1, p[0]), B.key(j+1, p[1])
-			if ka == "" && kb == "" {
-				continue
-			}
-			used++
-			if ka == kb || alike(A, i+1, p[0], B, j+1, p[1]) || opts.LostRefs && lostRef(ka, kb) {
-				same++
-			}
-		}
-		return used > 0 && same*2 >= used
-	}
+	sa1, blankA := rowSigs(A, ra, pairs, 0)
+	sb1, blankB := rowSigs(B, rb, pairs, 1)
+	similar := similarOver(A, B, pairs, opts.LostRefs)
 	matches := align(sa1, sb1)
 	if !opts.Moves {
 		return pairRows(A, B, opts, sheetAlign{cols: colSteps, colsMoved: colsMoved}, ra, rb, matches, nil, nil, similar, blankA, blankB), guessed

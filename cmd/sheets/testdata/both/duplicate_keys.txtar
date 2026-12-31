@@ -1,0 +1,22 @@
+# Compare the actual values, not what a number format makes of them.
+exec sheets set tiny.xlsx T!A1 X B1 Y A2 1e-8 A3 1.0000001e-8 B2 '=A2*1E15' B3 '=A3*1E15' C1 '=A3'
+exec sheets style tiny.xlsx A2:A3 format=0.000000000000000
+exec sheets script tiny.xlsx -e 'console.log(workbook.getActiveWorksheet().getUsedRange().removeDuplicates([0],true).getRemoved())'
+stdout '^0$'
+exec sheets rows delete tiny.xlsx T!3
+exec sheets diff tiny.xlsx --json
+stdout '"rows_removed":\[\{"from":3,"to":3'
+stdout '"cell":"C1".*#REF!'
+! stdout '"cell":"[AB]2"'
+
+# A separator in data, different types which display alike, and real
+# duplicates: keep the first spelling (including Excel's ß = ss).
+stdin keys.json
+exec sheets write keys.xlsx T!A1
+exec sheets script keys.xlsx -e 'console.log(workbook.getActiveWorksheet().getUsedRange().removeDuplicates([0,1],true).getRemoved())'
+stdout '^3$'
+exec sheets script keys.xlsx -e 'console.log(JSON.stringify(workbook.getActiveWorksheet().getRange("C2:C9").getValues()))'
+stdout '^\[\[10\],\[20\],\[30\],\[40\],\[50\],\[60\],\[70\],\[80\]\]$'
+
+-- keys.json --
+[["Left","Right","Qty"],["x\u0000y","z",10],["x","y\u0000z",20],[1,"a",30],["1","a",40],[true,"a",50],["TRUE","a",60],["ß","a",70],[null,"a",80],["X","y\u0000z",90],["SS","A",100],[1,"a",110]]
