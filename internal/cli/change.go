@@ -31,7 +31,8 @@ import (
 
 // changeReport is the short form.
 type changeReport struct {
-	Unchanged bool `json:"unchanged,omitempty"`
+	Cleanup   []string `json:"cleanup,omitempty"`
+	Unchanged bool     `json:"unchanged,omitempty"`
 	// ValuesOnly: a CSV file, which holds values; only cells written are
 	// counted.
 	ValuesOnly bool `json:"values_only,omitempty"`
@@ -999,6 +1000,9 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	old, saved := xlsx.Unpack(s.before), xlsx.Unpack(s.after)
 	if s.before != nil && isXLSX(s.before) {
 		run(func() { fa, na, _ = old.FeaturesWithin(featureRules) })
+		if !s.uncounted {
+			run(func() { r.Cleanup = old.InheritedCleanup() })
+		}
 		if lintable {
 			run(func() {
 				if wb, err := xlsx.ReadBytes(s.before); err == nil {
@@ -1321,6 +1325,9 @@ func (a *app) printChange(r *changeReport) {
 			break
 		}
 		a.printf("%s\n", d)
+	}
+	if len(r.Cleanup) > 0 {
+		a.printf("also removed from the original file: %s\n", strings.Join(r.Cleanup, ", "))
 	}
 	a.printUnlike(r.Unlike)
 	a.printFormats(r.Formats)

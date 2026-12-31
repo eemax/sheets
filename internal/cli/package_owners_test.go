@@ -147,3 +147,27 @@ func TestExtensionOwnsCache(t *testing.T) {
 		}
 	}
 }
+
+func TestInheritedCleanupNotice(t *testing.T) {
+	file := followBook(t, func(f *excelize.File) error { return nil })
+	p, order := partsOf(t, mustRead(t, file))
+	const sst = "xl/sharedStrings.xml"
+	p[sst] = strings.Replace(p[sst], "</sst>", "<si><t>EarlierSecret</t></si></sst>", 1)
+	const part = "xl/charts/old.xml"
+	p[part] = "<obsolete>EarlierSecret</obsolete>"
+	orig := zipOf(t, p, append(order, part))
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		for _, flag := range []string{"--json", "--json=false"} {
+			writeText(t, file, string(orig))
+			got, code := runCLI("", "set", file, "Data!C2", "19", flag)
+			if code != 0 || !strings.Contains(got, "unused shared text") || !strings.Contains(got, "unreferenced workbook parts") || strings.Contains(got, "EarlierSecret") {
+				t.Errorf("%s: %s", mode, got)
+			}
+			next, code := runCLI("", "set", file, "Data!C2", "22", flag)
+			if code != 0 || strings.Contains(next, "unused shared text") || strings.Contains(next, "unreferenced workbook parts") {
+				t.Errorf("already removed: %s", next)
+			}
+		}
+	}
+}
