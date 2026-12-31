@@ -785,11 +785,7 @@ func (fm *formatter) replay(sheet string, used grid.Range) (int, error) {
 				continue // written by a later sheets; leave it be
 			}
 			for _, a := range rec.Areas {
-				rows := clip(a, used)
-				at := rows
-				if a.OpenDown() && (l.CellStyle() || l.Width != 0) {
-					at = a
-				}
+				at, rows := l.target(a, used)
 				if err := fm.st.apply(sheet, at, &l, &rows); err != nil {
 					return n, fmt.Errorf("recorded styling %s %s: %w", rec.Ref, rec.Text(), err)
 				}

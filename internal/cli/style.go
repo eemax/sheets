@@ -63,7 +63,8 @@ func (a *app) styleCmd() *cobra.Command {
   sheets style book.xlsx 'Sales[#Totals]' border=top:double
   sheets style book.xlsx Sales!B:D width=14
 
-` + targetHelp + ` Whole columns set defaults. Whole rows style the used part.
+` + targetHelp + ` Whole columns set defaults. Whole rows, outlines and
+inside borders stop at the data. Widths on a sheet use its data columns.
 A format on Sales[Revenue] includes its total.
 
 Properties:

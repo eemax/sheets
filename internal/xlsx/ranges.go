@@ -301,6 +301,12 @@ func (e *Editor) tableEdge(sheet string, r grid.Range) (tableNow, int, bool) {
 // array's result are not the cells' own and are left out), styles, notes
 // and links.
 func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
+	return e.takeBlock(sheet, r, false)
+}
+
+// When the column defaults themselves go with a block (or are not
+// pasted), take only cells that hold something of their own.
+func (e *Editor) takeBlock(sheet string, r grid.Range, skipDefaults bool) (*block, error) {
 	b := &block{sheet: sheet, r: r, cells: &heldCells{}}
 	at := func(row, col int) *taken {
 		return b.cells.make([2]int{row - r.R1, col - r.C1})
@@ -344,7 +350,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			}
 		}
 	}
-	for col := r.C1; col <= r.C2; col++ { // and of those that show their column's
+	for col := r.C1; !skipDefaults && col <= r.C2; col++ { // and of those that show their column's
 		id, err := e.f.GetColStyle(sheet, grid.ColName(col))
 		if err != nil {
 			return nil, err
@@ -570,6 +576,7 @@ func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 // formats"): a date pasted as a value stays a date.
 type pasteWhat struct {
 	contents, formats, notes, links, numFmt, borders, look, rules bool
+	columns                                                       bool // paste column defaults rather than repeating them down the sheet
 }
 
 var pasteAll = pasteWhat{contents: true, formats: true, notes: true, links: true}
@@ -606,6 +613,15 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep *heldCells, what pasteWha
 		if keep.at([2]int{row - r.R1, col - r.C1}) != nil {
 			return nil
 		}
+		if what.columns {
+			// A gap in the block shows the incoming column's default.
+			// Pasting style zero over it would force an explicit plain look.
+			id, err := e.f.GetColStyle(sheet, grid.ColName(col))
+			if err != nil {
+				return err
+			}
+			empty.style = id
+		}
 		if done, err := quick.put(row, col, empty, ""); done {
 			return err
 		}
@@ -640,7 +656,7 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep *heldCells, what pasteWha
 			}
 		}
 	}
-	if what.formats || what.look { // and cells that show their column's look, as take does
+	if !what.columns && (what.formats || what.look) { // and cells that show their column's look, as take does
 		last := r.R2
 		if r.Rows() > 10000 {
 			last = min(last, e.lastRow(sheet))
@@ -835,7 +851,7 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 	if kept > 0 {
 		notes = append(notes, fmt.Sprintf("kept %s that reach beyond %s (sheets cond --list)", countOf(kept, "conditional format"), r))
 	}
-	if err := e.unrecordStyle(sheet, r); err != nil {
+	if err := e.unrecordStyle(sheet, r, false); err != nil {
 		return nil, err
 	}
 	return notes, nil
@@ -843,7 +859,7 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 
 // unrecordStyle takes r out of the recorded styling of a sheet, so fmt does
 // not lay it there again, and bands it again.
-func (e *Editor) unrecordStyle(sheet string, r grid.Range) error {
+func (e *Editor) unrecordStyle(sheet string, r grid.Range, columns bool) error {
 	for _, rec := range e.Records() {
 		if rec.Kind != "style" && rec.Kind != unbanded || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
@@ -851,12 +867,13 @@ func (e *Editor) unrecordStyle(sheet string, r grid.Range) error {
 		var areas []grid.Range
 		cut := false
 		for _, a := range rec.Areas {
-			if a.Intersect(r).Empty() {
+			at := styleArea(r, a, columns)
+			if a.Intersect(at).Empty() {
 				areas = append(areas, a)
 				continue
 			}
 			cut = true
-			areas = append(areas, subtract(a, r)...)
+			areas = append(areas, subtract(a, at)...)
 		}
 		if cut {
 			if err := e.setAreas(rec, areas); err != nil {
@@ -1011,7 +1028,7 @@ func escapeXML(s string) string {
 // recordsIn lists the recorded styling of a sheet over r: style entries
 // with their areas cut to r, and cond entries of one range lying within it
 // (a parted rule's go with the rule: carryConds).
-func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
+func (e *Editor) recordsIn(sheet string, r grid.Range, columns bool) []Record {
 	var out []Record
 	for _, rec := range e.Records() {
 		if !strings.EqualFold(rec.Sheet, sheet) {
@@ -1021,7 +1038,7 @@ func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
 		case "style", unbanded:
 			var areas []grid.Range
 			for _, a := range rec.Areas {
-				if x := a.Intersect(r); !x.Empty() {
+				if x := a.Intersect(styleArea(r, a, columns)); !x.Empty() {
 					areas = append(areas, x)
 				}
 			}
@@ -1118,6 +1135,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		return RangeResult{}, err
 	}
 	rows, cols := src.OpenRight(), src.OpenDown()
+	columns := pasteColumns(src, at)
 	given := src
 	src = e.stretch(from, src)
 	// Whole rows onto whole rows fill as many as they are given, over the
@@ -1145,6 +1163,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	} else {
 		e.given = append(e.given, Given{Sheet: from, Range: src, Copied: true})
 	}
+	what.columns = what.formats && columns
 	if what.contents && !o.Values {
 		if err := e.checkSpills(from, src, "copy"); err != nil {
 			return res, err
@@ -1170,7 +1189,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	if cell, ok := e.threadIn(from, src); ok && what.notes {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot copy; copy around it, or copy --values", grid.FormatRef(from, src), cell)
 	}
-	b, err := e.take(from, src)
+	b, err := e.takeBlock(from, src, columns && !what.borders && !what.look)
 	if err != nil {
 		return res, err
 	}
@@ -1218,7 +1237,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		if dvs, err = e.validationsIn(from, src); err != nil {
 			return res, err
 		}
-		recs = e.recordsIn(from, src)
+		recs = e.recordsIn(from, src, what.columns)
 		if what.rules {
 			recs = slices.DeleteFunc(recs, func(r Record) bool { return r.Kind != "cond" })
 		}
@@ -1280,6 +1299,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	tables := e.tablesOn(from)
 	var noRow []string
 	var copiedSpans []grid.Range
+	if what.columns {
+		if err := e.pasteColumnLooks(from, given, to, targets, false, &res); err != nil {
+			return res, err
+		}
+	}
 	for _, d := range targets {
 		dr, dc := d.R1-src.R1, d.C1-src.C1
 		for _, span := range spans {
@@ -1349,7 +1373,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 				}
 				e.dropMerges()
 			}
-			if err := e.unrecordStyle(to, d); err != nil {
+			if err := e.unrecordStyle(to, d, what.columns); err != nil {
 				return res, err
 			}
 		}
@@ -1595,6 +1619,11 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	given := src
 	src = e.stretch(from, src)
 	res := RangeResult{From: grid.FormatRef(from, src)}
+	what := pasteAll
+	what.columns = pasteColumns(given, at)
+	if what.columns && at.OpenDown() {
+		at.R2 = src.R2
+	}
 	if !(at.Rows() == 1 && at.Cols() == 1 || at.Rows() == src.Rows() && at.Cols() == src.Cols()) {
 		return res, fmt.Errorf("%s is %d×%d but %s is %d×%d; give the top-left cell to move to", at, at.Rows(), at.Cols(), src, src.Rows(), src.Cols())
 	}
@@ -1657,7 +1686,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, fmt.Errorf("%s would land on part of the result of the dynamic array formula in %s (it fills %s); move it elsewhere", grid.FormatRef(to, dst), grid.CellName(a[0], a[1]), sp)
 		}
 	}
-	b, err := e.take(from, src)
+	b, err := e.takeBlock(from, src, what.columns)
 	if err != nil {
 		return res, err
 	}
@@ -1789,7 +1818,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 
 	// Formats that belong to ranges: validation, recorded styling and
 	// conditional formats.
-	recs := e.recordsIn(from, src)
+	recs := e.recordsIn(from, src, what.columns)
 	var conds []Record // cond entries, which follow on the same sheet
 	var styles []Record
 	for _, rec := range recs {
@@ -1835,10 +1864,15 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.unmergeIn(to, dst); err != nil {
 		return res, err
 	}
-	if err := e.wipe(to, dst, b.cells, pasteAll); err != nil {
+	if what.columns {
+		if err := e.pasteColumnLooks(from, given, to, []grid.Range{dst}, true, &res); err != nil {
+			return res, err
+		}
+	}
+	if err := e.wipe(to, dst, b.cells, what); err != nil {
 		return res, err
 	}
-	quick, err := e.blockPut(to, pasteAll)
+	quick, err := e.blockPut(to, what)
 	if err != nil {
 		return res, err
 	}
@@ -1852,7 +1886,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		} else if done {
 			continue
 		}
-		if err := e.put(to, dst.R1+k[0], dst.C1+k[1], h, text, pasteAll); err != nil {
+		if err := e.put(to, dst.R1+k[0], dst.C1+k[1], h, text, what); err != nil {
 			return res, err
 		}
 		e.carry(keyOf(to, dst.R1+k[0], dst.C1+k[1]), h, text)
@@ -1862,7 +1896,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		left = subtract(src, dst)
 	}
 	for _, r := range left {
-		if err := e.wipe(from, r, nil, pasteAll); err != nil {
+		if err := e.wipe(from, r, nil, what); err != nil {
 			return res, err
 		}
 	}
@@ -1897,10 +1931,10 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
-	if err := e.unrecordStyle(from, src); err != nil {
+	if err := e.unrecordStyle(from, src, what.columns); err != nil {
 		return res, err
 	}
-	if err := e.unrecordStyle(to, dst); err != nil {
+	if err := e.unrecordStyle(to, dst, what.columns); err != nil {
 		return res, err
 	}
 	if err := e.placeRecords(to, styles, m.DR, m.DC, fix); err != nil {

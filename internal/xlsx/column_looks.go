@@ -3,6 +3,7 @@ package xlsx
 import (
 	"cmp"
 	"reflect"
+	"slices"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
@@ -117,12 +118,86 @@ func (st *styler) columns(sheet string, r grid.Range, l *Look, cleared *clearedL
 		}
 	}
 	if different {
-		setColumnLooks(ws, before)
-		if s := st.f.on(sheet); s != nil {
-			s.cols = nil
-		}
+		st.f.setColumnLooks(sheet, ws, before)
 	}
 	return widths, nil
+}
+
+// A whole column can land on another column or its first cell. Pasting
+// into a bounded rectangle or below the first row only sets cell looks.
+func pasteColumns(src, at grid.Range) bool {
+	return src.OpenDown() && !src.OpenRight() && (at.OpenDown() || at.R1 == 1 && at.Rows() == 1 && at.Cols() == 1)
+}
+
+// Only a column's own record follows its default. Other records travel
+// with the cells actually pasted, as before.
+func styleArea(r, area grid.Range, columns bool) grid.Range {
+	if columns && area.OpenDown() {
+		r.R2 = grid.MaxRows
+	}
+	return r
+}
+
+// pasteColumnLooks works from a snapshot so overlapping moves and tiled
+// copies read the original defaults. Widths and other settings stay put.
+func (e *Editor) pasteColumnLooks(from string, src grid.Range, to string, targets []grid.Range, move bool, res *RangeResult) error {
+	_, ws, err := worksheetIn(e.f.beside(), from)
+	if err != nil {
+		return err
+	}
+	defaults := columnDefaults(ws)
+	was := slices.Clone(defaults[src.C1 : src.C2+1])
+	changed, reported := false, false
+	set := func(sheet string, r grid.Range, cut bool) error {
+		diff := false
+		for i, d := range was {
+			col := r.C1 + i
+			if cut {
+				d.id = 0
+			}
+			if defaults[col].id != d.id {
+				defaults[col].id = d.id
+				diff = true
+			}
+		}
+		if diff {
+			r.R2 = grid.MaxRows
+			if err := e.checkPivot(sheet, r); err != nil {
+				return err
+			}
+			e.give(sheet, r)
+			if !reported {
+				res.Notes = append(res.Notes, "the column defaults went with the cells, including the look below the data")
+				reported = true
+			}
+			changed = true
+		}
+		return nil
+	}
+	if move {
+		if err := set(from, src, true); err != nil {
+			return err
+		}
+	}
+	if from != to {
+		if changed {
+			e.f.setColumnLooks(from, ws, defaults)
+		}
+		_, ws, err = worksheetIn(e.f.beside(), to)
+		if err != nil {
+			return err
+		}
+		defaults, changed = columnDefaults(ws), false
+	}
+	for _, r := range targets {
+		if err := set(to, r, false); err != nil {
+			return err
+		}
+	}
+	if changed {
+		e.f.setColumnLooks(to, ws, defaults)
+	}
+	return nil
 }
 
 // columnCells visits values and cell formats in order, plus the intersections
@@ -234,7 +309,10 @@ func columnDefaults(ws reflect.Value) []columnDefault {
 
 // setColumnLooks splits a run only where its look changes. Preserve the
 // entire original column (width, visibility, outline, ...), even on a split.
-func setColumnLooks(ws reflect.Value, defaults []columnDefault) {
+func (x *sheetFile) setColumnLooks(sheet string, ws reflect.Value, defaults []columnDefault) {
+	if s := x.on(sheet); s != nil {
+		s.cols = nil
+	}
 	cols := ws.FieldByName("Cols")
 	if cols.IsNil() {
 		cols.Set(reflect.New(cols.Type().Elem()))

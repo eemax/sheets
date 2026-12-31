@@ -73,11 +73,7 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 	if err != nil {
 		return StyleResult{}, err
 	}
-	rows := clip(r, e.used(sheet))
-	at := rows
-	if r.OpenDown() && (l.CellStyle() || l.Width != 0) {
-		at = r
-	}
+	at, rows := l.target(r, e.used(sheet))
 	if err := e.checkPivot(sheet, at); err != nil {
 		return StyleResult{}, err
 	}
@@ -846,7 +842,7 @@ func (e *Editor) restyleWritten() error {
 		}
 		sheet := rec.Sheet
 		for _, r := range rec.Areas {
-			if !r.OpenDown() {
+			if !r.OpenDown() || l.boxesData() {
 				r = clip(r, e.used(sheet))
 			}
 			start, _ := slices.BinarySearchFunc(cells, r.R1, func(k cellKey, row int) int { return cmp.Compare(k.row, row) })

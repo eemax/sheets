@@ -1,0 +1,69 @@
+# A whole column stays sparse through a script, a move, and a copy.
+exec sheets set b.xlsx S!A1 first S!B4000 last
+! exec sheets script b.xlsx -e 'workbook.getWorksheet("S").getRangeByIndexes(0,16384,1048576,1).getFormat().getFont().setBold(true)'
+stderr 'range would leave the sheet'
+exec sheets style b.xlsx S!B8 italic
+exec sheets script b.xlsx -e 'const s = workbook.getWorksheet("S"); s.getRange("A:H").getFormat().getFont().setBold(true); s.getRange("B7").getEntireColumn().setNumberFormat("0.00")'
+part b.xlsx xl/worksheets/sheet1.xml
+stdout '<col [^>]*style="[1-9]'
+! stdout 'r="A3999"'
+exec sheets style b.xlsx S!B8 --show
+stdout 'bold italic'
+exec sheets style b.xlsx S!B5000 --show
+stdout 'bold .*format=0\.00'
+exec sheets script b.xlsx -e 'workbook.getWorksheet("S").getRange("C:H").clear("Formats")'
+exec sheets style b.xlsx S!F5000 --show
+stdout '\(no style\)'
+exec sheets move b.xlsx S!B:B S!F:F
+stdout 'column defaults'
+part b.xlsx xl/worksheets/sheet1.xml
+! stdout 'r="[BF]3999"'
+exec sheets style b.xlsx S!B5000 --show
+stdout '\(no style\)'
+exec sheets style b.xlsx S!F5000 --show
+stdout 'bold .*format=0\.00'
+exec sheets style b.xlsx S!F8 --show
+stdout 'bold italic'
+exec sheets read b.xlsx S!F4000
+stdout 'last'
+exec sheets copy b.xlsx S!F:F Other!A:B
+exec sheets style b.xlsx Other!B5000 --show
+stdout 'bold .*format=0\.00'
+exec sheets script b.xlsx -e 'const s = workbook.getWorksheet("Other"); s.getRange("A:B").moveTo("B:C"); s.getRange("D:D").copyFrom("C:C","Formats")'
+exec sheets style b.xlsx Other!A5000 --show
+stdout '\(no style\)'
+exec sheets style b.xlsx Other!D5000 --show
+stdout 'bold .*format=0\.00'
+exec sheets fmt b.xlsx
+exec sheets style b.xlsx S!B5000 --show
+! stdout 'bold'
+exec sheets style b.xlsx S!F5000 --show
+stdout 'bold .*format=0\.00'
+
+# A sheet's outline boxes its data. Widths fit those columns, not all
+# the way to XFD. Replaying the records over the house style does too.
+exec sheets set box.xlsx S!B2 item C2 units B3 pear C3 4 B4 apple C4 2
+exec sheets style box.xlsx S border=outline:double:red
+exec sheets style box.xlsx S!B2 --show
+stdout 'border=top:double:#FF0000'
+stdout 'border=left:double:#FF0000'
+exec sheets style box.xlsx S!C4 --show
+stdout 'border=bottom:double:#FF0000'
+stdout 'border=right:double:#FF0000'
+exec sheets style box.xlsx S width=auto
+part box.xlsx xl/worksheets/sheet1.xml
+stdout '<col [^>]*max="3"'
+! stdout 'max="16384"'
+! stdout 'r=".*1048576"'
+exec sheets fmt box.xlsx
+exec sheets style box.xlsx S!C4 --show
+stdout 'border=bottom:double:#FF0000'
+stdout 'border=right:double:#FF0000'
+part box.xlsx xl/worksheets/sheet1.xml
+! stdout 'max="16384"'
+exec sheets style box.xlsx S italic border=outline:thick width=auto
+exec sheets style box.xlsx S!C4 --show
+stdout 'border=bottom:thick:'
+exec sheets style box.xlsx S!C5000 --show
+stdout 'italic'
+! stdout 'border='

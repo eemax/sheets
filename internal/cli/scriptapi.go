@@ -292,6 +292,9 @@ func (w *jsWorksheet) GetRangeByIndexes(row, col, rows, cols int) *jsRange {
 	if row < 0 || col < 0 || rows < 1 || cols < 1 {
 		w.s.fail("getRangeByIndexes(%d, %d, %d, %d): positions count from 0, sizes from 1", row, col, rows, cols)
 	}
+	if row > grid.MaxRows-rows || col > grid.MaxCols-cols {
+		w.s.fail("getRangeByIndexes(%d, %d, %d, %d): the range would leave the sheet", row, col, rows, cols)
+	}
 	return &jsRange{w.s, w.ref, grid.Range{R1: row + 1, C1: col + 1, R2: row + rows, C2: col + cols}}
 }
 
@@ -788,12 +791,10 @@ func (r *jsRange) style(words ...string) {
 	look, err := book.ParseLook(words)
 	r.s.must(err)
 	rg := r.r
-	if rg.OpenDown() && !rg.OpenRight() || rg.OpenRight() && !rg.OpenDown() {
-		// Whole columns or rows take widths and heights; their cells, the
-		// used part.
-		if !strings.HasPrefix(words[0], "width=") && !strings.HasPrefix(words[0], "height=") {
-			rg = r.bounded()
-		}
+	// Keep whole columns whole: Style sets their defaults, including
+	// the cells below the data. Only whole rows stop at the last value.
+	if rg.OpenRight() && !rg.OpenDown() && look.CellStyle() {
+		rg = r.bounded()
 	}
 	name := r.s.sheetName(r.sheet)
 	_, err = r.s.editor().Style(name, rg, &look)
@@ -817,6 +818,9 @@ func (r *jsRange) Clear(applyTo string) {
 		r.s.fail("clear(%q): give ExcelScript.ClearApplyTo.all, contents, formats or hyperlinks", applyTo)
 	}
 	name, area := r.s.sheetName(r.sheet), r.bounded()
+	if w.Formats && r.r.OpenDown() {
+		area = r.r
+	}
 	res, err := r.s.rangeEditor().ClearRange(name, area, w)
 	r.s.must(err)
 	if res.Cells == 0 && !w.Formats {
@@ -899,6 +903,9 @@ func (r *jsRange) CopyFrom(source goja.Value, copyType string, skipBlanks, trans
 	if !o.Formats && !o.Formulas {
 		r.s.spillSource(r.s.sheet(src.sheet), area)
 	}
+	if src.r.OpenDown() {
+		area = src.r
+	}
 	res, err := r.s.rangeEditor().CopyRange(from, area, to, r.r, o)
 	r.s.must(err)
 	if copiedInPlace(res, o.Values) {
@@ -912,6 +919,9 @@ func (r *jsRange) CopyFrom(source goja.Value, copyType string, skipBlanks, trans
 func (r *jsRange) MoveTo(dest goja.Value) {
 	to := r.s.rangeArg(dest, r)
 	from, at, area := r.s.sheetName(r.sheet), r.s.sheetName(to.sheet), r.bounded()
+	if r.r.OpenDown() {
+		area = r.r
+	}
 	res, err := r.s.rangeEditor().MoveRange(from, area, at, to.r)
 	r.s.must(err)
 	r.s.done = append(r.s.done, fmt.Sprintf("%s moved to %s", grid.FormatRef(from, area), res.To))

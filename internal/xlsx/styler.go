@@ -65,8 +65,40 @@ func edgesAt(r grid.Range, row, col int) (edges uint8) {
 	return
 }
 
-// apply lays l over r. For a whole column the merge and row height,
-// which are not column properties, still cover only the rows in use.
+// A box or its inside lines describe the data, not the edges of the
+// worksheet. Keep the borders together so their order still decides
+// which line wins. Uniform properties can still be column defaults.
+func (l *Look) boxesData() bool {
+	for _, b := range l.Borders {
+		switch b.Sides {
+		case "outline", "inner", "horizontal", "vertical":
+			return true
+		}
+	}
+	return false
+}
+
+// target is shared by style and fmt, including records from older files.
+func (l *Look) target(r, used grid.Range) (at, rows grid.Range) {
+	rows = clip(r, used)
+	if r.OpenDown() {
+		columns := *l
+		if l.boxesData() {
+			columns.Borders = nil
+		}
+		if columns.CellStyle() {
+			return r, rows
+		}
+		if l.Width != 0 {
+			r.C1, r.C2 = rows.C1, rows.C2
+			return r, rows
+		}
+	}
+	return rows, rows
+}
+
+// apply lays l over r. For whole columns a box, merge or row height
+// covers only the rows in use. Widths on a sheet fit the used columns.
 func (st *styler) apply(sheet string, r grid.Range, l *Look, rows *grid.Range) error {
 	f := st.f
 	if r.Empty() {
@@ -75,6 +107,14 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, rows *grid.Range) e
 	at := r
 	if rows != nil {
 		at = *rows
+	}
+	if r.OpenDown() && at != r && l.boxesData() {
+		columns := *l
+		columns.Borders = nil
+		if err := st.apply(sheet, r, &columns, rows); err != nil {
+			return err
+		}
+		return st.apply(sheet, at, &Look{Borders: l.Borders}, nil)
 	}
 	if l.Merge != nil && !*l.Merge {
 		if err := st.unmerge(sheet, at); err != nil {
@@ -123,7 +163,7 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, rows *grid.Range) e
 	// #####: widen the column, as Excel does when a number is entered.
 	if l.NumFmt != "" && l.Width == 0 {
 		set := map[int]float64{}
-		for col := r.C1; col <= r.C2; col++ {
+		for col := at.C1; col <= at.C2; col++ {
 			name := grid.ColName(col)
 			cur, err := f.GetColWidth(sheet, name)
 			if err != nil {
@@ -139,12 +179,12 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, rows *grid.Range) e
 		}
 	}
 	if l.Width > 0 {
-		if err := f.SetColWidth(sheet, grid.ColName(r.C1), grid.ColName(r.C2), l.Width); err != nil {
+		if err := f.SetColWidth(sheet, grid.ColName(at.C1), grid.ColName(at.C2), l.Width); err != nil {
 			return err
 		}
 	} else if l.Width < 0 {
 		set := map[int]float64{}
-		for col := r.C1; col <= r.C2; col++ {
+		for col := at.C1; col <= at.C2; col++ {
 			set[col] = fit(col)
 		}
 		if err := f.SetColWidths(sheet, set); err != nil {
