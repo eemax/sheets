@@ -298,7 +298,11 @@ func packageOf(data []byte) (*pkg, error) {
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, f := range zr.File {
-		p.files[strings.ToLower(f.Name)] = f
+		key := strings.ToLower(f.Name)
+		if p.files[key] != nil && !isFolder(f.Name) && p.duplicate == "" {
+			p.duplicate = f.Name
+		}
+		p.files[key] = f
 	}
 	return p, nil
 }
@@ -306,6 +310,9 @@ func packageOf(data []byte) (*pkg, error) {
 // parse is parse for a package opened.
 func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	p.broken = &brokenParts{}
+	if p.duplicate != "" {
+		p.broken.ambiguous("duplicate package part %q", p.duplicate)
+	}
 	wbPath := "xl/workbook.xml"
 	if rels, err := p.rels("_rels/.rels", ""); err == nil {
 		for _, r := range rels {
@@ -335,6 +342,11 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 	}
 
+	p.broken.checkSheets(wbx.Sheets, relByID)
+	// Begin must not give out the first rows under an ambiguous address.
+	if p.early != nil && p.broken.address != "" {
+		return nil, nil, nil, errors.New(p.broken.address)
+	}
 	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
@@ -538,12 +550,16 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 		dn := grid.DefinedName{Name: n.Name, Ref: strings.TrimSpace(n.Ref)}
 		if n.LocalSheetID != "" {
-			if i, err := strconv.Atoi(n.LocalSheetID); err == nil && i < len(wbx.Sheets) {
-				dn.Scope = wbx.Sheets[i].Name
+			i, err := strconv.Atoi(n.LocalSheetID)
+			if err != nil || i < 0 || i >= len(wbx.Sheets) {
+				p.broken.ambiguous("defined name %q refers to a missing sheet", n.Name)
+				continue // it is not a workbook-wide name
 			}
+			dn.Scope = wbx.Sheets[i].Name
 		}
 		wb.Names = append(wb.Names, dn)
 	}
+	p.broken.checkNames(wb)
 	if stamped != nil && stamped.early && doubtHidden(wb) {
 		pending = true
 	}
@@ -590,7 +606,8 @@ type partError struct{ name, why string }
 func (e *partError) Error() string { return "the file is damaged: " + e.name + " " + e.why }
 
 type pkg struct {
-	files map[string]*zip.File
+	files     map[string]*zip.File
+	duplicate string // first part repeated in the zip, hidden by the map
 	// now holds parts that differ by now from the files, by lower-cased name.
 	now      map[string][]byte
 	date1904 bool // days are counted from 1904: what a day written as ISO text comes to
@@ -648,7 +665,8 @@ func (p *pkg) open(name string) (io.ReadCloser, error) {
 // brokenParts are the parts that could not be read to their end: what asks for one may do
 // without it, and would say nothing.
 type brokenParts struct {
-	transcoded bool // the editors need the decoded spelling too
+	transcoded bool   // the editors need the decoded spelling too
+	address    string // the first address with more than one meaning
 	mu         sync.Mutex
 	all        map[string]string
 }
@@ -686,6 +704,9 @@ func (b *brokenParts) tell(wb *grid.Workbook) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	wb.Respelled = wb.Respelled || b.transcoded
+	if b.address != "" {
+		wb.PartDamage = append(wb.PartDamage, b.address)
+	}
 	for _, name := range slices.Sorted(maps.Keys(b.all)) {
 		wb.PartDamage = append(wb.PartDamage, name+" "+b.all[name])
 	}
@@ -762,6 +783,9 @@ func (p *pkg) rels(name, dir string) ([]xRel, error) {
 	if err := p.decode(name, &x); err != nil {
 		return nil, err
 	}
+	if p.broken != nil {
+		p.broken.checkRels(name, x.Rels)
+	}
 	for i, r := range x.Rels {
 		if r.TargetMode == "External" {
 			continue
@@ -795,9 +819,10 @@ type xWorkbook struct {
 }
 
 type xSheet struct {
-	Name  string     `xml:"name,attr"`
-	State string     `xml:"state,attr"`
-	Attrs []xml.Attr `xml:",any,attr"`
+	Name    string     `xml:"name,attr"`
+	SheetID string     `xml:"sheetId,attr"`
+	State   string     `xml:"state,attr"`
+	Attrs   []xml.Attr `xml:",any,attr"`
 }
 
 // relID finds the r:id attribute whatever namespace (transitional or strict)

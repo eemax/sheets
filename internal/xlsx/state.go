@@ -502,6 +502,10 @@ func (st *State) parse(e *early) (err error) {
 	}
 	p.withLooks, p.early = true, e
 	st.grid, st.lays, _, err = p.parse()
+	// A held cell lookup has no channel for the warning a CLI read gives.
+	if err == nil && p.broken.address != "" {
+		return errors.New(p.broken.address)
+	}
 	return err
 }
 
