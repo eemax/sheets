@@ -47,7 +47,7 @@
   as values. TEXT with month or day names, AM/PM, locale tags other than
   `[$-409]` or local codes like `ÅÅÅÅ` can also be unknown.
   The same goes for comparisons and approximate lookups that depend on
-  text order across languages or platforms (`Öl` vs `Zebra`, `co-op` vs `coop`).
+  Nordic letter order or platform differences (`Öl` vs `Zebra`, `co-op` vs `coop`).
 - A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
   does with that workbook closed: from the values this file keeps of it.
   Its tables are `#REF!` then. A result Excel stored stays, whatever the

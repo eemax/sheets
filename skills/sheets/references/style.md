@@ -26,7 +26,7 @@
   medium, thick, double), `width=N|auto height=N`, `merge`, `reset`. A
   fill without `color=` gets black or white text, whichever reads.
 - `style Sales!A:C bold` sets column defaults, including future rows.
-  `clear Sales!A:C --format` clears them.
+  `clear Sales!A:C --format` clears them. Heights and merges use existing rows.
 - A number format on a column (`Sales[Revenue]`) reaches its total row.
   Rows added with `write --append` take the look, conditional formats and
   validation of the rows above.

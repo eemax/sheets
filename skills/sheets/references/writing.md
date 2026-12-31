@@ -22,6 +22,8 @@
   `1e-7`, `1.5E10`), booleans (`TRUE`), errors (`#N/A`) and formulas (`=...`).
   Use ISO dates and a decimal point. `07/01/2026`, `1,5` and timestamps with
   UTC offsets stay text. Offset timestamps sort by spelling.
+  Workbook entries below `2.22507385850721e-308` in magnitude become
+  zero like formula literals. CSV fields keep their spelling.
 - Leading zeros, integers over 15 digits and codes like `12E5` stay text.
   JSON numbers are always numeric. Quote IDs. JSON `"12"` and `"TRUE"`
   stay text, but quoted dates, percentages, errors and formulas are parsed.
@@ -124,9 +126,10 @@
   such as `A2:.A999` and the REGEX functions need Microsoft 365; LAMBDA and what
   goes with it, Microsoft 365 or Excel 2024. An older Excel shows `#NAME?`. For a
   reader who may have one, write SUMIFS over a list of the keys instead.
-- All Excel functions work, including XLOOKUP, IFS, TEXTJOIN, LET and
-  LAMBDA. Type them as in Excel: `=BYROW(B2:D9,SUM)`,
-  `=MAP(A2:A9,LAMBDA(x,x*2))`; sheets stores what Excel's file format wants.
+- Type worksheet functions as in Excel (`=BYROW(B2:D9,SUM)`,
+  `=MAP(A2:A9,LAMBDA(x,x*2))`). sheets adds file prefixes even for
+  functions it cannot calculate. LET names must be unique within one
+  call. A nested LET can reuse an outer name.
   A LAMBDA under a name, for `=Margin(B2,C2)`, is a script's
   `workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)")`.
   Functions that return several values (FILTER, UNIQUE, SORT,
