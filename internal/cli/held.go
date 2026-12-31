@@ -50,12 +50,9 @@ type HeldRun struct {
 	After *xlsx.State
 	// Note says what was wrong with the file before, if anything.
 	Note string
-	// Went is where they put the cells, in order; Effects, what they wrote and
-	// what was computed.
+	// Went is where they put the cells, in order. It includes moves of
+	// empty places that leave the file unchanged, but not dry runs.
 	Went []xlsx.Went
-	// Applied includes structural edits that leave identical file parts
-	// (e.g. a blank row inserted below the last value). Exclude dry runs.
-	Applied bool
 
 	name string
 	// Starts are the workbook each command began on, and Upto how many of Went had
@@ -307,7 +304,7 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 		if err != nil {
 			return nil, err
 		}
-		return leadStep(steps[i], leader{Lead: lead(i, r.session.went, upto), was: wb, now: there, by: &beside{heads: map[lineOf]int{}}, took: was.tookIn(i)})
+		return leadStep(steps[i], leader{Lead: lead(i, r.Went, upto), was: wb, now: there, by: &beside{heads: map[lineOf]int{}}, took: was.tookIn(i)})
 	})
 }
 
@@ -402,21 +399,21 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 				return nil, by, &StepError{i, r.unnamed(err)}
 			}
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
-			r.Made, r.Ways, r.Upto = append(r.Made, files.made), append(r.Ways, files.ways), append(r.Upto, len(r.session.went))
+			r.Made, r.Ways, r.Upto = append(r.Made, files.made), append(r.Ways, files.ways), append(r.Upto, len(r.Went))
 			r.tookBy, r.saved = append(r.tookBy, len(r.session.took)), append(r.saved, len(b.Saves()))
 			r.Offers = append(r.Offers, r.offered(offers))
 		}
-		upto = append(upto, len(r.session.went))
+		upto = append(upto, len(r.Went))
 	}
 	if kind.files && kind.thin && by.Why() == "" {
 		if err := b.Settle(); err != nil {
 			return nil, by, err
 		}
 	}
-	r.Applied = b.Changed()
+	saved := b.Changed()
 	b.DiscardEmpty(&r.session.written)
 	r.saves = b.Saves()
-	if !b.Changed() && (r.Applied || r.empty) {
+	if !b.Changed() && (saved || r.empty) {
 		// This belongs to the command's answer. There is no new version,
 		// hence no change report for the caller to request later.
 		r.session.after, r.session.tried = nil, nil
@@ -452,7 +449,6 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			r.After.Warming(made)
 		}
 	}
-	r.Went = r.session.went
 	return r, by, nil
 }
 
@@ -523,7 +519,13 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder, timing *xlsx.BatchTim
 	root.SetIn(data)
 	root.SetOut(&out)
 	root.SetErr(&out)
+	// A dry run's moves belong to its preview alone. Conversely do and
+	// script can already have discarded an identical save by this point.
+	start := len(r.session.went)
 	err = execute(root, append(args, rest...))
+	if !a.dryRun {
+		r.Went = append(r.Went, r.session.went[start:]...)
+	}
 	if a.unchanged {
 		r.empty = true
 	}

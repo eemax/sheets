@@ -18,12 +18,13 @@ import (
 
 // step is one command of a batch script.
 type step struct {
-	edit  batchEdit
-	line  int    // where it starts in the script
-	text  string // its first line, as written
-	args  []string
-	input []byte // here-document, for write
-	from  string // < file, for write
+	edit   batchEdit
+	dryRun bool
+	line   int    // where it starts in the script
+	text   string // its first line, as written
+	args   []string
+	input  []byte // here-document, for write
+	from   string // < file, for write
 }
 
 type doResult struct {
@@ -315,6 +316,7 @@ func checkSteps(steps []step) error {
 				cmd.InitDefaultHelpFlag()
 				args := negatives(root, st.args)
 				err = cmd.ParseFlags(args[len(st.args)-len(rest):])
+				st.dryRun, _ = cmd.Flags().GetBool("dry-run")
 				rest = cmd.Flags().Args()
 				root = (&app{}).root()
 			}
@@ -357,6 +359,10 @@ func (a *app) executeStep(file string, st step, line *lineOutput) error {
 	out := &line.out
 	data := &heard{r: bytes.NewReader(st.input)}
 	in := &app{stdin: data, stdout: out, stderr: out, json: a.json, batch: true, runEd: a.runEd, session: a.session, files: a.files}
+	if st.dryRun {
+		// A preview on one line must not move the batch's places.
+		in.session = newSession(file)
+	}
 	line.cmd = in
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {

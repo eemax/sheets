@@ -178,7 +178,7 @@ func wayOf(went []xlsx.Went) Way {
 			w.steps = append(w.steps, step{Put: put})
 		case g.Gone:
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet}})
-		case g.Rename != "":
+		case g.Rename != "" && g.Rename != g.Sheet:
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet, Now: g.Rename}})
 		case g.Sorted:
 			w.steps = append(w.steps, sorted(areaOf(g.Sheet, g.Src), g))
