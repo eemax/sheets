@@ -23,6 +23,9 @@ func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	if err := o.cleanParts(parts, before); err != nil {
 		return nil, fmt.Errorf("checking for leftover parts: %w", err)
 	}
+	if err := o.cleanLinks(parts); err != nil {
+		return nil, fmt.Errorf("checking for leftover links and authors: %w", err)
+	}
 	if err := o.cleanTexts(parts, nil); err != nil {
 		return nil, fmt.Errorf("checking for leftover text: %w", err)
 	}
