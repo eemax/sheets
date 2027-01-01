@@ -29,7 +29,7 @@ TIMED = {
         TestBatchCalculationTime TestGrowthOfCSVImports
         TestGrowthOfCheckAgainstSort TestGrowthOfChartAdds TestGrowthOfBatchInserts
         TestGrowthOfRemovingDuplicates TestScriptNativeTimeout TestGrowthOfWideWrites
-        TestGrowthWithNotes TestGrowthCarryingRows TestBatchCostsItsParts""",
+        TestGrowthWithNotes TestGrowthOfRuleReport TestGrowthCarryingRows TestBatchCostsItsParts""",
     "./internal/engine": "TestLongTexts TestRunawaysStop TestRunawaysTogether TestCostsAreCounted",
     "./internal/fuzz": "TestFuzz TestEditsDeterministic TestHangIsAFinding TestSlowEditIsNoHang",
     "./internal/grid": "TestFoldedAwayOfManyGroups",
