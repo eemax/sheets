@@ -125,3 +125,25 @@ func TestInferredBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteralTableTargets(t *testing.T) {
+	wb, s := sheet([]any{"#All", "@Qty", "a'b[]"}, []any{10, 20, 30})
+	s.Tables = []grid.NamedTable{{Name: "Sales", Range: grid.Range{R1: 1, C1: 1, R2: 3, C2: 3}, Totals: 1, Columns: []string{"#All", "@Qty", "a'b[]"}}}
+	for ref, want := range map[string]string{
+		"Sales['#All]":                     "A2",
+		"Sales[[#Headers],['#All]]":        "A1",
+		"Sales[[#Data],['#All]:['@Qty]]":   "A2:B2",
+		"Sales[[#All],['@Qty]:[a''b'[']]]": "B1:C3",
+	} {
+		_, rg, err := Resolve(wb, ref)
+		if err != nil || rg == nil || rg.String() != want {
+			t.Errorf("%s: got %v %v, want %s", ref, rg, err, want)
+		}
+		if got, ok := TableRef(wb, ref); !ok || got != ref {
+			t.Errorf("%s: round trip gave %q", ref, got)
+		}
+	}
+	if _, rg, ok := TotalsUnder(wb, "Sales['#All]"); !ok || rg.String() != "A3" {
+		t.Errorf("total: %s, %v", rg, ok)
+	}
+}

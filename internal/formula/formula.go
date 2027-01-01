@@ -99,18 +99,8 @@ func tokenizeInto(parts []part, f string) []part {
 			i = j
 			continue
 		case c == '[':
-			depth := 0
-			for i < len(f) {
-				if f[i] == '[' {
-					depth++
-				} else if f[i] == ']' {
-					depth--
-					if depth == 0 {
-						i++
-						break
-					}
-				}
-				i++
+			if i = closeBracket(f, i); i < 0 {
+				i = len(f)
 			}
 			continue
 		}

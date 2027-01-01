@@ -206,16 +206,8 @@ func Unprefixed(stored string) []string {
 			i = skipQuoted(stored, i, c)
 		case c == '[':
 			// Structured references and links hold no calls.
-			depth := 0
-			for ; i < len(stored); i++ {
-				if stored[i] == '[' {
-					depth++
-				} else if stored[i] == ']' {
-					if depth--; depth == 0 {
-						i++
-						break
-					}
-				}
+			if i = closeBracket(stored, i); i < 0 {
+				return out
 			}
 		case isWordChar(c) || c == '$' || c == '\\':
 			j := i

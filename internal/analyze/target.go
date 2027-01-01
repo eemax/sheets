@@ -265,7 +265,7 @@ func (t tableArea) cells(inner string) (grid.Range, error) {
 }
 
 func (t tableArea) col(name string) (int, error) {
-	want := strings.TrimSpace(name)
+	want := strings.TrimSpace(formula.UnescapeColumn(name))
 	for i, c := range t.cols {
 		if strings.EqualFold(strings.TrimSpace(c), want) {
 			return t.c1 + i, nil
@@ -283,14 +283,14 @@ func (t tableArea) col(name string) (int, error) {
 type item struct{ from, to string }
 
 // splitItems reads "Revenue", "#Headers", "[#Totals],[Units]" or
-// "[Units]:[Revenue]". A ' escapes the next character in a name.
+// "[Units]:[Revenue]". Keep escapes until column lookup: '#All is not #All.
 func splitItems(s string) ([]item, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil, fmt.Errorf("empty brackets: give a column, like Sales[Revenue]")
 	}
 	if !strings.HasPrefix(s, "[") {
-		return []item{{from: unescapeItem(s)}}, nil
+		return []item{{from: s}}, nil
 	}
 	var out []item
 	for s != "" {
@@ -319,32 +319,17 @@ func bracketed(s string) (string, string, error) {
 	if !strings.HasPrefix(s, "[") {
 		return "", "", fmt.Errorf("expected [ at %q", s)
 	}
-	var b strings.Builder
 	for i := 1; i < len(s); i++ {
 		switch s[i] {
 		case '\'':
 			if i+1 < len(s) {
 				i++
-				b.WriteByte(s[i])
 			}
 		case ']':
-			return b.String(), s[i+1:], nil
-		default:
-			b.WriteByte(s[i])
+			return s[1:i], s[i+1:], nil
 		}
 	}
 	return "", "", fmt.Errorf("[ not closed in %q", s)
-}
-
-func unescapeItem(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\'' && i+1 < len(s) {
-			i++
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }
 
 // TotalsUnder returns the total row's cells under the columns a table

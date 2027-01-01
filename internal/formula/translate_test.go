@@ -48,3 +48,57 @@ func TestExpandTables(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteralTableHeadings(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"@Qty", "'@Qty"}, {"#All", "'#All"}, {"#Data", "'#Data"}, {"#This Row", "'#This Row"},
+		{"#Totals", "'#Totals"}, {"#Headers", "'#Headers"}, {"a'b[@#]", "a''b'['@'#']"},
+	} {
+		heading, escaped := pair[0], pair[1]
+		if got := EscapeColumn(heading); got != escaped {
+			t.Errorf("EscapeColumn(%q) = %q, want %q", heading, got, escaped)
+		}
+		tbl := Table{Name: "Goods", Sheet: "Data", Ref: grid.Range{R1: 1, C1: 1, R2: 4, C2: 3}, Headers: 1, Totals: 1,
+			Columns: []string{"Qty", heading, "Result"}}
+		for _, tt := range [][2]string{
+			{"[Price]", "$B$2:$B$3"},
+			{"[[#Data],[Price]]", "$B$2:$B$3"},
+			{"[[#All],[Price]]", "$B$1:$B$4"},
+			{"[[#Headers],[Price]]", "$B$1"},
+			{"[[#Totals],[Price]]", "$B$4"},
+			{"[[#This Row],[Price]]", "$B$3"},
+			{"[[#This Row],Price]", "$B$3"},
+			{"[@Price]", "$B$3"},
+			{"[@[Price]]", "$B$3"},
+			{"[[Qty]:[Price]]", "$A$2:$B$3"},
+			{"[@[Qty]:[Price]]", "$A$3:$B$3"},
+		} {
+			for _, name := range []string{"Goods", ""} {
+				in := name + tt[0]
+				ref := RenameTableColumns(in, "Goods", true, map[string]string{"price": heading})
+				want := "SUM(Data!" + tt[1] + ")"
+				if got, ok := ExpandTables("SUM("+ref+")", "Data", 3, 3, []Table{tbl}, false); !ok || got != want {
+					t.Errorf("%s renamed to %s: got %s, want %s", in, ref, got, want)
+				}
+				if rg, ok := tbl.Indirect(ref, "Data", 3, 3); !ok || absRef("Data", rg) != "Data!"+tt[1] {
+					t.Errorf("INDIRECT of %s: got %s, %v", ref, rg, ok)
+				}
+				if table, col := Unknown(ref, "Goods", []Table{tbl}); table != "" || col != "" {
+					t.Errorf("%s: unknown %q %q", ref, table, col)
+				}
+			}
+		}
+	}
+}
+
+func TestEscapedBracketEndsAtItsOwnClose(t *testing.T) {
+	for _, column := range []string{"a'[", "a']A1", "'@Qty", "'#All", "a''b"} {
+		ref := "SUM(Goods[" + column + "])"
+		if got := Shift(ref+"+A1", 1, 0); got != ref+"+A2" {
+			t.Errorf("shifted %s to %s", ref, got)
+		}
+		if got := Unprefixed(ref + "+XLOOKUP(A1,B:B,C:C)"); len(got) != 1 || got[0] != "XLOOKUP" {
+			t.Errorf("after %s: missing prefixes %v", ref, got)
+		}
+	}
+}

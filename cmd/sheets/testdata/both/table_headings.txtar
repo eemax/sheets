@@ -1,0 +1,25 @@
+# Literal @ and # in a heading are not row selectors, not even inside lists.
+exec sheets set b.xlsx D!A1 Qty D!B1 Price D!C1 Result D!A2 1 D!A3 2 D!B2 90 D!B3 80
+exec sheets table add b.xlsx D Goods
+exec sheets set b.xlsx D!C2:C3 '=SUM(Goods[Price])' Out!A1 '=SUM(Goods[Price])' Out!B1 '=SUM(Goods[[#Data],[Price]])' Out!C1 '=SUM(Goods[[Qty]:[Price]])' Out!D1 '=COUNTA(Goods[[#Headers],[Price]])'
+exec sheets set b.xlsx D!B1 '@Qty'
+exec sheets read b.xlsx Out!A1:D1 --formulas
+stdout 'SUM\(Goods\[''@Qty\]\)'
+exec sheets read b.xlsx D!C2:C3 --format csv
+cmp stdout sums
+exec sheets check b.xlsx
+exec sheets set b.xlsx D!B1 '#All'
+exec sheets read b.xlsx Out!A1:D1 --format csv
+stdout '^170,170,173,1$'
+exec sheets check b.xlsx
+exec sheets set b.xlsx D!B1 's''s [@#]'
+exec sheets read b.xlsx Out!A1:D1 --format csv
+stdout '^170,170,173,1$'
+exec sheets check b.xlsx
+exec sheets set b.xlsx D!B1 Price
+exec sheets read b.xlsx Out!A1:D1 --formulas
+stdout 'SUM\(Goods\[\[#Data\],\[Price\]\]\)'
+exec sheets check b.xlsx
+-- sums --
+170
+170

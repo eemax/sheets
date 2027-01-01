@@ -168,10 +168,12 @@ func renameItems(s string, renames map[string]string) string {
 }
 
 // EscapeColumn writes a column name as formulas name it, within brackets:
-// structured references escape [ ] # and ' with a '.
+// structured references escape [ ] # @ and ' with a '.
 func EscapeColumn(s string) string {
-	return strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#", "'#").Replace(s)
+	return columnEscapes.Replace(s)
 }
+
+var columnEscapes = strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#", "'#", "@", "'@")
 
 func UnescapeColumn(s string) string {
 	var b strings.Builder

@@ -144,6 +144,9 @@ var errNoTotals = errors.New("the table has no total row")
 // "[[#Totals],[Units]]", "[[Units]:[Price]]"): its special items, and column
 // names, one or a span of two.
 func parseSpec(spec string) (rows, cols []string, err error) {
+	if len(spec) < 2 || spec[0] != '[' || spec[len(spec)-1] != ']' {
+		return nil, nil, specError{}
+	}
 	inner := spec[1 : len(spec)-1]
 	switch {
 	case strings.HasPrefix(inner, "@"):
@@ -152,6 +155,9 @@ func parseSpec(spec string) (rows, cols []string, err error) {
 			if strings.HasPrefix(rest, "[") {
 				if cols, err = specItems(rest); err != nil {
 					return nil, nil, err
+				}
+				for i := range cols {
+					cols[i] = UnescapeColumn(cols[i])
 				}
 			} else {
 				cols = []string{UnescapeColumn(rest)}
@@ -166,7 +172,7 @@ func parseSpec(spec string) (rows, cols []string, err error) {
 			if strings.HasPrefix(it, "#") {
 				rows = append(rows, it)
 			} else {
-				cols = append(cols, it)
+				cols = append(cols, UnescapeColumn(it))
 			}
 		}
 	case strings.HasPrefix(inner, "#"):
@@ -328,7 +334,7 @@ func bareItem(s string, i int) int {
 }
 
 // specItems splits "[#Data],[Units]" or "[Units]:[Price]" into its items,
-// unescaped.
+// still escaped: [#All] is a row selector but ['#All] is a column.
 func specItems(s string) ([]string, error) {
 	var out []string
 	for i := 0; i < len(s); {
@@ -338,15 +344,40 @@ func specItems(s string) ([]string, error) {
 			if end < 0 {
 				return nil, specError{}
 			}
-			out = append(out, UnescapeColumn(s[i+1:end-1]))
+			out = append(out, s[i+1:end-1])
 			i = end
 		case ',', ':', ' ':
 			i++
 		default:
 			end := bareItem(s, i)
-			out = append(out, UnescapeColumn(strings.TrimRight(s[i:end], " ")))
+			out = append(out, strings.TrimRight(s[i:end], " "))
 			i = end
 		}
 	}
 	return out, nil
+}
+
+// Indirect resolves one reference made of text, not a formula. In particular
+// the text has to end where the specifier does: it cannot make a call.
+func (t Table) Indirect(text, sheet string, row, col int) (grid.Range, bool) {
+	name, _, bracket := strings.Cut(text, "[")
+	if name == "" {
+		if !bracket || !strings.EqualFold(t.Sheet, sheet) || !t.Ref.Contains(row, col) {
+			return grid.Range{}, false
+		}
+	} else if !strings.EqualFold(t.Name, name) {
+		return grid.Range{}, false
+	}
+	spec := "[#Data]"
+	if bracket {
+		spec = text[len(name):]
+		if closeBracket(spec, 0) != len(spec) {
+			return grid.Range{}, false
+		}
+	}
+	if !strings.EqualFold(t.Sheet, sheet) {
+		row = 0
+	}
+	rg, err := t.cells(spec, row)
+	return rg, err == nil
 }
