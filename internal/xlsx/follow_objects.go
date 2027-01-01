@@ -252,10 +252,14 @@ func (w *follower) drawObjects(b []byte, o *objectEdit, warnings *[]string) []by
 		b = drawnAnchor.ReplaceAllFunc(b, func(el []byte) []byte {
 			at, mode := drawingPlace(el)
 			r := at.cells()
-			if mode == anchorFixed || !o.src.Contains(r.R1, r.C1) {
+			// A sort goes by the markers, even when editAs would hold
+			// the drawing still on a line insertion. A true absolute
+			// anchor has no markers and is never visited here. Excel
+			// leaves an end marker on the next row even at offset zero.
+			if mode == anchorFixed && o.rows == nil || !o.src.Contains(r.R1, r.C1) {
 				return el
 			}
-			if !o.carries(r) {
+			if !o.carries(r) || o.rows != nil && at[1][0][0] > at[0][0][0] {
 				p.left(r)
 				return el
 			}

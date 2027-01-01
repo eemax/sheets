@@ -86,7 +86,7 @@ func TestFollowRowObjects(t *testing.T) {
 		merge   string
 		message string
 	}{
-		{"sort", []string{"sort", "BOOK", "Data!A1:E3", "W:desc"}, "2 1 1 1 2 2", []string{"Data!B3:D3:E3"}, "G2:H2", "spans more than one sorted row"},
+		{"sort", []string{"sort", "BOOK", "Data!A1:E3", "W:desc"}, "2 1 2 1 1 2", []string{"Data!B3:D3:E3"}, "G2:H2", "spans more than one sorted row"},
 		{"copy", []string{"copy", "BOOK", "Data!B2:H2", "Data!B6"}, "1 5 2 1 1 1 5 1 5", []string{"Data!B2:D2:E2", "Data!B6:D6:E6"}, "G6:H6", "whole, plain pictures"},
 		{"move", []string{"move", "BOOK", "Data!B2:H2", "Data!B6"}, "5 2 1 1 5 5", []string{"Data!B6:D6:E6"}, "G6:H6", "crosses the edge"},
 		{"across", []string{"copy", "BOOK", "Data!B2:H2", "Other!B6"}, "1 2 1 1 1 1", []string{"Data!B2:D2:E2"}, "G2:H2", "sparkline at Data!E2 not copied"},
@@ -116,7 +116,7 @@ func TestFollowRowObjects(t *testing.T) {
 					t.Errorf("missing shape ids")
 				}
 				if c.name == "sort" {
-					if !strings.Contains(d, `<xdr:row>2</xdr:row><xdr:rowOff>80000</xdr:rowOff></xdr:to>`) || !strings.Contains(d, `<xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`) {
+					if !strings.Contains(d, `<xdr:row>2</xdr:row><xdr:rowOff>80000</xdr:rowOff></xdr:to>`) || !strings.Contains(d, `<xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`) {
 						t.Error("wrong end marker")
 					}
 					before, _ := partsOf(t, data)

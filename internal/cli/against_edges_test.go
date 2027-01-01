@@ -93,9 +93,9 @@ func TestFeatureEdges(t *testing.T) {
 			cmd  []string
 			lost []string
 		}{
-			{"clear", []string{"clear", "BOOK", "Report!C1:D6", "--all"}, []string{"link Report!D6", "note Report!D5"}},
+			{"clear", []string{"clear", "BOOK", "Report!C1:D6", "--all"}, []string{"link Report!D6", "note Report!D5", "sparkline Report!C1", "sparkline Report!C2"}},
 			{"clear last row", []string{"clear", "BOOK", "Report!D6", "--all"}, []string{"link Report!D6"}},
-			{"clear all", []string{"clear", "BOOK", "Report!A1:D6", "--all"}, []string{"link Report!D6", "note Report!D5"}},
+			{"clear all", []string{"clear", "BOOK", "Report!A1:D6", "--all"}, []string{"link Report!D6", "note Report!D5", "sparkline Report!C1", "sparkline Report!C2"}},
 			{"overwrite", []string{"move", "BOOK", "Data!A5:E6", "Report!A1"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
 			{"overwrite on the sheet", []string{"move", "BOOK", "Report!A1:A2", "Report!C1"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
 			{"move up from the edge", []string{"move", "BOOK", "Report!D5:D6", "Report!C1"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
