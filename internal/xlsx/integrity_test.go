@@ -283,6 +283,15 @@ func TestUnsupportedLayouts(t *testing.T) {
 }
 
 func TestSavedLimits(t *testing.T) {
+	firstLimit := func(b []byte, typ string) (err error) {
+		partLimits(b, typ, func(e error) {
+			if err == nil {
+				err = e
+			}
+		})
+		return
+	}
+
 	const ns = "application/vnd.openxmlformats-officedocument.spreadsheetml."
 	for _, tc := range []struct{ typ, prefix, suffix string }{
 		{"sharedStrings", "<sst><si>", "</si></sst>"},
@@ -291,13 +300,13 @@ func TestSavedLimits(t *testing.T) {
 		// Count the two runs together, but not the pronunciation guide.
 		for _, n := range []int{32767, 32768} {
 			b := tc.prefix + "<r><t>" + strings.Repeat("x", n-2) + "</t></r><r><t>🐋</t></r><rPh><t>guide</t></rPh>" + tc.suffix
-			if err := partLimits([]byte(b), ns+tc.typ+"+xml"); (err == nil) != (n == 32767) {
+			if err := firstLimit([]byte(b), ns+tc.typ+"+xml"); (err == nil) != (n == 32767) {
 				t.Errorf("%s %d: %v", tc.typ, n, err)
 			}
 		}
 	}
 	b := []byte(`<worksheet><sheetData/><hyperlinks><hyperlink ref="A1" tooltip="` + strings.Repeat("x", 256) + `"/></hyperlinks></worksheet>`)
-	if err := partLimits(b, ns+"worksheet+xml"); err == nil {
+	if err := firstLimit(b, ns+"worksheet+xml"); err == nil {
 		t.Error("long link tip accepted")
 	}
 }
@@ -431,6 +440,78 @@ func TestInheritedMissingIDDoesNotMaskDamage(t *testing.T) {
 	for _, x := range []string{`<x xmlns:r="` + docRelNS + `" r:id="another"/>`, `<bad:tag/>`} {
 		if err := verifyChange(before, add(before, x), nil); err == nil {
 			t.Errorf("missed %s", x)
+		}
+	}
+}
+
+// A matching length, address or ordinal is not evidence that the text
+// survived. A second defect in a part must also be checked independently.
+func TestInheritedLimitsCompareContent(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for _, c := range []string{"A1", "A2"} {
+		tip := "tip" + c
+		must(t, f.SetCellStr("Sheet1", c, "label"+c))
+		must(t, f.SetCellHyperLink("Sheet1", c, "https://example.org/"+c, "External", excelize.HyperlinkOpts{Tooltip: &tip}))
+		must(t, f.AddComment("Sheet1", excelize.Comment{Cell: c, Text: "note" + c, Author: "writer"}))
+	}
+	buf, err := f.WriteToBuffer()
+	must(t, err)
+	for _, tc := range []struct {
+		part, prefix string
+		n            int
+	}{
+		{"xl/worksheets/_rels/sheet1.xml.rels", "https://example.org/", 2100},
+		{"xl/worksheets/sheet1.xml", "tip", 300},
+		{"xl/comments1.xml", "note", 33000},
+		{"xl/sharedStrings.xml", "label", 33000},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			replace := func(data []byte, from, to string) []byte {
+				return patchZip(t, data, tc.part, func(s string) string {
+					if !strings.Contains(s, from) {
+						t.Fatalf("missing %.40s", from)
+					}
+					return strings.Replace(s, from, to, 1)
+				})
+			}
+			text := strings.Repeat("x", tc.n)
+			other := strings.Repeat("y", tc.n)
+			before := replace(buf.Bytes(), tc.prefix+"A1", text)
+			if verifySave(before) == nil {
+				t.Fatal("fixture did not exceed the limit")
+			}
+			if tc.prefix == "tip" {
+				// A different XML spelling of the same attribute.
+				escaped := replace(before, `tooltip="`+text, `tooltip = "`+strings.Repeat("&#120;", tc.n))
+				must(t, verifyChange(escaped, before, nil))
+			}
+			for _, from := range []string{text, tc.prefix + "A2"} {
+				if err := verifyChange(before, replace(before, from, other), nil); err == nil {
+					t.Errorf("allowed different text replacing %.20s", from)
+				}
+			}
+			must(t, verifyChange(before, replace(before, tc.prefix+"A2", text), nil))
+		})
+	}
+}
+
+func TestInheritedRelationshipIsLocal(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	_, err := f.NewSheet("Other")
+	must(t, err)
+	buf, err := f.WriteToBuffer()
+	must(t, err)
+	add := func(data []byte, part, tag string) []byte {
+		return patchZip(t, data, "xl/worksheets/"+part+".xml", func(s string) string {
+			return strings.Replace(s, "</worksheet>", `<`+tag+` xmlns:r="`+docRelNS+`" r:id="rId17"/></worksheet>`, 1)
+		})
+	}
+	before := add(buf.Bytes(), "sheet1", "picture")
+	for _, after := range [][]byte{add(before, "sheet1", "drawing"), add(before, "sheet2", "picture")} {
+		if err := verifyChange(before, after, nil); err == nil || !strings.Contains(err.Error(), "rId17") {
+			t.Errorf("new unresolved reference: %v", err)
 		}
 	}
 }

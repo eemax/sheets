@@ -124,7 +124,10 @@ func (o *opening) inspectPackage(report func(error)) {
 			ids[r.ID] = true
 			if r.TargetMode == "External" {
 				if strings.HasSuffix(r.Type, "/hyperlink") && grid.Units(r.Target) > 2079 {
-					report(fmt.Errorf("%s: link %s has %d characters, above 2079. Shorten it or use plain text", f.Name, r.ID, grid.Units(r.Target)))
+					report(carriedIssue{
+						subject: issueSubject{"link", "", r.Target},
+						error:   fmt.Errorf("%s: link %s has %d characters, above 2079. Shorten it or use plain text", f.Name, r.ID, grid.Units(r.Target)),
+					})
 				}
 				continue
 			}
@@ -132,7 +135,11 @@ func (o *opening) inspectPackage(report func(error)) {
 				continue
 			}
 			if !o.p.hasTarget(r.Target) {
-				report(fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target))
+				report(carriedIssue{
+					subject: issueSubject{"target", r.Type, r.Target},
+					owner:   key,
+					error:   fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target),
+				})
 			}
 			// The default for .xml alone does not tell Excel which
 			// workbook parts to open. Check their type by relationship.
@@ -194,12 +201,18 @@ func (o *opening) inspectPackage(report func(error)) {
 			}
 			if ids, ok := err.(missingIDs); ok {
 				for _, id := range ids {
-					report(fmt.Errorf("%s: missing relationship %q", f.Name, id))
+					report(carriedIssue{
+						subject: issueSubject{"reference", typ + "|" + id.use, id.value},
+						owner:   key,
+						error:   fmt.Errorf("%s: missing relationship %q", f.Name, id.value),
+					})
 				}
 				err = nil
 			}
 			if err == nil {
-				err = partLimits(b, typ)
+				partLimits(b, typ, func(problem error) {
+					report(fmt.Errorf("%s: %w", f.Name, problem))
+				})
 			}
 		}
 		if err != nil {
@@ -270,7 +283,8 @@ func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
 			}
 			if uri == docRelNS || uri == "http://purl.oclc.org/ooxml/officeDocument/relationships" || uri == "urn:schemas-microsoft-com:office:office" && string(a.name) == "relid" {
 				if len(a.value) != 0 && !x.ids[string(a.value)] {
-					x.missing = append(x.missing, string(a.value))
+					use := local(string(name)) + "@" + string(a.name)
+					x.missing = append(x.missing, missingID{use, string(a.value)})
 				}
 			}
 		} else {
@@ -303,9 +317,10 @@ func (x *xmlScope) end(name []byte) error {
 
 // A missing relationship is independent of well-formedness. Continue
 // through the part so a missing id cannot hide a second fault.
-type missingIDs []string
+type missingID struct{ use, value string }
+type missingIDs []missingID
 
-func (ids missingIDs) Error() string { return fmt.Sprintf("missing relationship %q", ids[0]) }
+func (ids missingIDs) Error() string { return fmt.Sprintf("missing relationship %q", ids[0].value) }
 
 func (x *xmlScope) finish() error {
 	if !x.root || len(x.names) != 0 {
@@ -438,8 +453,56 @@ func verifySave(data []byte) error {
 	return verifyChange(nil, data, nil)
 }
 
-// Only open the input again if the output has problems. Each occurrence
-// needs its own match, including the part, relationship and missing target.
+// A note, tip or link can move, and a copy may repeat it. Compare the
+// actual value, never its position in a list, address or displayed length.
+// A dangling relationship also has an owner. A new part can inherit the
+// problem from a copy, but one existing part cannot excuse another's
+// broken link just because both use e.g. rId1.
+type issueSubject struct {
+	kind, role, value string
+}
+
+type carriedIssue struct {
+	error
+	subject issueSubject
+	owner   string
+}
+
+// Only inspect the input if the finished package has problems.
+func inheritedProblems(old *opening, problems []error) error {
+	fixed := map[string]int{}
+	carried := map[issueSubject]map[string]bool{}
+	old.inspectPackage(func(problem error) {
+		var c carriedIssue
+		if !errors.As(problem, &c) {
+			fixed[problem.Error()]++
+			return
+		}
+		if carried[c.subject] == nil {
+			carried[c.subject] = map[string]bool{}
+		}
+		carried[c.subject][c.owner] = true
+	})
+	for _, problem := range problems {
+		var c carriedIssue
+		if errors.As(problem, &c) {
+			owners := carried[c.subject]
+			if owners == nil || !owners[c.owner] && old.file(c.owner) != nil {
+				return problem
+			}
+			continue
+		}
+		// Package-wide and structural errors stay tied to the original
+		// part and occurrence, including duplicate declarations.
+		key := problem.Error()
+		if fixed[key] == 0 {
+			return problem
+		}
+		fixed[key]--
+	}
+	return nil
+}
+
 func verifyChange(before, data []byte, warn func(string)) error {
 	out, err := openPackage(data)
 	if err == nil {
@@ -448,19 +511,11 @@ func verifyChange(before, data []byte, warn func(string)) error {
 		if len(problems) == 0 {
 			return nil
 		}
-		had := map[string]int{}
+		err = problems[0]
 		if len(before) > 0 {
 			if old, e := openPackage(before); e == nil {
-				old.inspectPackage(func(e error) { had[e.Error()]++ })
+				err = inheritedProblems(old, problems)
 			}
-		}
-		for _, problem := range problems {
-			key := problem.Error()
-			if had[key] == 0 {
-				err = problem
-				break
-			}
-			had[key]--
 		}
 		if err == nil && warn != nil {
 			warn("Workbook already had this issue: " + problems[0].Error() + ". Run sheets check for details")
@@ -475,51 +530,66 @@ func verifyChange(before, data []byte, warn func(string)) error {
 // These limits apply to whole lists or whole strings, including text
 // split over several runs. They cannot be checked on each run or cell
 // separately. The readers of typed values check them before serialization.
-func partLimits(b []byte, typ string) error {
+func partLimits(b []byte, typ string, report func(error)) {
 	switch {
 	case strings.HasSuffix(typ, ".styles+xml"):
 		plain, _ := unprefix(b)
 		if n := countIn(plain, "cellXfs", "xf"); n > maxCellStyles {
-			return styleLimit(n, maxCellStyles)
+			report(styleLimit(n, maxCellStyles))
 		}
 	case strings.HasSuffix(typ, ".worksheet+xml"):
 		_, tail := outsideCells(b)
+		if tail == nil {
+			tail = b
+		}
 		if !bytes.Contains(tail, []byte("hyperlink")) {
-			return nil
+			return
 		}
 		n := 0
-		for _, tag := range sheetLinkEl.FindAll(tail, -1) {
-			n++
-			if len(tag) > 255 {
-				at, _ := tagAttr(tag, "ref")
-				if tip, _ := tagAttr(tag, "tooltip"); grid.Units(tip) > 255 {
-					return fmt.Errorf("link at %s has a %d character tip, above 255. Shorten the tip or use a note", at, grid.Units(tip))
-				}
+		err := walkSaved(tail, func(s *scanner, _, _ int) {
+			if s.kind != startToken || string(s.name) != "hyperlink" {
+				return
 			}
+			n++
+			tip := s.attr("tooltip")
+			if len(tip) > 255 && grid.Units(string(tip)) > 255 {
+				report(carriedIssue{
+					subject: issueSubject{"tip", "", string(tip)},
+					error:   fmt.Errorf("link at %s has a %d character tip, above 255. Shorten the tip or use a note", s.attr("ref"), grid.Units(string(tip))),
+				})
+			}
+		})
+		if err != nil {
+			report(err)
 		}
 		if n > maxLinks {
-			return fmt.Errorf("%d links exceed the limit of %d. Split the sheet", n, maxLinks)
+			report(fmt.Errorf("%d links exceed the limit of %d. Split the sheet", n, maxLinks))
 		}
 	case strings.HasSuffix(typ, ".sharedStrings+xml"), strings.HasSuffix(typ, ".comments+xml"):
 		if len(b) <= maxCellText {
-			return nil
+			return
 		}
 		var units, index int
 		var in, phonetic bool
-		var problem error
+		var text bytes.Buffer
 		err := walkSaved(b, func(s *scanner, _, _ int) {
-			if problem != nil {
-				return
-			}
 			switch s.kind {
 			case startToken, endToken:
 				switch string(s.name) {
 				case "si", "comment":
 					if s.kind == startToken {
 						units = 0
+						text.Reset()
 						index++
 					} else if units > maxCellText {
-						problem = fmt.Errorf("%s %d has %d characters, above 32,767. Split or shorten the text", map[string]string{"si": "shared string", "comment": "note"}[string(s.name)], index, units)
+						kind := "note"
+						if string(s.name) == "si" {
+							kind = "shared string"
+						}
+						report(carriedIssue{
+							subject: issueSubject{kind, "", text.String()},
+							error:   fmt.Errorf("%s %d has %d characters, above 32,767. Split or shorten the text", kind, index, units),
+						})
 					}
 				case "rPh":
 					phonetic = s.kind == startToken
@@ -528,14 +598,14 @@ func partLimits(b []byte, typ string) error {
 				}
 			case textToken:
 				if in {
-					units += grid.Units(grid.UnescapedText(string(s.text)))
+					run := grid.UnescapedText(string(s.text))
+					units += grid.Units(run)
+					text.WriteString(run)
 				}
 			}
 		})
 		if err != nil {
-			return err
+			report(err)
 		}
-		return problem
 	}
-	return nil
 }
