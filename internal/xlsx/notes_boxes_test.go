@@ -288,3 +288,21 @@ func TestNoteWithoutDrawing(t *testing.T) {
 		t.Errorf("got %d notes", n)
 	}
 }
+
+func TestShapeSpans(t *testing.T) {
+	for _, x := range []string{buttonVML + greenBox, "<v:shape/><v:shape></v:shape>", "<v:shape a='b'/><v:shape\n>text<br></v:shape >", "<v:shapetype/><v:shape>unfinished", "<v:shapes><v:shape/>"} {
+		for _, tail := range []string{"", buttonVML, greenBox} {
+			b := []byte(x + tail)
+			want := noteShape.FindAllIndex(b, -1)
+			for i, j := range shapeSpans(b) {
+				if len(want) == 0 || i != want[0][0] || j != want[0][1] {
+					t.Fatalf("unexpected %d:%d in %s", i, j, b)
+				}
+				want = want[1:]
+			}
+			if len(want) > 0 {
+				t.Fatalf("missed %v in %s", want, b)
+			}
+		}
+	}
+}

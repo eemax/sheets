@@ -88,7 +88,7 @@ func (e *Editor) indexNotes(sheet string) (*noteIndex, error) {
 		}
 	}
 	if n.drawing != "" {
-		n.vml = noteShape.ReplaceAllFunc(load(n.drawing), func(sh []byte) []byte {
+		n.vml = replaceShapes(load(n.drawing), func(sh []byte) []byte {
 			if !noteType.Match(sh) {
 				return sh
 			}

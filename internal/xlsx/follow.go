@@ -616,7 +616,7 @@ func (w *follower) linesMoved() bool {
 // controls moves the form controls of a sheet's old drawing (VML), and the
 // cells they are linked to; its notes are moved with the notes.
 func (w *follower) controls(b []byte) []byte {
-	return noteShape.ReplaceAllFunc(canonicalVML(b), func(sh []byte) []byte {
+	return replaceShapes(canonicalVML(b), func(sh []byte) []byte {
 		if noteType.Match(sh) {
 			return sh
 		}

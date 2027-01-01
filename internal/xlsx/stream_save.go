@@ -811,7 +811,7 @@ var anchorEl = regexp.MustCompile(`<x:Anchor>([^<]*)</x:Anchor>`)
 // shiftNoteShapes moves the note shapes of a drawing with their rows,
 // keeping their size; shapes of notes on deleted rows go.
 func shiftNoteShapes(b []byte, rowNow func(int) (int, bool)) []byte {
-	return noteShape.ReplaceAllFunc(b, func(sh []byte) []byte {
+	return replaceShapes(b, func(sh []byte) []byte {
 		if !noteType.Match(sh) {
 			return sh
 		}

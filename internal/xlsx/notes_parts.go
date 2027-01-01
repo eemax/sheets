@@ -893,19 +893,19 @@ func fitNoteShapes(vml, comments []byte) []byte {
 	last := map[[2]int]int{}
 	ids := boxIDs{seen: map[string]bool{}}
 	prev := 0
-	for _, loc := range noteShape.FindAllIndex(vml, -1) {
-		sh := vml[loc[0]:loc[1]]
+	for start, end := range shapeSpans(vml) {
+		sh := vml[start:end]
 		if !noteType.Match(sh) {
 			continue
 		}
-		ids.reserve(vml[prev:loc[0]])
-		prev = loc[1]
+		ids.reserve(vml[prev:start])
+		prev = end
 		r, c, ok := boxCell(sh)
 		k := [2]int{r - 1, c - 1}
 		if ok {
-			last[k] = loc[0]
+			last[k] = start
 		}
-		boxes = append(boxes, box{loc[0], loc[1], k})
+		boxes = append(boxes, box{start, end, k})
 	}
 	ids.reserve(vml[prev:])
 	base := 1

@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -120,3 +121,65 @@ func appendBoxes(b, boxes []byte) []byte {
 }
 
 var hasNoteShapeType = regexp.MustCompile(`<v:shapetype\b[^>]*\sid\s*=\s*["']_x0000_t202["']`)
+
+// Excel repeats the same shape tags for thousands of notes. Scan directly
+// to the closing tag in ordinary VML. Keep the regexp for unusual spelling
+// or truncated elements. Both accept the open <br> in Excel's note text.
+func shapeSpans(b []byte) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		const start = "<v:shape"
+		const close = "</v:shape"
+		for off := 0; off < len(b); {
+			i := bytes.Index(b[off:], []byte(start))
+			if i < 0 {
+				return
+			}
+			i += off
+			off = i + len(start)
+			if off == len(b) {
+				return
+			}
+			if b[off] == 't' {
+				continue
+			} // shapetype
+			end := bytes.IndexByte(b[off:], '>')
+			if end >= 0 && (b[off] == ' ' || b[off] == '>') {
+				end += off
+				if b[end-1] == '/' {
+					if !yield(i, end+1) {
+						return
+					}
+					off = end + 1
+					continue
+				}
+				if j := bytes.Index(b[end+1:], []byte(close)); j >= 0 {
+					j += end + 1 + len(close)
+					if j < len(b) && b[j] == '>' {
+						if !yield(i, j+1) {
+							return
+						}
+						off = j + 1
+						continue
+					}
+				}
+			}
+			for _, loc := range noteShape.FindAllIndex(b[i:], -1) {
+				if !yield(i+loc[0], i+loc[1]) {
+					return
+				}
+			}
+			return
+		}
+	}
+}
+
+func replaceShapes(b []byte, change func([]byte) []byte) []byte {
+	out := make([]byte, 0, len(b))
+	prev := 0
+	for start, end := range shapeSpans(b) {
+		out = append(out, b[prev:start]...)
+		out = append(out, change(b[start:end])...)
+		prev = end
+	}
+	return append(out, b[prev:]...)
+}
