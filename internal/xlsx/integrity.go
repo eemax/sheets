@@ -72,6 +72,12 @@ func (o *opening) integrity() error {
 		}
 		overrides[part] = v.Type
 	}
+	contentType := func(key string) string {
+		if typ := overrides[key]; typ != "" {
+			return typ
+		}
+		return defaults[path.Ext(key)]
+	}
 	links := map[string]map[string]bool{}
 	root := false
 	for _, f := range o.zr.File {
@@ -115,6 +121,18 @@ func (o *opening) integrity() error {
 			if !o.p.hasTarget(r.Target) {
 				return fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target)
 			}
+			// The default for .xml alone does not tell Excel which
+			// workbook parts to open. Check their type by relationship.
+			if strings.HasPrefix(r.Type, docRelNS+"/") {
+				kind := path.Base(r.Type)
+				switch kind {
+				case "worksheet", "chartsheet", "styles", "sharedStrings", "comments", "table", "drawing", "chart", "theme":
+					target := strings.ToLower(r.Target)
+					if o.p.files[target] != nil && !strings.HasSuffix(contentType(target), "."+kind+"+xml") {
+						return fmt.Errorf("%s has no %s content type", r.Target, kind)
+					}
+				}
+			}
 			if key == "_rels/.rels" && strings.HasSuffix(r.Type, "/officeDocument") {
 				root = true
 			}
@@ -130,10 +148,7 @@ func (o *opening) integrity() error {
 			continue
 		}
 		ext := path.Ext(key)
-		typ := overrides[key]
-		if typ == "" {
-			typ = defaults[ext]
-		}
+		typ := contentType(key)
 		if typ == "" && key != "[content_types].xml" {
 			return fmt.Errorf("%s has no content type", f.Name)
 		}
@@ -141,6 +156,16 @@ func (o *opening) integrity() error {
 			return fmt.Errorf("%s has no workbook content type", f.Name)
 		}
 		if ext != ".xml" && ext != ".rels" && ext != ".vml" && !strings.HasSuffix(typ, "+xml") && typ != "application/xml" {
+			// Reaching EOF verifies the compressed data and CRC of media
+			// and VBA, without retaining another copy of either.
+			r, err := f.Open()
+			if err == nil {
+				_, err = io.Copy(io.Discard, r)
+				r.Close()
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", f.Name, err)
+			}
 			continue
 		}
 		b, err := o.p.raw(f.Name)

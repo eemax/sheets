@@ -50,6 +50,7 @@ func TestPackageBeforeReplacement(t *testing.T) {
 		{"xl/worksheets/sheet1.xml", "<sheetData>", `<sheetData><x xmlns:q="` + docRelNS + `" q:embed="nothing"/>`, "missing relationship"},
 		{"xl/theme/theme1.xml", "</a:theme>", "</a:theme><oops/>", "multiple XML roots"},
 		{"xl/_rels/workbook.xml.rels", "theme/theme1.xml", "theme/gone.xml", "missing part"},
+		{typesFile, `PartName="/xl/worksheets/sheet1.xml"`, `PartName="/xl/worksheets/no.xml"`, "worksheet content type"},
 		{typesFile, `Extension="rels"`, `Extension="foo"`, "content type"},
 		{"_rels/.rels", "/officeDocument\"", "/other\"", "missing workbook"},
 	} {
