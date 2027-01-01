@@ -30,7 +30,7 @@ func (o *opening) cleanMetadata(parts map[string][]byte, before []byte) error {
 // Opening a file (including one with debris left by another writer) and
 // undoing a save leave every byte alone. At the next save, only unreferenced
 // data goes. Only a picture removal can renumber value metadata in sheets.
-func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
+func (o *opening) cleanDeleted(before, data []byte, warn func(string)) ([]byte, error) {
 	parts := make(map[string][]byte)
 	if err := o.cleanMetadata(parts, before); err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	if err := o.cleanTexts(parts, nil); err != nil {
 		return nil, fmt.Errorf("checking for leftover text: %w", err)
 	}
-	pictures, err := o.cleanPictures(parts)
+	pictures, err := o.cleanPicturesAfter(parts, before, warn)
 	if err != nil {
 		return nil, fmt.Errorf("checking for leftover pictures: %w", err)
 	}
@@ -81,7 +81,7 @@ func cleanWritten(before, data []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := o.cleanDeleted(before, data)
+	out, err := o.cleanDeleted(before, data, nil)
 	if err == nil {
 		err = verifyChange(before, out, nil)
 	}

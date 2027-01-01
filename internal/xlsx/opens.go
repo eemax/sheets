@@ -777,7 +777,11 @@ func guardParts(name string, before, after []byte, known map[uint32][]byte, soun
 	}
 	if complete && !sameBytes(before, after) {
 		original := after
-		after, err = o.cleanDeleted(before, after)
+		after, err = o.cleanDeleted(before, after, func(note string) {
+			if say != nil {
+				say(name, note)
+			}
+		})
 		if err != nil {
 			return nil, false, err
 		}
