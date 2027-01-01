@@ -66,6 +66,9 @@ func run(args []string, say io.Writer) error {
 	if *out == "" {
 		return fmt.Errorf("give --out, a folder to make")
 	}
+	if err := source(next.Version); err != nil {
+		return err
+	}
 	if err := os.Mkdir(*out, 0o755); err != nil {
 		return err
 	}
@@ -95,6 +98,29 @@ func run(args []string, say io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(say, "%s:\n%s", filepath.Join(*out, update.FileName), next.File())
+	return nil
+}
+
+// source wants the checkout to be what the release's tag names, with no change beside: Go
+// builds the module from the tag, so a program or a file made from anything else would say a
+// version it is not. A test has it otherwise.
+var source = func(v update.Version) error {
+	git := func(args ...string) (string, error) {
+		out, err := exec.Command("git", args...).Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	head, err := git("rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("a release is made in a git checkout: %w", err)
+	}
+	if tagged, err := git("rev-parse", "--verify", "--quiet", "refs/tags/"+v.String()+"^{commit}"); err != nil {
+		return fmt.Errorf("there is no tag %s: it names the source the release is made from", v)
+	} else if tagged != head {
+		return fmt.Errorf("the tag %s is on another commit than this checkout", v)
+	}
+	if changed, err := git("status", "--porcelain", "--untracked-files=all"); err != nil || changed != "" {
+		return fmt.Errorf("the checkout has changes of its own, which the tag %s has not: make the release in a clean one", v)
+	}
 	return nil
 }
 
