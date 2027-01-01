@@ -71,11 +71,24 @@ func (st *calcState) rereadTables(wb *grid.Workbook) {
 	if must == nil {
 		must = map[cellKey]bool{}
 	}
+	var old *resolver
 	for _, f := range st.formulas.list {
 		d := formula.DepsOf(f.text)
 		if slices.ContainsFunc(d.Tables, named) || slices.ContainsFunc(d.Names, named) ||
 			slices.Contains(d.Tables, "") && tableHereOn(st.rs.tables, f, named) ||
 			d.Volatile && hasFn(f.text, "INDIRECT") {
+			// A closed workbook's table cannot be recalculated. Keep
+			// Excel's result if the local slices it reads still have
+			// the same shape. Cell writes and lineImpact independently
+			// invalidate it when their contents or positions matter.
+			if st.rs.linkedTable(f.text, f.sheet) {
+				if old == nil {
+					old = wbResolver(wb)
+				}
+				if sameLinkedSlices(wb, old, st.rs, f) {
+					continue
+				}
+			}
 			must[keyOf(f.sheet, f.row, f.col)] = true
 		}
 	}
@@ -89,4 +102,31 @@ func tableHereOn(tables []tableNow, f *formulaAt, named func(string) bool) bool 
 		}
 	}
 	return false
+}
+
+func sameLinkedSlices(wb *grid.Workbook, old, now *resolver, f *formulaAt) bool {
+	sh := wb.Sheet(f.sheet)
+	if sh == nil {
+		return false
+	}
+	prev := &formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: sh.Get(f.row, f.col).Formula}
+	if prev.text == "" {
+		return false
+	}
+	_, a, ok := old.linkedReads(prev)
+	if !ok {
+		return false
+	}
+	d, b, ok := now.linkedReads(f)
+	if !ok || len(a) != len(b) || d.Volatile {
+		return false
+	}
+	for i, r := range a {
+		s := b[i]
+		if r.Sheet != s.Sheet || r.Range.Rows() != s.Range.Rows() || r.Range.Cols() != s.Range.Cols() ||
+			(d.Position || r.Range.Cols() > 1) && r.Range != s.Range {
+			return false
+		}
+	}
+	return true
 }
