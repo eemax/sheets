@@ -37,7 +37,8 @@ type CheckOptions struct {
 
 // CheckResult is what a check finds, and what fixing does.
 type CheckResult struct {
-	PackageProblems []string // nonfatal package issues seen on input
+	PackageProblems, PackageLeft []string // package issues before and after a fix
+	Repaired                     int
 	// Late: the fix left out formulas there was no time for.
 	Late bool
 	// Formulas counts formula cells, by the state of their stored result:
@@ -163,6 +164,11 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	}
 	if Damage(before) == nil {
 		p.inspectPackage(func(problem error) { res.PackageProblems = append(res.PackageProblems, problem.Error()) })
+		if len(res.PackageProblems) > 0 && res.FixError == "" {
+			if err := res.repairPackage(data); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return res, nil
 }

@@ -383,7 +383,14 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		own = append(own, checkFinding{Rule: "broken-rows", Severity: lint.Error, Sheet: sheet,
 			Message: xlsx.BrokenRows(sheet)})
 	}
-	for _, problem := range cr.PackageProblems {
+	issues := cr.PackageProblems
+	if cr.Repaired > 0 {
+		res.Changes = append(res.Changes, checkChange{Change: "restored", Count: cr.Repaired, Message: "removed duplicate content types or unused links to missing images"})
+	}
+	if fix {
+		issues = cr.PackageLeft
+	}
+	for _, problem := range issues {
 		own = append(own, checkFinding{Rule: "broken-part", Severity: lint.Error, Message: problem})
 	}
 	for _, problem := range wb.PartDamage {

@@ -380,6 +380,14 @@ func TestInheritedPackageProblems(t *testing.T) {
 			} else if verifySave(b) == nil {
 				t.Fatal("missing problem in fixture")
 			}
+			if tc.name == "NULL" || tc.name == "default" || tc.name == "override" {
+				got, err := CheckResults("input.xlsx", b, CheckOptions{})
+				must(t, err)
+				if len(got.PackageProblems) == 0 || len(got.PackageLeft) != 0 || got.Data == nil {
+					t.Fatalf("fix: %v -> %v (%v)", got.PackageProblems, got.PackageLeft, got.FixError)
+				}
+				must(t, verifySave(got.Data))
+			}
 			for _, full := range []bool{false, true} {
 				a, err := OpenAuto("book.xlsx", b)
 				must(t, err)
