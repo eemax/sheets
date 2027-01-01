@@ -11,6 +11,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -299,11 +300,13 @@ type sortResult struct {
 	By   []string `json:"by"`
 	book.SortResult
 	Header   string   `json:"header,omitempty"`
+	Language string   `json:"language,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
 }
 
 func (a *app) sortCmd() *cobra.Command {
+	var language string
 	cmd := &cobra.Command{
 		Use:   "sort <file> <target> <column>[:desc]...",
 		Short: "Sort the rows of a table or range by columns",
@@ -315,11 +318,18 @@ tie keep their order.
   sheets sort book.xlsx Sales Revenue:desc
   sheets sort book.xlsx Sales Region Revenue:desc
   sheets sort book.xlsx Sales!A5:F40 C
+  sheets sort book.xlsx Kunder Namn --language sv
 
 The target is a sheet holding one table or an Excel table (its data rows
 are sorted; the header and total rows stay), or a range: its first row
 stays when it is a table's header row. Columns are header names or
 letters.
+
+--language has text go by an alphabet: in sv (Swedish) Å, Ä, Ö come after Z,
+in da and nb (Danish, Norwegian) Æ, Ø, Å, with aa as Å. In all three W
+follows V, Ü goes with Y and É with E, as in Excel on a Mac (on Windows it
+may mix W with V in Swedish, and keep aa an A in Norwegian). en is the order
+without it, where accents don't count but to break a tie.
 
 Whole rows of the target move, with their formats, notes and links.
 Formulas move as in Excel, their relative references shifting with the
@@ -347,7 +357,7 @@ rows are listed, since they now read whatever row is there.`,
 			a.leftOut(wb, sheet, args[1], &r)
 
 			s := wb.Sheet(sheet)
-			keys, err := sortKeys(wb, s, r, header, args[2:])
+			keys, err := sortKeys(wb, s, r, header, language, args[2:])
 			if err != nil {
 				return err
 			}
@@ -367,7 +377,7 @@ rows are listed, since they now read whatever row is there.`,
 				a.session.sorted = holdsFormula(ed.Workbook(), res.Range)
 			}
 
-			out := sortResult{File: args[0], By: by, SortResult: res, Warnings: ed.Warnings(), DryRun: a.dryRun}
+			out := sortResult{File: args[0], By: by, Language: keys[0].Language, SortResult: res, Warnings: ed.Warnings(), DryRun: a.dryRun}
 			if header > 0 {
 				out.Header = fmt.Sprint(header)
 			}
@@ -387,6 +397,7 @@ rows are listed, since they now read whatever row is there.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&language, "language", "", "sort text by the alphabet of sv, da, nb or en")
 	return cmd
 }
 
@@ -406,8 +417,13 @@ func plainKeys(keys []sortKey) []book.SortKey {
 	return out
 }
 
-// sortKeys reads the columns to sort the rows of r by, header being their header row.
-func sortKeys(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, words []string) ([]sortKey, error) {
+// sortKeys reads the columns to sort the rows of r by, header being their header row,
+// and lang the language their texts go by.
+func sortKeys(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, lang string, words []string) ([]sortKey, error) {
+	lang, err := xlsx.SortLanguage(lang)
+	if err != nil {
+		return nil, err
+	}
 	var keys []sortKey
 	for _, k := range words {
 		// The direction follows the last colon; a header may hold
@@ -437,7 +453,7 @@ func sortKeys(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, words 
 		if slices.ContainsFunc(keys, func(k sortKey) bool { return k.Col == col && k.Desc != desc }) {
 			return nil, fmt.Errorf("%q: column %s is given already, the other way round, and would sort by that alone; give each column once", k, grid.ColName(col))
 		}
-		keys = append(keys, sortKey{book.SortKey{Col: col, Desc: desc}, k, label, len(name), byName})
+		keys = append(keys, sortKey{book.SortKey{Col: col, Desc: desc, Language: lang}, k, label, len(name), byName})
 	}
 	return keys, nil
 }

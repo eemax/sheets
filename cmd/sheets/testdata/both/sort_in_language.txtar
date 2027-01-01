@@ -1,0 +1,74 @@
+# A sort in a language: the same by sort, do, a script and in a CSV file; undo takes it back.
+exec sheets write names.xlsx Data!A1 -i names.tsv --from tsv
+cp names.xlsx batch.xlsx
+cp names.xlsx script.xlsx
+cp names.xlsx danish.xlsx
+cp names.xlsx before.xlsx
+exec sheets sort names.xlsx Data Name --language sv
+! stdout 'note:'
+exec sheets read names.xlsx Data!A1:B8
+cmp stdout swedish.txt
+exec sheets sort names.xlsx Data Name --language sv-SE --json
+stdout '"moved":0'
+stdout '"language":"sv"'
+exec sheets do batch.xlsx 'sort Data Name --language sv'
+exec sheets read batch.xlsx Data!A1:B8
+cmp stdout swedish.txt
+exec sheets script script.xlsx -e 'function main(workbook: ExcelScript.Workbook) { workbook.getWorksheet("Data")!.getRange("A1:B8").getSort().apply([{ key: 0, language: "sv" }], false, true); }'
+! stderr 'language'
+exec sheets read script.xlsx Data!A1:B8
+cmp stdout swedish.txt
+! exec sheets script script.xlsx -e 'workbook.getWorksheet("Data").getRange("A1:B8").getSort().apply([{ key: 0, language: "tlh" }], false, true)'
+stderr 'no language "tlh"'
+exec sheets sort danish.xlsx Data Name --language da
+exec sheets read danish.xlsx Data!A1:B8
+cmp stdout danish.txt
+exec sheets undo danish.xlsx
+exec sheets diff danish.xlsx before.xlsx
+! exec sheets sort danish.xlsx Data Name --language de
+stderr 'no language "de" to sort by: give sv \(Swedish\), da \(Danish\), nb \(Norwegian\) or en'
+
+exec sheets convert names.tsv names.csv
+exec sheets sort names.csv names Name --language sv
+cmp names.csv swedish.csv
+
+-- names.tsv --
+Name	N
+Örjan	1
+aase	2
+Åsa	3
+Zed	4
+Wilma	5
+Ärla	6
+Vera	7
+-- swedish.txt --
+Data!A1:B8
+	A	B
+1	Name	N
+2	aase	2
+3	Vera	7
+4	Wilma	5
+5	Zed	4
+6	Åsa	3
+7	Ärla	6
+8	Örjan	1
+-- danish.txt --
+Data!A1:B8
+	A	B
+1	Name	N
+2	Vera	7
+3	Wilma	5
+4	Zed	4
+5	Ärla	6
+6	Örjan	1
+7	Åsa	3
+8	aase	2
+-- swedish.csv --
+Name,N
+aase,2
+Vera,7
+Wilma,5
+Zed,4
+Åsa,3
+Ärla,6
+Örjan,1

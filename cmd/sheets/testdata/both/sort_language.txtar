@@ -7,7 +7,7 @@ stdout 'depends on Excel''s language setting'
 ! exec sheets filter names.xlsx Data 'Name > Z'
 stderr 'depends on Excel''s language setting'
 exec sheets sort names.xlsx Data!A1:B6 Name
-stdout -count=1 'note: .*Swedish order .*after Z.*Excel'
+stdout -count=1 'note: .*Swedish order .*after Z.*--language sv'
 exec sheets read names.xlsx Data!A1:B6
 cmp stdout sorted.txt
 exec sheets sort names.xlsx Data!A1:B6 Name

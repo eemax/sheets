@@ -89,7 +89,11 @@ func AskFilter(q xlsx.Asking, target string, conds []Condition) (sheet string, a
 }
 
 // AskChoices tells what the button of a column offers under conditions on others.
-func AskChoices(q xlsx.Asking, target, column string, conds []Condition) ([]filter.Choice, error) {
+func AskChoices(q xlsx.Asking, target, column, lang string, conds []Condition) ([]filter.Choice, error) {
+	lang, err := xlsx.SortLanguage(lang)
+	if err != nil {
+		return nil, err
+	}
 	to, err := asked(q, target, conds)
 	if err != nil {
 		return nil, err
@@ -101,13 +105,13 @@ func AskChoices(q xlsx.Asking, target, column string, conds []Condition) ([]filt
 	if more != "" {
 		return nil, fmt.Errorf("%q: name the column alone", column)
 	}
-	return q.Choices(to.sheet, to.o, col)
+	return q.Choices(to.sheet, to.o, col, lang)
 }
 
 var errNoKeys = errors.New("name the columns to order by, like Price:desc")
 
 // AskOrderOf tells it for some rows under the header row of at.
-func AskOrderOf(q xlsx.Asking, sheet string, at grid.Range, rows []int, words []string) ([]int, error) {
+func AskOrderOf(q xlsx.Asking, sheet string, at grid.Range, rows []int, lang string, words []string) ([]int, error) {
 	s := q.WB.Sheet(sheet)
 	if s == nil {
 		return nil, fmt.Errorf("no sheet %q", sheet)
@@ -117,7 +121,7 @@ func AskOrderOf(q xlsx.Asking, sheet string, at grid.Range, rows []int, words []
 	}
 	r := at
 	r.R1++
-	keys, err := sortKeys(q.WB, s, r, at.R1, words)
+	keys, err := sortKeys(q.WB, s, r, at.R1, lang, words)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +129,7 @@ func AskOrderOf(q xlsx.Asking, sheet string, at grid.Range, rows []int, words []
 }
 
 // AskOrder tells the order a sort would give.
-func AskOrder(q xlsx.Asking, target string, words []string) ([]int, error) {
+func AskOrder(q xlsx.Asking, target, lang string, words []string) ([]int, error) {
 	if len(words) == 0 {
 		return nil, errNoKeys
 	}
@@ -143,7 +147,7 @@ func AskOrder(q xlsx.Asking, target string, words []string) ([]int, error) {
 		return nil, err
 	}
 	to := is.(sortAim)
-	keys, err := sortKeys(q.WB, q.WB.Sheet(to.sheet), to.r, to.header, words)
+	keys, err := sortKeys(q.WB, q.WB.Sheet(to.sheet), to.r, to.header, lang, words)
 	if err != nil {
 		return nil, err
 	}

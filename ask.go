@@ -118,13 +118,18 @@ type Choice struct {
 // column itself do not count, as in Excel. target is that of Filter, column a header
 // or a letter.
 func (w *Workbook) Choices(target, column string, conditions ...Condition) (offers []Choice, err error) {
+	return w.ChoicesIn("", target, column, conditions...)
+}
+
+// ChoicesIn gives them in the order of a language, as OrderIn.
+func (w *Workbook) ChoicesIn(language, target, column string, conditions ...Condition) (offers []Choice, err error) {
 	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	list, err := cli.AskChoices(q, target, column, asked(conditions))
+	list, err := cli.AskChoices(q, target, column, language, asked(conditions))
 	if err != nil {
 		return nil, err
 	}
@@ -144,19 +149,29 @@ func (w *Workbook) Choices(target, column string, conditions ...Condition) (offe
 // A sort that Run refuses since moving the rows would break something (merged cells,
 // a formula that reads the row above) has an order all the same.
 func (w *Workbook) Order(target string, keys ...string) (rows []int, err error) {
+	return w.OrderIn("", target, keys...)
+}
+
+// OrderIn is Order with texts in the order of a language, as `sheets sort --language`
+// takes it: "sv", "da", "nb" or "en", with a country too ("sv-SE"). "" names none, as Order.
+// Another is an error: a program that has a person's language asks Languages first.
+func (w *Workbook) OrderIn(language, target string, keys ...string) (rows []int, err error) {
 	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return cli.AskOrder(q, target, keys)
+	return cli.AskOrder(q, target, language, keys)
 }
 
 // Order gives the filter's Rows as a sort by keys would put them, each for itself, and
 // none where it shows none. A key is a header in the filter's Area, or a letter, as in
 // Workbook.Order.
-func (f *Filter) Order(keys ...string) (rows []int, err error) {
+func (f *Filter) Order(keys ...string) (rows []int, err error) { return f.OrderIn("", keys...) }
+
+// OrderIn is Order in a language, as Workbook.OrderIn.
+func (f *Filter) OrderIn(language string, keys ...string) (rows []int, err error) {
 	if f.of == nil {
 		return nil, errors.New("only a Filter that Workbook.Filter or Filters gave has an order")
 	}
@@ -167,8 +182,11 @@ func (f *Filter) Order(keys ...string) (rows []int, err error) {
 	}
 	defer done()
 	a := f.Area
-	return cli.AskOrderOf(q, a.Sheet, grid.Range{R1: a.Row1, C1: a.Col1, R2: a.Row2, C2: a.Col2}, f.Rows, keys)
+	return cli.AskOrderOf(q, a.Sheet, grid.Range{R1: a.Row1, C1: a.Col1, R2: a.Row2, C2: a.Col2}, f.Rows, language, keys)
 }
+
+// Languages are those a sort can go by, as OrderIn and `sheets sort --language` take them.
+func Languages() []string { return []string{"da", "en", "nb", "sv"} }
 
 func asked(conditions []Condition) []cli.Condition {
 	out := make([]cli.Condition, len(conditions))

@@ -124,7 +124,7 @@ var grammars = map[string]grammar{
 	"clear":        {words: []wordKind{isCells}, plain: "all format links notes"},
 	"copy":         {words: []wordKind{isBlock, isBlock}, plain: "borders format look rules values"},
 	"move":         {words: []wordKind{isBlock, isBlock}},
-	"sort":         {words: []wordKind{isBlock, isKey}},
+	"sort":         {words: []wordKind{isBlock, isKey}, plain: "language"},
 	"style":        {words: []wordKind{isCells, isPlain}, flags: map[string]wordKind{"unrecord": isHeld}, plain: "list show"},
 	"cond":         {words: []wordKind{isCells, isText}, plain: "clear list"},
 	"validate":     {words: []wordKind{isCells, isText}, flags: map[string]wordKind{"source": isText}, plain: "clear error list no-blank prompt warn"},

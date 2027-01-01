@@ -319,7 +319,11 @@ func (h *samenessHand) act() sheets.Command {
 		}
 		return c
 	case n < 89: // sort
-		return words([]string{"sort", h.records()}, []string{h.letter() + oneOf(h, "", ":desc"), h.letter()}[:1+h.Intn(2)]...)
+		c := words([]string{"sort", h.records()}, []string{h.letter() + oneOf(h, "", ":desc"), h.letter()}[:1+h.Intn(2)]...)
+		if h.Intn(4) == 0 {
+			c.Words = append(c.Words, "--language", oneOf(h, "sv", "da", "nb", "en"))
+		}
+		return c
 	case n < 93: // filter
 		c := sheets.Cmd("filter", h.records())
 		if h.chance(35) {

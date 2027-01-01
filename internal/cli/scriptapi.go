@@ -1048,7 +1048,7 @@ type jsSort struct {
 }
 
 // Apply sorts the range (or the table's data rows) by fields, each
-// {key: column index within the range, ascending?: bool}. The third
+// {key: column index within the range, ascending?: bool, language?: "sv"}. The third
 // argument is hasHeaders for a range, and the method for a table, whose
 // header is known.
 func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orientation, method string) {
@@ -1086,7 +1086,7 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 		if !ok {
 			ss.fail("sort.apply: each field is {key, ascending}")
 		}
-		ss.keys(fo, "sort.apply", "key", "ascending", "color", "dataOption", "icon", "sortOn", "subField")
+		ss.keys(fo, "sort.apply", "key", "ascending", "color", "dataOption", "icon", "language", "sortOn", "subField")
 		if on := fo.Get("sortOn"); isGiven(on) && !strings.EqualFold(on.String(), "Value") || isGiven(fo.Get("color")) || isGiven(fo.Get("icon")) {
 			ss.fail("sort.apply: sheets sorts by values, not by colours or icons")
 		}
@@ -1102,12 +1102,18 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 		if col < area.C1 || col > area.C2 {
 			ss.fail("sort.apply: key %d is outside the range's %d columns", n, area.Cols())
 		}
+		lang := "" // sheets' own: Excel goes by its settings
+		if l := fo.Get("language"); isGiven(l) {
+			var err error
+			lang, err = xlsx.SortLanguage(l.String())
+			ss.must(err)
+		}
 		asc := fo.Get("ascending")
 		desc := isGiven(asc) && !asc.ToBoolean()
 		if slices.ContainsFunc(keys, func(k book.SortKey) bool { return k.Col == col && k.Desc != desc }) {
 			ss.fail("sort.apply: key %d is given both ways; give each column once", n)
 		}
-		keys = append(keys, book.SortKey{Col: col, Desc: desc})
+		keys = append(keys, book.SortKey{Col: col, Desc: desc, Language: lang})
 	}
 	name := ss.sheetName(rg.sheet)
 	sh := ss.sheet(rg.sheet)

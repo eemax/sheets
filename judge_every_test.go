@@ -221,7 +221,7 @@ var everyForms = map[string][]everyForm{
 		form("move «S»!A«a»:[qty]«a» «S»!A«under»"), form("move «S»!A«a»:[note]«a» Z!A1"), form("move «S»![price]«a» «S»![price]«b»"),
 		form("move «S»![rate]«top»:[rate]«end» «S»![note]«top»"), form("move «S»!A«i»:[note]«j» Z!B2"), form("move «S»![price]«foot» «S»![rate]«foot»")),
 	"sort": forms(form("sort «S»!A«top»:[note]«end» [price]"), form("sort «S»!A«top»:[note]«end» [qty]:desc [price]"), form("sort «S»!A«i»:[note]«j» [price]:desc"),
-		form("sort T!A«t.top»:[high]«t.end» [low]"), form("sort Deals net"), form("sort Deals cut:desc"), form("sort «S»!A«top»:[note]«end» A")),
+		form("sort T!A«t.top»:[high]«t.end» [low]"), form("sort Deals net"), form("sort Deals cut:desc"), form("sort «S»!A«top»:[note]«end» A --language sv"), form("sort «S»!A«top»:[note]«end» A")),
 	"style": forms(cells("style «S»!A«a»:[qty]«a» fill=#12AB34"), cells("style «S»![price]«i»:[price]«j» bold"), cells("style «S»!«a»:«a» italic"),
 		cells("style «S»![price]«i»:[price]«j» format=0.00"), form("style «S»![price]«b» fill=#FF0000")),
 	"cond": forms(form("cond «S»![price]«a» >~3 fill=#12AB34"), cells("cond «S»![price]«r» =[qty]«r»>1 fill=#12AB34"), form("cond «S»![price]«top»:[price]«end» top~3 bold"),

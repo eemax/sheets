@@ -14,7 +14,7 @@ import (
 // A sort in runs side by side gives what one stable sort gives, by the plain reading
 // of Excel's order.
 func TestSortAsPlainly(t *testing.T) {
-	texts := []string{"a", "A", "b", "", "ä", "z", "10", "２", "å"}
+	texts := []string{"a", "A", "b", "", "ä", "z", "10", "２", "å", "aa", "ø", "W", "v"}
 	for round := range 60 {
 		rnd := rand.New(rand.NewPCG(uint64(round), 9))
 		n := []int{0, 1, 2, 50, 2048, 2049, 9000, 30001}[round%8]
@@ -36,13 +36,14 @@ func TestSortAsPlainly(t *testing.T) {
 			}
 		}
 		wb := &grid.Workbook{Sheets: []*grid.Sheet{s}}
-		keys := []SortKey{{Col: 1, Desc: round%3 == 0}, {Col: 2, Desc: round%2 == 0}}[:1+round%2]
+		lang := []string{"", "sv", "da", "nb", "en"}[round%5]
+		keys := []SortKey{{Col: 1, Desc: round%3 == 0, Language: lang}, {Col: 2, Desc: round%2 == 0, Language: lang}}[:1+round%2]
 		q := Asking{WB: wb, Recent: &Recent{}}
 		got, err := q.Order("S", grid.Range{R1: 1, C1: 1, R2: n, C2: 2}, keys)
 		if err != nil {
 			t.Fatal(err)
 		}
-		of := newSortValues()
+		of := newSortValues(lang)
 		want := make([]int, n)
 		for i := range want {
 			want[i] = i + 1

@@ -21,9 +21,10 @@
 - In a script, `sheet.getUsedRange().removeDuplicates([0], true)` deduplicates
   by the first column after the header. Include the full used width.
 - `sort` moves only the selected columns, formats and notes included.
-  Check for adjoining columns left behind. Blanks sort last. For Swedish
-  order (Å, Ä, Ö after Z), sort in Excel with Swedish regional settings. Formulas
-  reading another row by position can prevent a sort.
+  Check for adjoining columns left behind. Blanks sort last. Give
+  `--language sv` (`da`, `nb`, `en`) for that alphabet: Å, Ä, Ö after Z. In a
+  script: `sort.apply([{key: 0, language: "sv"}])`. Formulas reading another
+  row by position can prevent a sort.
 - `fill` goes on as Excel's fill handle does, from the first cells of the range,
   or the one or two values given: months, weekdays, quarters, `Week 1`, dates,
   numbers by the step between two (`Plan!A2:A20 5 10`) or `--step`; formulas

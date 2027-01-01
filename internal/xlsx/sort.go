@@ -24,6 +24,30 @@ import (
 type SortKey struct {
 	Col  int // the sheet's column
 	Desc bool
+	// Language is whose alphabet its texts go by, as SortLanguage gives it; "" where none was named.
+	Language string
+}
+
+// alphabets are the languages a sort knows the order of. Unicode's tables (CLDR) give it, as
+// macOS and so Excel on the Mac have it: in Swedish Å, Ä, Ö after Z, Æ as Ä and Ø as Ö; in Danish
+// and Norwegian Æ, Ø, Å, with Ä as Æ, Ö as Ø and aa as Å; in the three Ü as Y, É as E, and W a
+// letter after V. Windows is known to differ in two: it has had W among the V's in Swedish, and
+// takes aa for two letters in Norwegian. The library has no table for nb: nn has the same letters.
+var alphabets = map[string]language.Tag{
+	"": language.Und, "en": language.English, "sv": language.Swedish, "da": language.Danish, "nb": language.MustParse("nn"),
+}
+
+// SortLanguage reads a language given for a sort: sv, da, nb or en, as it is or with a
+// country (sv-SE); no and nn are nb's order too. "" stays "".
+func SortLanguage(word string) (string, error) {
+	lang, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(word)), "_", "-"), "-")
+	if lang == "no" || lang == "nn" {
+		lang = "nb"
+	}
+	if _, ok := alphabets[lang]; !ok || lang == "" && word != "" {
+		return "", fmt.Errorf("no language %q to sort by: give sv (Swedish), da (Danish), nb (Norwegian) or en", word)
+	}
+	return lang, nil
 }
 
 // SortResult reports a sort.
@@ -52,8 +76,8 @@ type sortValues struct {
 	keys map[string][]byte
 }
 
-func newSortValues() *sortValues {
-	return &sortValues{coll: collate.New(language.Und, collate.IgnoreCase, collate.IgnoreWidth), keys: map[string][]byte{}}
+func newSortValues(lang string) *sortValues {
+	return &sortValues{coll: collate.New(alphabets[lang], collate.IgnoreCase, collate.IgnoreWidth), keys: map[string][]byte{}}
 }
 
 // of is a cell's; nil is a blank.
@@ -206,8 +230,8 @@ func (g *sorting) plan() (sortPlan, error) {
 		return p, err
 	}
 	sortBy(units, keys, vals)
-	if languageSorted(units, vals) {
-		p.res.Notes = append(p.res.Notes, "text order depends on language; for Swedish order (Å, Ä, Ö after Z), sort in Excel with Swedish regional settings")
+	if languageSorted(units, keys, vals) {
+		p.res.Notes = append(p.res.Notes, "text order depends on language: for Swedish order (Å, Ä, Ö after Z) sort with --language sv; also da, nb, and en for this one")
 	}
 	p.outline = outline
 	p.perm = make([]int, 0, r.Rows())
@@ -235,14 +259,14 @@ func (g *sorting) plan() (sortPlan, error) {
 
 // A different order would reverse at least one adjacent pair. Only ask
 // about the key that actually decided it, not a later column or a heading.
-func languageSorted(units []sortUnit, vals [][]sortValue) bool {
+func languageSorted(units []sortUnit, keys []SortKey, vals [][]sortValue) bool {
 	for i := 1; i < len(units); i++ {
-		for _, key := range vals {
+		for k, key := range vals {
 			a, b := &key[units[i-1].key], &key[units[i].key]
 			if compareSort(a, b) == 0 {
 				continue
 			}
-			if a.class == 1 && b.class == 1 && engine.OrderVariesByLanguage(a.text, b.text) {
+			if keys[k].Language == "" && a.class == 1 && b.class == 1 && engine.OrderVariesByLanguage(a.text, b.text) {
 				return true
 			}
 			break
@@ -260,7 +284,7 @@ func (g *sorting) values() ([][]sortValue, error) {
 		vals[i] = make([]sortValue, r.Rows())
 		asked := make([]bool, r.Rows())
 		sideBySideIn(r.Rows(), part, func(from, to int) {
-			order := newSortValues()
+			order := newSortValues(k.Language)
 			for n := from; n < to; n++ {
 				c := g.s.At(r.R1+n, k.Col)
 				if asked[n] = c != nil && (c.Pending || c.Kind == grid.Picture); !asked[n] {
@@ -275,7 +299,7 @@ func (g *sorting) values() ([][]sortValue, error) {
 				asked[row-r.R1] = was[row-r.R1]
 			}
 		}
-		order := newSortValues()
+		order := newSortValues(k.Language)
 		for n, yes := range asked {
 			if !yes {
 				continue

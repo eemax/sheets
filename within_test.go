@@ -208,8 +208,17 @@ var workCalls = map[string]func(x *theWork) string{
 		f.of = nil
 		return saidOf(*f)
 	},
-	"Workbook.Filters": func(x *theWork) string { return both(x.w.Filters("S")) },
-	"Workbook.Order":   func(x *theWork) string { return both(x.w.Order("S!A1:D90", "Sum")) },
+	"Workbook.Filters":   func(x *theWork) string { return both(x.w.Filters("S")) },
+	"Workbook.ChoicesIn": func(x *theWork) string { return both(x.w.ChoicesIn("sv", "S!A1:D90", "Sum")) },
+	"Workbook.OrderIn":   func(x *theWork) string { return both(x.w.OrderIn("sv", "S!A1:D90", "Sum")) },
+	"Workbook.Order":     func(x *theWork) string { return both(x.w.Order("S!A1:D90", "Sum")) },
+	"Filter.OrderIn": func(x *theWork) string {
+		f, err := x.w.Filter("S!A1:D90", Condition{Words: "Sum > 50"})
+		if err != nil {
+			return saidOf(err)
+		}
+		return both(f.OrderIn("da", "Units"))
+	},
 	"Filter.Order": func(x *theWork) string {
 		f, err := x.w.Filter("S!A1:D90", Condition{Words: "Sum > 50"})
 		if err != nil {

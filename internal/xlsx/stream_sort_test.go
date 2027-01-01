@@ -106,7 +106,7 @@ func TestSortMatchesFull(t *testing.T) {
 					}
 					for _, r := range areas {
 						for col := r.C1; col <= min(r.C2, r.C1+cols-1); col++ {
-							full, stream, ok := sortedBy(t, data, sh.Name, r, []SortKey{{Col: col, Desc: col%2 == 0}})
+							full, stream, ok := sortedBy(t, data, sh.Name, r, []SortKey{{Col: col, Desc: col%2 == 0, Language: []string{"", "sv", "da"}[col%3]}})
 							if ok {
 								sorted.Add(1)
 								sameFile(t, full, stream, fmt.Sprintf("%s %s!%s by %s", book, sh.Name, r, grid.ColName(col)))

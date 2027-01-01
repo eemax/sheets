@@ -95,6 +95,7 @@ type (
 	orderKept struct {
 		rows grid.Range
 		col  int
+		lang string
 	}
 )
 
@@ -159,8 +160,8 @@ func (q Asking) Filter(sheet string, o FilterOptions) (FilterAnswer, error) {
 }
 
 // Choices are the lines the button of a column offers, under conditions on others,
-// in the order a sort gives them.
-func (q Asking) Choices(sheet string, o FilterOptions, col int) ([]filter.Choice, error) {
+// in the order a sort in that language gives them.
+func (q Asking) Choices(sheet string, o FilterOptions, col int, lang string) ([]filter.Choice, error) {
 	o.Set = slices.DeleteFunc(slices.Clone(o.Set), func(c FilterChoice) bool { return c.Col == col })
 	p, err := q.planned(sheet, o)
 	if err != nil {
@@ -180,7 +181,7 @@ func (q Asking) Choices(sheet string, o FilterOptions, col int) ([]filter.Choice
 		show = nil
 	}
 	list := filter.Choices(cells, show, q.WB.Date1904)
-	vals, of := make([]sortValue, len(list)), newSortValues()
+	vals, of := make([]sortValue, len(list)), newSortValues(lang)
 	units := rowUnits(len(list))
 	for i, c := range list {
 		vals[i] = of.of(s.At(rows.R1+c.Cell, col))
@@ -188,7 +189,7 @@ func (q Asking) Choices(sheet string, o FilterOptions, col int) ([]filter.Choice
 			vals[i] = of.of(nil)
 		}
 	}
-	sortBy(units, []SortKey{{Col: col}}, [][]sortValue{vals})
+	sortBy(units, []SortKey{{Col: col, Language: lang}}, [][]sortValue{vals})
 	out := make([]filter.Choice, len(list))
 	for i, u := range units {
 		out[i] = list[u.key]
@@ -236,7 +237,7 @@ func (q Asking) order(s *grid.Sheet, r grid.Range, units []sortUnit, only []int,
 	g := &sorting{wb: q.WB, s: s, r: r, value: func(int, int) (grid.Cell, bool, error) { return grid.Cell{}, false, nil }}
 	vals := make([][]sortValue, len(keys))
 	for i, k := range keys {
-		of := orderKept{r, k.Col}
+		of := orderKept{r, k.Col, k.Language}
 		of.rows.C1, of.rows.C2 = 1, 1
 		is, err := q.Of(weak.Make(s), of, func() (any, int, error) {
 			g := *g
