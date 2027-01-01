@@ -848,6 +848,10 @@ func (l *looked) asked() string {
 	var out strings.Builder
 	done := 0
 	for _, e := range l.edits {
+		if e.at < done {
+			// Malformed SQL can give overlapping operands. Let SQLite diagnose the original text.
+			return l.q
+		}
 		out.WriteString(l.q[done:e.at])
 		out.WriteString(e.text)
 		done = e.at + e.cut

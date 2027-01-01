@@ -147,3 +147,17 @@ func TestLiteralTableTargets(t *testing.T) {
 		t.Errorf("total: %s, %v", rg, ok)
 	}
 }
+
+func TestHeadlessTarget(t *testing.T) {
+	wb, s := sheet([]any{1, 2}, []any{3, 4})
+	s.Tables = []grid.NamedTable{{Name: "Goods", Range: grid.Range{R1: 1, C1: 1, R2: 2, C2: 2}, Headless: true, Columns: []string{"Column1", "Column2"}}}
+	for ref, want := range map[string]string{"Goods[Column2]": "B1:B2", "Goods[#All]": "A1:B2", "Goods[#Data]": "A1:B2"} {
+		_, r, err := Resolve(wb, ref)
+		if err != nil || r.String() != want {
+			t.Errorf("%s: %v %v", ref, r, err)
+		}
+	}
+	if _, _, err := Resolve(wb, "Goods[#Headers]"); err == nil {
+		t.Error("invented a header")
+	}
+}

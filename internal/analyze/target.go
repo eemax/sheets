@@ -136,6 +136,9 @@ func findTable(wb *grid.Workbook, name, inner string) (tableArea, error) {
 				continue
 			}
 			a := tableArea{name: t.Name, sheet: s.Name, header: t.Range.R1, first: t.Range.R1 + 1, last: t.Range.R2 - t.Totals, c1: t.Range.C1, c2: t.Range.C2, cols: t.Columns}
+			if t.Headless {
+				a.header, a.first = 0, t.Range.R1
+			}
 			if t.Totals > 0 {
 				a.totals = t.Range.R2
 			}
@@ -234,7 +237,7 @@ func (t tableArea) cells(inner string) (grid.Range, error) {
 		rows["#data"] = true
 	}
 	if rows["#all"] {
-		rows["#headers"], rows["#data"], rows["#totals"] = true, true, t.totals > 0
+		rows["#headers"], rows["#data"], rows["#totals"] = t.header > 0, true, t.totals > 0
 	}
 	if rows["#totals"] && t.totals == 0 {
 		return grid.Range{}, fmt.Errorf("%s has no total row", t.name)

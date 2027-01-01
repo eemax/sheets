@@ -177,7 +177,7 @@ func TestAskedComesBack(t *testing.T) {
 		"SELECT ')' || score/2, CAST(score AS REAL)*1.0/3 FROM [T] /* ( */",
 		"SELECT name FROM T ORDER BY MAX(COALESCE(score/2, 0)) DESC, 1, due LIMIT 3", "SELECT RANK() OVER (ORDER BY  score DESC, due), MAX(score, 3) FROM T",
 		"ORDER BY", "SELECT a ORDER BY , DESC", "SELECT , FROM T ORDER BY 1 DESC", "GROUP BY (", "SELECT n/ GROUP BY n/", "SELECT COUNT( score ) , COUNT( DISTINCT score )", "ORDER BY score DESC) ORDER BY 9",
-		"SELECT score > , ( FROM", "SELECT )) / score", "/", "SELECT score.", "sum(", "(((", "CASE END END /2", "a OVER / b", "between not between",
+		"SELECT score > , ( FROM", "x/.l/", "SELECT )) / score", "/", "SELECT score.", "sum(", "(((", "CASE END END /2", "a OVER / b", "between not between",
 	} {
 		l := examine(t.Context(), q, read)
 		if got := unwrapped(l.asked()); got != q {
