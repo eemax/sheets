@@ -101,11 +101,11 @@ func TestGroupKeepsWidth(t *testing.T) {
 		set  func(f *excelize.File) error
 		want float64
 	}{
-		{"none", func(*excelize.File) error { return nil }, 9.140625},
+		{"none", func(*excelize.File) error { return nil }, 8.83203125},
 		{"characters", func(f *excelize.File) error {
 			n := uint8(10)
 			return f.SetSheetProps("Sheet1", &excelize.SheetPropsOptions{BaseColWidth: &n})
-		}, 11.140625},
+		}, 10.83203125},
 		{"the sheet's", func(f *excelize.File) error {
 			w := 20.0
 			return f.SetSheetProps("Sheet1", &excelize.SheetPropsOptions{DefaultColWidth: &w})

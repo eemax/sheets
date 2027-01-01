@@ -329,15 +329,8 @@ func (x *sheetFile) setColumnLooks(sheet string, ws reflect.Value, defaults []co
 			if d.source > 0 {
 				c.Set(list.Index(d.source - 1))
 			} else {
-				// Desktop Excel opens a col without width as hidden, even
-				// without customWidth. Use its saved default for eight
-				// characters where the sheet has no width of its own.
-				width := 8.83203125
-				if pr := ws.FieldByName("SheetFormatPr"); !pr.IsNil() {
-					if w := pr.Elem().FieldByName("DefaultColWidth").Float(); w > 0 {
-						width = w
-					}
-				}
+				// Excel hides a column saved without a width.
+				width := usualWidth(ws)
 				c.FieldByName("Width").Set(reflect.ValueOf(&width))
 			}
 			c.FieldByName("Min").SetInt(int64(lo))

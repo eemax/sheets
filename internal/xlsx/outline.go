@@ -172,7 +172,7 @@ func (l *lines) hold(from, to int, want func(n int) bool) error {
 		if len(made) > 0 {
 			// excelize gives a column it makes a width of its own, as if set by
 			// hand; it has the sheet's still.
-			width := l.usualWidth()
+			width := usualWidth(l.ws)
 			for _, k := range made {
 				own := width
 				l.at[k].FieldByName("Width").Set(reflect.ValueOf(&own))
@@ -184,10 +184,13 @@ func (l *lines) hold(from, to int, want func(n int) bool) error {
 	return nil
 }
 
-// usualWidth is the width of a column the sheet says nothing of.
-func (l *lines) usualWidth() float64 {
+// usualWidth is the stored width of a column without its own settings.
+// defaultColWidth already includes padding. baseColWidth counts just the
+// digits. Desktop Excel on Mac stored 8, 10 and 12 character columns as
+// 8.83203125, 10.83203125 and 12.83203125 when styled.
+func usualWidth(ws reflect.Value) float64 {
 	chars := 8.0
-	if pr := l.ws.FieldByName("SheetFormatPr"); !pr.IsNil() {
+	if pr := ws.FieldByName("SheetFormatPr"); !pr.IsNil() {
 		if w := pr.Elem().FieldByName("DefaultColWidth").Float(); w > 0 {
 			return w
 		}
@@ -195,7 +198,7 @@ func (l *lines) usualWidth() float64 {
 			chars = float64(n)
 		}
 	}
-	return chars + 1.140625 // 64 pixels for 8 characters, as Excel has it
+	return chars + 0.83203125
 }
 
 // last is the last line with a state, or 0.
