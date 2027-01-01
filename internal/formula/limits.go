@@ -3,7 +3,8 @@ package formula
 import (
 	"fmt"
 	"strings"
-	"unicode/utf16"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // Excel's limits on a formula. Those for one that is entered are what Excel states; those for
@@ -24,7 +25,7 @@ const (
 func Enterable(f string) error {
 	f = strings.TrimPrefix(strings.TrimSpace(f), "=")
 	if n := width(f) + 1; n > mostTyped {
-		return overLimit{fmt.Errorf("it has %d characters, and %d is the most Excel takes", n, mostTyped)}
+		return overLimit{grid.Limitf("it has %d characters, and %d is the most Excel takes: split the formula over cells", n, mostTyped)}
 	}
 	if len(f) < mostLevels*2 { // too short for any of them
 		return nil
@@ -37,7 +38,7 @@ func Enterable(f string) error {
 			j := skipQuoted(f, i, c)
 			text := strings.ReplaceAll(strings.TrimSuffix(f[i+1:max(j, i+1)], `"`), `""`, `"`)
 			if n := width(text); n > mostText {
-				return overLimit{fmt.Errorf("the text %q… has %d characters, and %d is the most a text in a formula may have: join shorter ones with &, or put it in a cell", string([]rune(text)[:12]), n, mostText)}
+				return overLimit{grid.Limitf("the text %q… has %d characters, and %d is the most a text in a formula may have: join shorter ones with &, or put it in a cell", string([]rune(text)[:12]), n, mostText)}
 			}
 			i = j
 			continue
@@ -64,7 +65,7 @@ func Enterable(f string) error {
 		i++
 	}
 	if deepest > mostLevels {
-		return overLimit{fmt.Errorf("its functions stand %d deep in each other, and %d is the most Excel takes: a lookup table, IFS or SWITCH says the same flat", deepest, mostLevels)}
+		return overLimit{grid.Limitf("its functions stand %d deep in each other, and %d is the most Excel takes: a lookup table, IFS or SWITCH says the same flat", deepest, mostLevels)}
 	}
 	return nil
 }
@@ -78,7 +79,7 @@ func (e overLimit) Unwrap() error { return e.error }
 func width(s string) int {
 	for i := range len(s) {
 		if s[i] >= 0x80 {
-			return len(utf16.Encode([]rune(s)))
+			return grid.Units(s)
 		}
 	}
 	return len(s)
@@ -95,7 +96,7 @@ func tooLarge(f string) error {
 		plain = strings.ReplaceAll(plain, mark, "")
 	}
 	if n := width(plain); n > mostStored {
-		return fmt.Errorf("it has %d characters, and %d is the most Excel takes", n+1, mostStored+1)
+		return grid.Limitf("it has %d characters, and %d is the most Excel takes: split the formula over cells", n+1, mostStored+1)
 	}
 	for i := 0; i < len(plain); { // a text; one that names a sheet has less
 		if c := plain[i]; c != '"' && c != '\'' {
@@ -111,7 +112,7 @@ func tooLarge(f string) error {
 		i = max(j, i+1)
 	}
 	if n := storedBytes(plain); n > mostBytes {
-		return fmt.Errorf("it holds too much: %d bytes as Excel keeps it, and %d is the most (some 2,000 references)", n, mostBytes)
+		return grid.Limitf("it holds too much: %d bytes as Excel keeps it, and %d is the most (some 2,000 references): split the formula over cells", n, mostBytes)
 	}
 	return nil
 }

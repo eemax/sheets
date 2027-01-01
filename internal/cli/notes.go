@@ -9,6 +9,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -99,6 +100,9 @@ those).
 			sheet, row, col, err := oneCell(ed, args[1])
 			if err != nil {
 				return err
+			}
+			if n := grid.Units(args[2]); n > 32000 {
+				return grid.Limitf("%s!%s: the note has %d characters; shorten it to 32,000 at most or split it over cells", grid.QuoteSheet(sheet), grid.CellName(row, col), n)
 			}
 			if err := ed.SetNote(sheet, row, col, args[2], author); err != nil {
 				return err
@@ -235,6 +239,9 @@ links of the workbook or a target.
 				return err
 			}
 			l.Tooltip = tip
+			if err := xlsx.CheckLink(sheet, grid.CellName(row, col), l); err != nil {
+				return err
+			}
 			if err := ed.SetLink(sheet, row, col, l, text); err != nil {
 				return err
 			}

@@ -79,7 +79,7 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 			styles[c.Fmt] = 0
 			return 0, nil
 		}
-		id, err := f.NewStyle(&excelize.Style{CustomNumFmt: &code})
+		id, err := newCellStyle(f, &excelize.Style{CustomNumFmt: &code})
 		if err != nil {
 			return 0, err
 		}

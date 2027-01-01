@@ -102,7 +102,7 @@ func styleFor(f *excelize.File, fm grid.Format) (int, error) {
 	if code == "" {
 		return 0, nil
 	}
-	return f.NewStyle(&excelize.Style{CustomNumFmt: &code})
+	return newCellStyle(f, &excelize.Style{CustomNumFmt: &code})
 }
 
 // formatOf is the number format of a style, as a workbook's is read.
@@ -304,7 +304,7 @@ func (v *Values) Set(sheet string, row, col int, x input.Value) error {
 		// As the file has it: a byte that is no character is one it shows as
 		// such.
 		x.Text = strings.ToValidUTF8(x.Text, "\uFFFD")
-		if err := checkText(grid.EscapedText(x.Text)); err != nil {
+		if err := entryText(grid.EscapedText(x.Text)); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -86,7 +87,7 @@ func execute(root *cobra.Command, args []string) error {
 		}
 		return fmt.Errorf("%w. Usage: %s", err, cmd.UseLine())
 	}
-	return err
+	return xlsx.EntryError(cmd.Flags().Arg(0), err)
 }
 
 func unknownRoot(root *cobra.Command, err error) error {

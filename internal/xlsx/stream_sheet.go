@@ -673,7 +673,7 @@ func escapeOOXML(s string) []byte { return xmlEscape(grid.EscapedText(s)) }
 // is in upper case).
 func setText(f *sheetFile, sheet, cell, text string) error {
 	escaped := grid.EscapedText(text)
-	if err := checkText(escaped); err != nil {
+	if err := entryText(escaped); err != nil {
 		return err // excelize would cut it
 	}
 	if err := f.SetCellStr(sheet, cell, escaped); err != nil || escaped == text {

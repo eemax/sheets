@@ -770,7 +770,7 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 			v.Formula = now
 		}
 	}
-	if err := checkText(v.Text); err != nil {
+	if err := entryText(v.Text); err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
 	name, err := s.sheetName(sheet)

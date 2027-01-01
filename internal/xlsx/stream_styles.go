@@ -82,7 +82,7 @@ func (sb *styleBook) numFmt(cur int, code string) (int, error) {
 	}
 	s.NumFmt, s.DecimalPlaces, s.CustomNumFmt = 0, nil, &code
 	normalizeFill(s)
-	id, err := sb.f.NewStyle(s)
+	id, err := newCellStyle(sb.f, s)
 	if err != nil {
 		return 0, err
 	}

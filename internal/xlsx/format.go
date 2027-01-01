@@ -468,7 +468,7 @@ func (fm *formatter) styleID(cs cellStyle) (int, error) {
 		code := cs.numFmt
 		st.CustomNumFmt = &code
 	}
-	id, err := fm.f.NewStyle(st)
+	id, err := newCellStyle(fm.f, st)
 	if err != nil {
 		return 0, err
 	}

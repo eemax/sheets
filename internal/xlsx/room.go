@@ -80,7 +80,7 @@ func onSheet(sheet string, row, col int) error {
 	if row >= 1 && col >= 1 && row <= grid.MaxRows && col <= grid.MaxCols {
 		return nil
 	}
-	return &Refused{fmt.Errorf("row %d, column %d of %s is past the end of the sheet, which has 1,048,576 rows and 16,384 columns (XFD)", row, col, grid.QuoteSheet(sheet))}
+	return &Refused{grid.Limitf("row %d, column %d of %s is past the end of the sheet, which has 1,048,576 rows and 16,384 columns (XFD): start earlier or split the input", row, col, grid.QuoteSheet(sheet))}
 }
 
 // readsBack holds a file about to be saved to what sheets reads: a save whose file cannot be

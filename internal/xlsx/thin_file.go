@@ -757,6 +757,9 @@ func endAt(f *excelize.File, sheet string, cols bool, at, last int) {
 // AddComment puts a note on a cell. Its box ends where the heights of the rows below have
 // it: excelize is given those for it.
 func (x *sheetFile) AddComment(sheet string, c excelize.Comment) error {
+	if err := noteFits(sheet, c); err != nil {
+		return err
+	}
 	if s := x.on(sheet); s != nil {
 		if row, _, ok := grid.ParseCell(c.Cell); ok {
 			for r := row; r < min(row+50, grid.MaxRows); r++ {
@@ -808,4 +811,4 @@ func (x *sheetFile) SetColVisible(sheet, cols string, visible bool) error {
 func (x *sheetFile) GetMergeCells(sheet string, bare ...bool) ([]excelize.MergeCell, error) {
 	return x.f.GetMergeCells(sheet, bare...)
 }
-func (x *sheetFile) NewStyle(s *excelize.Style) (int, error) { return x.f.NewStyle(s) }
+func (x *sheetFile) NewStyle(s *excelize.Style) (int, error) { return newCellStyle(x.f, s) }

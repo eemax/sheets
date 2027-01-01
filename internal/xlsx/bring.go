@@ -207,9 +207,12 @@ func (e *Editor) goOn(data []byte, b *bringing) error {
 }
 
 // CheckNewSheetName checks the restriction Excel places on naming new sheets
-// but not on reading a workbook someone else made. The ordinary checks on
-// length and characters are excelize's.
+// but not on reading a workbook someone else made. Excelize checks the
+// characters themselves.
 func CheckNewSheetName(name string) error {
+	if n := grid.Units(name); n > excelize.MaxSheetNameLength {
+		return grid.Limitf("the sheet name has %d characters; shorten it to %d at most", n, excelize.MaxSheetNameLength)
+	}
 	if strings.EqualFold(name, "History") {
 		return fmt.Errorf("Excel reserves the sheet name History; choose another name")
 	}
@@ -232,6 +235,9 @@ func sheetNameOK(name string) error {
 
 // read works out what of the sheet comes, and how.
 func (b *bringing) read(values bool) error {
+	if err := b.checkNotesAndLinks(); err != nil {
+		return err
+	}
 	raw, err := b.src.p.read(b.src.wbPath)
 	if err != nil {
 		return err
@@ -348,6 +354,9 @@ func (b *bringing) put() error {
 	b.dst.put(name, out.Bytes())
 	b.dst.typed(name, "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
 	b.dst.putRels(name, rels)
+	if n := len(b.styles.dst.items("cellXfs")); n > maxCellStyles {
+		return styleLimit(n, maxCellStyles)
+	}
 	b.dst.put(b.dst.rel("/styles"), b.styles.dst.root.part())
 	if err := b.texts.write(); err != nil {
 		return err

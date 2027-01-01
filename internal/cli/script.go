@@ -299,7 +299,7 @@ func (s *scriptSession) must(err error) {
 				s.unknown[grid.QuoteSheet(missing.Sheet)+"!"+cell] = true
 			}
 		}
-		panic(s.vm.NewGoError(err))
+		panic(s.vm.NewGoError(xlsx.EntryError(s.file, err)))
 	}
 }
 
