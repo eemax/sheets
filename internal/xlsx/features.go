@@ -262,9 +262,11 @@ func features(u *Unpacked, maxRules int, dims map[string]grid.Range) ([]Feature,
 		}
 		f := Feature{Kind: FeatureName, Where: n.Name, What: formula.Shown(strings.TrimSpace(n.Ref))}
 		if n.LocalSheetID != "" {
-			if i, err := strconv.Atoi(n.LocalSheetID); err == nil && i < len(wbx.Sheets) {
-				f.Sheet = wbx.Sheets[i].Name
+			i, err := strconv.Atoi(n.LocalSheetID)
+			if err != nil || i < 0 || i >= len(wbx.Sheets) {
+				continue // the reader reports the damage, never a workbook-wide name
 			}
+			f.Sheet = wbx.Sheets[i].Name
 		}
 		out = append(out, f)
 	}
