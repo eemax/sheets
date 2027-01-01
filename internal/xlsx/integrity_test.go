@@ -1,0 +1,237 @@
+package xlsx
+
+import (
+	"archive/zip"
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
+	"github.com/xuri/excelize/v2"
+)
+
+func TestIntegrityOfBooks(t *testing.T) {
+	for _, f := range allBooks(t) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := openPackage(b)
+		if err == nil {
+			err = o.integrity()
+		}
+		if base := filepath.Base(f); base == "xml-malformed.xlsx" || base == "xml-attribute-twice.xlsx" || base == "xml-prefix-unbound.xlsx" {
+			if err == nil {
+				t.Errorf("accepted %s", f)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+}
+
+func TestPackageBeforeReplacement(t *testing.T) {
+	original, err := os.ReadFile("testdata/kinds_xlsxwriter.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "kept.xlsx")
+	if err := os.WriteFile(file, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ part, old, replacement, why string }{
+		{"xl/worksheets/sheet1.xml", "<sheetData>", `<sheetData><z:x/>`, "undeclared"},
+		{"xl/worksheets/sheet1.xml", "<sheetData>", `<sheetData><x xmlns:q="` + docRelNS + `" q:embed="nothing"/>`, "missing relationship"},
+		{"xl/theme/theme1.xml", "</a:theme>", "</a:theme><oops/>", "multiple XML roots"},
+		{"xl/_rels/workbook.xml.rels", "theme/theme1.xml", "theme/gone.xml", "missing part"},
+		{typesFile, `Extension="rels"`, `Extension="foo"`, "content type"},
+		{"_rels/.rels", "/officeDocument\"", "/other\"", "missing workbook"},
+	} {
+		t.Run(tc.why, func(t *testing.T) {
+			bad := patchZip(t, original, tc.part, func(s string) string { return strings.Replace(s, tc.old, tc.replacement, 1) })
+			if err := WriteFile(file, bad); err == nil || !strings.Contains(err.Error(), tc.why) {
+				t.Errorf("save: %v", err)
+			}
+			if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, original) {
+				t.Fatalf("file changed: %v", err)
+			}
+			if res, err := CheckResults(file, bad, CheckOptions{}); err == nil && res.FixError == "" {
+				t.Errorf("check: %s", res.FixError)
+			}
+		})
+	}
+}
+
+func TestNamespaces(t *testing.T) {
+	for _, text := range []string{`<a xmlns:p="here"><p:b p:c="1"/></a>`, `<a><!--!--><x xmlns:q="u" q:b="2"/><b xml:space="preserve"/></a>`} {
+		if err := checkXML([]byte(text), nil); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, text := range []string{`<a><b xmlns:p="u"/><p:c/></a>`, `<a><!--!--><b z:c="1"/></a>`, `<a xmlns:p="u" xmlns:q="u" p:a="1" q:a="2"/>`, `<a>ok</a>oops`, `<a><x></a>`, `<a>`, `<a/><b/>`, `<a><a a="a" a="b"/></a>`} {
+		if err := checkXML([]byte(text), nil); err == nil {
+			t.Error(text)
+		}
+	}
+}
+
+func BenchmarkVerifySave(b *testing.B) {
+	f := excelize.NewFile()
+	defer f.Close()
+	w, err := f.NewStreamWriter("Sheet1")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := 1; i <= 200000; i++ {
+		if err := w.SetRow(fmt.Sprint("A", i), []any{i, "item", i % 51, i % 8}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		b.Fatal(err)
+	}
+	book, err := f.WriteToBuffer()
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(book.Len()))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := verifySave(book.Bytes()); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// SHEETS_VERIFY_EDITS=1 go test ./internal/xlsx -run TestIntegrityAfterEdits -v
+// Check the editor outputs even where the save guard would stop them.
+func TestIntegrityAfterEdits(t *testing.T) {
+	if os.Getenv("SHEETS_VERIFY_EDITS") == "" {
+		t.Skip("workbook sweep")
+	}
+	r := grid.Range{R1: 2, C1: 1, R2: 4, C2: 2}
+	dst := grid.Range{R1: 8, C1: 7, R2: 8, C2: 7}
+	edits := []string{"set", "row+", "row-", "col+", "col-", "note", "rename", "sheet copy", "sort", "move", "copy", "clear"}
+	for _, mode := range []string{"auto", "full"} {
+		counts := map[string]int{}
+		for _, file := range allBooks(t) {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verifySave(b); err != nil {
+				continue
+			}
+			for _, kind := range edits {
+				func() {
+					a, err := OpenAuto("test.xlsx", b)
+					if err != nil {
+						return
+					}
+					defer a.Close()
+					if mode == "full" {
+						if _, err := a.full(); err != nil {
+							return
+						}
+					}
+					if len(a.Workbook().Sheets) == 0 {
+						return
+					}
+					s := a.Workbook().Sheets[0].Name
+					switch kind {
+					case "set":
+						err = a.Set(s, 2, 1, input.Parse("8", false))
+					case "row+":
+						err = a.InsertRows(s, 2, 1)
+					case "row-":
+						err = a.DeleteRows(s, 2, 2)
+					case "col+":
+						err = a.InsertCols(s, 2, 1)
+					case "col-":
+						err = a.DeleteCols(s, 2, 2)
+					case "note":
+						err = a.SetNote(s, 2, 1, "new note", "writer")
+					case "rename":
+						err = a.RenameSheet(s, "Renamed")
+					case "sheet copy":
+						_, err = a.CopySheet(s, "Duplicate")
+					case "sort":
+						_, err = a.SortRange(s, r, []SortKey{{Col: 1, Desc: true}})
+					case "move":
+						_, err = a.MoveRange(s, r, s, dst)
+					case "copy":
+						_, err = a.CopyRange(s, r, s, dst, CopyOptions{})
+					case "clear":
+						_, err = a.ClearRange(s, r, ClearWhat{Contents: true, Notes: true, Links: true, Formats: true})
+					}
+					if err != nil {
+						return
+					}
+					out, err := a.Render()
+					if err != nil {
+						return
+					}
+					if _, _, err := Guard(b, out); err != nil && strings.Contains(err.Error(), "cannot be read back") {
+						t.Errorf("%s %s %s: %v", mode, kind, file, err)
+						return
+					}
+					counts[kind]++
+				}()
+			}
+		}
+		t.Log(mode, counts)
+	}
+}
+
+func TestUnsupportedLayouts(t *testing.T) {
+	src, err := os.ReadFile("testdata/kinds_xlsxwriter.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, why := range []string{"Strict Open XML", "book/workbook.xml"} {
+		zr, err := zip.NewReader(bytes.NewReader(src), int64(len(src)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dst bytes.Buffer
+		w := zip.NewWriter(&dst)
+		for _, f := range zr.File {
+			name, part := f.Name, inflate(f)
+			if why == "Strict Open XML" {
+				for _, ns := range []string{"spreadsheetml", "officeDocument", "drawingml"} {
+					part = bytes.ReplaceAll(part, []byte("http://schemas.openxmlformats.org/"+ns+"/2006/"), []byte("http://purl.oclc.org/ooxml/"+ns+"/"))
+				}
+			} else {
+				name = strings.Replace(name, "xl/", "book/", 1)
+				part = bytes.ReplaceAll(part, []byte("xl/"), []byte("book/"))
+			}
+			out, err := w.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = out.Write(part); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for _, full := range []bool{true, false} {
+			var err error
+			if full {
+				_, err = OpenEditorData("book.xlsx", dst.Bytes())
+			} else {
+				_, err = OpenAuto("book.xlsx", dst.Bytes())
+			}
+			if err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "Save a copy") {
+				t.Errorf("%s full=%v: %v", why, full, err)
+			}
+		}
+	}
+}

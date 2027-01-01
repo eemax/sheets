@@ -56,6 +56,7 @@ const (
 )
 
 type scanAttr struct {
+	prefix      []byte
 	prefixed    bool
 	name, value []byte
 }
@@ -305,6 +306,9 @@ func (s *scanner) tag(b []byte) int {
 			return n
 		}
 		a := scanAttr{name: s.name, prefixed: len(s.name) < n}
+		if a.prefixed {
+			a.prefix = b[i : i+n-len(s.name)-1]
+		}
 		i += n
 		if i+1 >= len(b) {
 			return 0

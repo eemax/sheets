@@ -353,6 +353,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		return nil, nil, nil, errors.New(p.broken.address)
 	}
 	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}, Respelled: !asExcel(book)}
+	if why := unsupportedLayout(wbPath, wbx.XMLName.Space, rels); why != "" {
+		wb.PartDamage = append(wb.PartDamage, why)
+	}
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 		p.date1904 = wb.Date1904
@@ -802,7 +805,8 @@ func (p *pkg) rels(name, dir string) ([]xRel, error) {
 }
 
 type xWorkbook struct {
-	Pr *struct {
+	XMLName xml.Name
+	Pr      *struct {
 		Date1904 string `xml:"date1904,attr"`
 	} `xml:"workbookPr"`
 	Calc *struct {

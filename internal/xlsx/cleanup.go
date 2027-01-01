@@ -60,7 +60,11 @@ func cleanWritten(before, data []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return o.cleanDeleted(before, data)
+	out, err := o.cleanDeleted(before, data)
+	if err == nil {
+		err = verifySave(out)
+	}
+	return out, err
 }
 
 // Walk the same XML the reader sees, retaining byte offsets so even rich

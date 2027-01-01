@@ -1,0 +1,321 @@
+package xlsx
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+
+	"github.com/eemax/sheets/internal/work"
+)
+
+// The editors patch parts at the usual locations and write Transitional XML.
+// Reading a workbook is possible even where writing it is unsafe.
+func unsupportedLayout(book, space string, rels []xRel) string {
+	const again = ". Save a copy as Excel Workbook (.xlsx) in Excel first"
+	if strings.HasPrefix(space, "http://purl.oclc.org/ooxml/") {
+		return "Sheets cannot edit Strict Open XML" + again
+	}
+	if book != "xl/workbook.xml" {
+		return fmt.Sprintf("Sheets cannot edit a workbook stored at %q instead of xl/workbook.xml", book) + again
+	}
+	for _, r := range rels {
+		if strings.HasPrefix(r.Type, "http://purl.oclc.org/ooxml/") {
+			return "Sheets cannot edit Strict Open XML" + again
+		}
+		if r.TargetMode != "External" && strings.HasPrefix(r.Type, docRelNS+"/") && !strings.HasPrefix(r.Target, "xl/") {
+			switch path.Base(r.Type) {
+			case "worksheet", "chartsheet", "styles", "sharedStrings", "theme", "sheetMetadata", "calcChain":
+				return "Sheets cannot edit workbook parts outside xl/ (" + r.Target + ")" + again
+			}
+		}
+	}
+	return ""
+}
+
+const typesFile = "[Content_Types].xml"
+
+// integrity follows the links in both directions: a part needs a content type,
+// every internal relationship needs its target and each r:id needs a relationship.
+// Never take a caller's uncompressed buffer for proof of what the ZIP contains.
+func (o *opening) integrity() error {
+	var manifest struct {
+		XMLName  xml.Name `xml:"Types"`
+		Defaults []struct {
+			Ext  string `xml:"Extension,attr"`
+			Type string `xml:"ContentType,attr"`
+		} `xml:"Default"`
+		Overrides []struct {
+			Name string `xml:"PartName,attr"`
+			Type string `xml:"ContentType,attr"`
+		} `xml:"Override"`
+	}
+	if err := o.p.decode(typesFile, &manifest); err != nil {
+		return fmt.Errorf("%s: %w", typesFile, err)
+	}
+	defaults, overrides := map[string]string{}, map[string]string{}
+	for _, d := range manifest.Defaults {
+		defaults[strings.ToLower("."+d.Ext)] = d.Type
+	}
+	for _, v := range manifest.Overrides {
+		overrides[strings.TrimPrefix(strings.ToLower(v.Name), "/")] = v.Type
+	}
+	links := map[string]map[string]bool{}
+	root := false
+	for _, f := range o.zr.File {
+		key := strings.ToLower(f.Name)
+		if isFolder(key) {
+			continue
+		}
+		if o.p.files[key] != f {
+			return fmt.Errorf("duplicate part %s", f.Name)
+		}
+		if !strings.HasSuffix(key, ".rels") {
+			continue
+		}
+		dir := path.Dir(path.Dir(f.Name))
+		rels, err := o.p.rels(f.Name, dir)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+		ids := map[string]bool{}
+		links[key] = ids
+		for _, r := range rels {
+			if r.ID == "" || ids[r.ID] || r.Type == "" || r.Target == "" {
+				return fmt.Errorf("%s: incomplete or repeated relationship %q", f.Name, r.ID)
+			}
+			ids[r.ID] = true
+			if r.TargetMode == "External" {
+				continue
+			}
+			if !o.p.hasTarget(r.Target) {
+				return fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target)
+			}
+			if key == "_rels/.rels" && strings.HasSuffix(r.Type, "/officeDocument") {
+				root = true
+			}
+		}
+	}
+	if !root {
+		return errors.New("missing workbook relationship in _rels/.rels")
+	}
+	for _, f := range o.zr.File {
+		work.Poll()
+		key := strings.ToLower(f.Name)
+		if isFolder(key) {
+			continue
+		}
+		ext := path.Ext(key)
+		typ := overrides[key]
+		if typ == "" {
+			typ = defaults[ext]
+		}
+		if typ == "" && key != "[content_types].xml" {
+			return fmt.Errorf("%s has no content type", f.Name)
+		}
+		if ext != ".xml" && ext != ".rels" && ext != ".vml" && !strings.HasSuffix(typ, "+xml") && typ != "application/xml" {
+			continue
+		}
+		b, err := o.p.raw(f.Name)
+		if err == nil {
+			err = checkXML(b, links[relsOf(key)])
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+	}
+	return nil
+}
+
+const xmlURI = "http://www.w3.org/XML/1998/namespace"
+
+type binding struct {
+	depth       int
+	prefix, uri string
+}
+type xmlScope struct {
+	names    [][]byte
+	bindings []binding
+	ids      map[string]bool
+	root     bool
+}
+
+func (x *xmlScope) resolve(prefix []byte) (string, error) {
+	if len(prefix) == 0 {
+		return "", nil
+	}
+	if string(prefix) == "xml" {
+		return xmlURI, nil
+	}
+	for i := len(x.bindings) - 1; i >= 0; i-- {
+		if x.bindings[i].prefix == string(prefix) {
+			return x.bindings[i].uri, nil
+		}
+	}
+	return "", fmt.Errorf("undeclared XML prefix %q", prefix)
+}
+
+func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
+	if len(x.names) == 0 {
+		if x.root {
+			return errors.New("multiple XML roots")
+		}
+		x.root = true
+	}
+	x.names = append(x.names, name)
+	for _, a := range attrs {
+		if string(a.prefix) == "xmlns" {
+			if len(a.value) == 0 || string(a.name) == "xmlns" || (string(a.name) == "xml") != (string(a.value) == xmlURI) {
+				return fmt.Errorf("invalid namespace for %s", a.name)
+			}
+			x.bindings = append(x.bindings, binding{len(x.names), string(a.name), string(a.value)})
+		}
+	}
+	if prefix, _, ok := bytes.Cut(name, []byte(":")); ok {
+		if _, err := x.resolve(prefix); err != nil {
+			return err
+		}
+	}
+	for i, a := range attrs {
+		uri := ""
+		if string(a.prefix) != "xmlns" {
+			var err error
+			if uri, err = x.resolve(a.prefix); err != nil {
+				return err
+			}
+			if uri == docRelNS || uri == "http://purl.oclc.org/ooxml/officeDocument/relationships" || uri == "urn:schemas-microsoft-com:office:office" && string(a.name) == "relid" {
+				if len(a.value) != 0 && !x.ids[string(a.value)] {
+					return fmt.Errorf("missing relationship %q", a.value)
+				}
+			}
+		} else {
+			uri = "xmlns"
+		}
+		for _, prev := range attrs[:i] {
+			if !bytes.Equal(prev.name, a.name) {
+				continue
+			}
+			other, _ := x.resolve(prev.prefix)
+			if bytes.Equal(prev.prefix, a.prefix) || other == uri && string(prev.prefix) != "xmlns" {
+				return fmt.Errorf("duplicate XML attribute %s", a.name)
+			}
+		}
+	}
+	return nil
+}
+func (x *xmlScope) end(name []byte) error {
+	n := len(x.names)
+	if n == 0 || !bytes.Equal(x.names[n-1], name) {
+		return fmt.Errorf("unexpected closing tag %s", name)
+	}
+	for len(x.bindings) > 0 && x.bindings[len(x.bindings)-1].depth == n {
+		x.bindings = x.bindings[:len(x.bindings)-1]
+	}
+	x.names = x.names[:n-1]
+	return nil
+}
+func (x *xmlScope) finish() error {
+	if !x.root || len(x.names) != 0 {
+		return errors.New("incomplete XML")
+	}
+	return nil
+}
+
+// Scan the ordinary spelling without allocating per cell. RawToken handles
+// comments, CDATA and unusual spellings. Token alone accepts unbound prefixes.
+func checkXML(b []byte, ids map[string]bool) error {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	x := xmlScope{ids: ids}
+	s := scanner{buf: b, end: len(b), readErr: io.EOF}
+	for step := 0; ; step++ {
+		if step%4096 == 0 {
+			work.Poll()
+		}
+		if s.pos == len(b) && !s.closing {
+			return x.finish()
+		}
+		at := s.pos
+		err := s.next()
+		if err == errOdd {
+			return detailedXML(b, ids)
+		}
+		if err != nil {
+			return err
+		}
+		if at != 0 && bytes.HasPrefix(b[at:], []byte("<?xml ")) {
+			return errors.New("misplaced XML declaration")
+		}
+		switch s.kind {
+		case startToken:
+			err = x.start(s.qualified, s.attrs)
+		case endToken:
+			err = x.end(s.qualified)
+		case textToken:
+			if len(x.names) == 0 && len(bytes.TrimSpace(s.text)) != 0 {
+				return errors.New("text outside XML root")
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func detailedXML(b []byte, ids map[string]bool) error {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	x := xmlScope{ids: ids}
+	name := func(n xml.Name) []byte {
+		if n.Space != "" {
+			return []byte(n.Space + ":" + n.Local)
+		}
+		return []byte(n.Local)
+	}
+	for {
+		work.Poll()
+		at := d.InputOffset()
+		t, err := d.RawToken()
+		if err == io.EOF {
+			return x.finish()
+		}
+		if err != nil {
+			return err
+		}
+		switch v := t.(type) {
+		case xml.StartElement:
+			attrs := make([]scanAttr, len(v.Attr))
+			for i, a := range v.Attr {
+				attrs[i] = scanAttr{prefix: []byte(a.Name.Space), name: []byte(a.Name.Local), value: []byte(a.Value)}
+			}
+			err = x.start(name(v.Name), attrs)
+		case xml.EndElement:
+			err = x.end(name(v.Name))
+		case xml.CharData:
+			if len(x.names) == 0 && len(bytes.TrimSpace(v)) != 0 {
+				return errors.New("text outside XML root")
+			}
+		case xml.ProcInst:
+			if strings.EqualFold(v.Target, "xml") && at != 0 {
+				return errors.New("misplaced XML declaration")
+			}
+		case xml.Directive:
+			return errors.New("unexpected XML directive")
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func verifySave(data []byte) error {
+	o, err := openPackage(data)
+	if err == nil {
+		err = o.integrity()
+	}
+	if err != nil {
+		return fmt.Errorf("the workbook this would save cannot be read back: %w. Nothing was saved%s", err, repairCopy)
+	}
+	return nil
+}

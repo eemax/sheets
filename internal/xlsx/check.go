@@ -142,6 +142,14 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if Damage(before) == nil {
+		if problem := p.integrity(); problem != nil {
+			// A cached workbook can still be in use by another command.
+			copy := *before
+			copy.PartDamage = []string{problem.Error() + repairCopy}
+			before = &copy
+		}
+	}
 	st := p.p.stamped()
 	res, err := checkResults(path, data, before, opts)
 	if err != nil {

@@ -751,7 +751,18 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 // guardSaying is guard; sound, where before is known to hold nothing Excel
 // refuses. clean tells that of after.
 func guardSaying(name string, before, after []byte, known map[uint32][]byte, sound bool, say func(path, note string)) (out []byte, clean bool, err error) {
-	return guardParts(name, before, after, known, sound, say, true)
+	switch strings.ToLower(path.Ext(name)) {
+	case ".csv", ".tsv":
+		return after, false, nil
+	}
+	out, clean, err = guardParts(name, before, after, known, sound, say, true)
+	if err == nil {
+		err = verifySave(out)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return out, clean, nil
 }
 
 // A rowless workbook cannot tell us which shared strings are still in use.
