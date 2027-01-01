@@ -184,7 +184,8 @@ def whole_sweeps(jobs):
     # package timeout. Use complementary file selectors at the workbook
     # level. Go still runs every subtest within each selected workbook.
     by_file = {"TestThinAsFile": (".*/", "a-c"), "TestHistories": ("books/", "a-c"),
-               "TestBringEverySheet": ("", "a-m")}
+               "TestBringEverySheet": ("", "a-m"),
+               "TestScriptsBothEditors": ("", "f")}  # full, and streaming
     for args, tests in jobs:
         if len(tests) == 1 and tests[0] in by_file:
             prefix, letters = by_file[tests[0]]
