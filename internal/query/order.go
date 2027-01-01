@@ -155,15 +155,36 @@ func (l *looked) wordy(s span) []*source {
 	return out
 }
 
-// starred is the column that an ORDER BY names by its number after SELECT * from one table.
-func (l *looked) starred(term span, items []item, from int) *source {
-	var n int
-	if len(items) != 1 || len(l.read) != 1 || from+1 >= len(l.ts) || !l.ts[from].is("from") || l.ts[from+1].low != strings.ToLower(l.read[0].Name) ||
-		from+2 < len(l.ts) && l.ts[from+2].is(",", ".", "join") {
+// starTable finds the single table behind a *, including FROM book.sheet.
+// As in attach, an unqualified name goes to the first workbook that has it.
+func (l *looked) starTable(star, to int) *Table {
+	from := l.upTo(star+1, to, func(i int) bool { return !l.ts[i].is("from") })
+	if from+1 >= to || l.joined(from, to) {
 		return nil
 	}
+	book, name := "", l.ts[from+1].low
+	if from+3 < to && l.ts[from+2].is(".") {
+		book, name = name, l.ts[from+3].low
+	}
+	for _, t := range l.read {
+		if strings.ToLower(t.Name) == name && (book == "" || strings.ToLower(t.Book) == book) {
+			return t
+		}
+	}
+	return nil
+}
+
+// starred is the column that an ORDER BY names by its number after SELECT * from one table.
+func (l *looked) starred(term span, items []item, order int) *source {
+	if len(items) != 1 {
+		return nil
+	}
+	t := l.starTable(items[0].value.to, order)
+	if t == nil {
+		return nil
+	}
+	var n int
 	fmt.Sscanf(l.ts[term.from].low, "%d", &n)
-	t := l.read[0]
 	if t.Sections != nil {
 		n--
 	}
@@ -206,7 +227,7 @@ func (l *looked) ordered(order int) {
 			}
 			of = l.wordy(value)
 		} else {
-			c := l.starred(term, items, l.upTo(from, order, func(i int) bool { return !l.ts[i].is("from") }))
+			c := l.starred(term, items, order)
 			if c == nil {
 				if mixed := slices.IndexFunc(l.list, func(c *source) bool { return c.used && c.mixed() }); down && mixed >= 0 {
 					l.note("ORDER BY %s DESC puts text among numbers before them (%s holds some): name the column, and it comes after them", l.text(term), l.list[mixed].said())
@@ -326,15 +347,7 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 			out = append(out, g)
 			continue
 		}
-		from := l.upTo(it.value.to+1, to, func(i int) bool { return !l.ts[i].is("from") })
-		var table *Table
-		if len(items) == 1 && from+1 < to && (from+2 >= to || !l.ts[from+2].is(",", ".") && !l.joined(from, to)) {
-			for _, t := range l.read {
-				if strings.ToLower(t.Name) == l.ts[from+1].low {
-					table = t
-				}
-			}
-		}
+		table := l.starTable(it.value.to, to)
 		if table == nil {
 			return out, false
 		}

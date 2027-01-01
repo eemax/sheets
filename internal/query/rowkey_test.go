@@ -3,6 +3,7 @@ package query
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -57,6 +58,45 @@ func TestMixedUnionNames(t *testing.T) {
 		}
 		table, _ := Tables(wb, nil)
 		if got := unwrapped(examine(t.Context(), q, table).asked()); got != q {
+			t.Errorf("%s: came back as %s", q, got)
+		}
+	}
+}
+
+func TestMixedUnionBooks(t *testing.T) {
+	var tables []*Table
+	for _, name := range []string{"now", "earlier"} {
+		wb := book()
+		if name == "now" {
+			for row := 2; row <= 5; row++ {
+				wb.Sheets[0].Set(row, 4, grid.Cell{Kind: grid.Number, Num: float64(row)})
+			}
+		} else {
+			wb.Sheets[0].Set(1, 4, grid.Cell{Kind: grid.Text, Text: "points"})
+		}
+		ts, err := Tables(wb, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Name(name, ts, nil); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, ts...)
+	}
+	for _, q := range []string{
+		"SELECT score FROM now.T UNION SELECT points FROM earlier.T ORDER BY score DESC LIMIT 1",
+		"SELECT * FROM now.T UNION SELECT * FROM earlier.T ORDER BY score DESC LIMIT 1",
+		"SELECT a.* FROM now.T a UNION ALL SELECT b.* FROM earlier.T b ORDER BY score DESC LIMIT 1",
+		"SELECT 1 AS source, * FROM now.T UNION ALL SELECT 2, * FROM earlier.T ORDER BY points DESC LIMIT 1",
+	} {
+		r, err := Run(tables, q, 0, "now")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.Index(r.Columns, "score"); len(r.Rows) != 1 || i < 0 || r.Rows[0][i] != int64(30) {
+			t.Errorf("%s: %v; %v", q, r.Rows, r.Notes)
+		}
+		if got := unwrapped(examine(t.Context(), q, tables).asked()); got != q {
 			t.Errorf("%s: came back as %s", q, got)
 		}
 	}
