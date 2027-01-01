@@ -22,6 +22,18 @@ stderr 'script stopped: the script ran longer than 200ms'
 ! exec sheets script book.xlsx -e 'workbook.getWorksheet("Sales").getRange("A1:B2").setValues([[1, 2, 3]])'
 stderr 'setValues: Sales!A1:B2 has 2 rows, the values 1'
 
+# Count the rows of the input from one, wherever the range starts.
+! exec sheets script book.xlsx -e 'workbook.getWorksheet("Sales").getRange("A8:B9").setValues([[1,2],[3]])'
+stderr 'setValues: Sales!A8:B9 has 2 columns, row 2 of the values has 1'
+! exec sheets script book.xlsx -e 'workbook.getWorksheet("Sales").getRange("A8:A9").setFormulas([1,[2]])'
+stderr 'setFormulas: row 1 is not an array'
+! exec sheets script book.xlsx -e 'workbook.getWorksheet("Sales").getRange("A8:A9").setNumberFormats([["0"],"0"])'
+stderr 'setNumberFormats: row 2 is not an array'
+! exec sheets script book.xlsx -e 'workbook.getTable("Sales").addRows(-1, [[1], [1,2,3,4,5]])'
+stderr 'addRows: row 2 has 5 values; the table has 4 columns'
+! exec sheets script book.xlsx -e 'workbook.getTable("Sales").addRows(-1, [1])'
+stderr 'addRows: row 1 is not an array'
+
 # Plain code without main; formula errors read as their codes, results
 # the calculator cannot compute as null, with a warning.
 exec sheets script book.xlsx -e 'const ws = workbook.getWorksheet("Sales"); ws.getRange("I1:I2").setFormulas([["=1/0"], ["=FILTERXML(\"<a>1</a>\",\"//a\")"]]); console.log(JSON.stringify(ws.getRange("I1:I2").getValues()))'

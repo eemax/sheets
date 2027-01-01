@@ -654,11 +654,11 @@ func (r *jsRange) grid2(v goja.Value, what string) [][]goja.Value {
 		work.Poll()
 		ro, ok := row.(*goja.Object)
 		if !ok || ro.ClassName() != "Array" {
-			r.s.fail("%s: row %d is not an array", what, i)
+			r.s.fail("%s: row %d is not an array", what, i+1)
 		}
 		out[i] = r.list(ro)
 		if len(out[i]) != rg.Cols() {
-			r.s.fail("%s: %s has %d columns, row %d of the values %d", what, r.GetAddress(), rg.Cols(), i, len(out[i]))
+			r.s.fail("%s: %s has %d columns, row %d of the values has %d", what, r.GetAddress(), rg.Cols(), i+1, len(out[i]))
 		}
 	}
 	return out
@@ -732,8 +732,10 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 	}
 }
 
-func (r *jsRange) SetValues(v goja.Value) {
-	rows := r.grid2(v, "setValues")
+func (r *jsRange) SetValues(v goja.Value) { r.setValues(v, "setValues") }
+
+func (r *jsRange) setValues(v goja.Value, what string) {
+	rows := r.grid2(v, what)
 	r.s.sheetName(r.sheet)
 	ed := r.s.forValues()
 	for i, row := range rows {
@@ -776,7 +778,7 @@ func (r *jsRange) SetFormula(f string) {
 	r.SetValue(r.s.vm.ToValue(f))
 }
 
-func (r *jsRange) SetFormulas(v goja.Value) { r.SetValues(v) }
+func (r *jsRange) SetFormulas(v goja.Value) { r.setValues(v, "setFormulas") }
 
 func (r *jsRange) SetNumberFormat(code string) { r.style("format=" + code) }
 
@@ -1307,11 +1309,11 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 		work.Poll()
 		ro, ok := row.(*goja.Object)
 		if !ok || ro.ClassName() != "Array" {
-			t.s.fail("addRows: row %d is not an array", i)
+			t.s.fail("addRows: row %d is not an array", i+1)
 		}
 		cells := t.part("#All").list(ro)
 		if len(cells) > cols {
-			t.s.fail("addRows: row %d has %d values; the table has %d columns", i, len(cells), cols)
+			t.s.fail("addRows: row %d has %d values; the table has %d columns", i+1, len(cells), cols)
 		}
 		var line []input.Value
 		for _, c := range cells {
