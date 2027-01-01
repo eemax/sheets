@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/eemax/sheets/internal/fault"
@@ -60,17 +61,17 @@ func TestFaultReport(t *testing.T) {
 	} {
 		for kind, goWrong := range panics {
 			// At the first place work begins, and at a later one, if there is.
-			for _, nth := range []int{1, 3} {
-				met := 0
+			for _, nth := range []int32{1, 3} {
+				var met atomic.Int32 // work is begun on several goroutines
 				back := fault.Meet(func(string) {
-					if met++; met == nth {
+					if met.Add(1) == nth {
 						goWrong()
 					}
 				})
 				code := sheets(x.in, x.args...)
 				back()
 				said := errs.String()
-				if met < nth {
+				if met.Load() < nth {
 					continue
 				}
 				planted++
