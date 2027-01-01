@@ -70,7 +70,7 @@ sheets skill --install    # teach Claude Code to use it (~/.claude/skills/sheets
 sheets update             # later: the latest release, and the skill with it
 ```
 
-**The daily look for a new version.** At most once a day, after a command, sheets
+**The daily look for a new version.** At most once a day, beside a command, sheets
 reads one small file of its latest release from github.com, in the background: no
 command waits for it. It sends no account, no identifier and nothing about you,
 the machine or a workbook; GitHub sees the network address, as with any request.

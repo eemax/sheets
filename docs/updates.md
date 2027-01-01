@@ -2,10 +2,11 @@
 
 ## What an installed sheets does
 
-- **When:** at most once a day (UTC), at the end of a command. A process of its own
+- **When:** at most once a day (UTC), beside a command. A process of its own
   does it: no command waits for it, and it ends within 15 seconds whatever happens.
   A command of 50 ms is over long before the answer is there. The answer is kept,
-  and the next command reads it from the disk.
+  and a later command reads it from the disk. The command itself writes nothing for it:
+  to start the process takes some 2 ms, and a file, on a Mac, could take 20 and more.
 - **What is asked:** one plain read of
   `https://github.com/eemax/sheets/releases/latest/download/latest.txt`. No account, no
   identifier, no version, nothing about a person, a machine or a workbook. The
@@ -27,8 +28,9 @@
   neither.
 
 An installed skill that is older than the program is told in the same line's place,
-without the network. `sheets skill --install` writes the version and a checksum into its
-frontmatter. So an update replaces only a skill nobody edited.
+without the network, and only by a release. `sheets skill --install` writes the version
+and a checksum into its frontmatter. The skills from before it did are known by their
+checksum alone.
 
 ## `sheets update`
 
@@ -45,7 +47,25 @@ it can:
 The new program is made in a folder beside the old one and has to answer its version
 there. One rename then puts it in place, and it has to answer again from there, or
 the old one goes back. So there is a whole program at every moment, also when the
-update is killed. The next update clears up what that left.
+update is killed or the disk is full. If the disk refuses even to let the old one back, it
+is kept, and the message says where.
+
+**What an update may touch.** Only what it can tell to be its own, asked again right
+before it is changed:
+
+- **Files beside the program.** The folder an update works in holds a file that says
+  which program it is for. The next update of that program clears up what a killed one
+  left: folders that say so, and in them the files an update makes. Anything else
+  stays, whatever its name.
+- **The program.** One update at a time has it, and it is replaced only while it is
+  the file that was there at the start.
+- **The skill.** It follows if it is of an older version and nobody edited it. The new
+  program checks that when it writes, file by file, so an edit made meanwhile stays. A
+  newer skill stays too. One that does not say its version and is not known stays, and
+  `sheets update` gives the command that replaces it. `SKILL.md` is written last. An
+  install that was ended in between is told from an edit by what it noted
+  beside the files (`.installing`), and the next `sheets update` finishes it, also when
+  the program itself is up to date.
 
 **What the checksum proves.** That the file arrived whole, and is the one the release
 names. `SHA256SUMS` comes from the same place as the program, so it does not prove who made
@@ -63,7 +83,10 @@ Every release needs `latest.txt`. Without it no installed copy hears of the rele
 2. Get the file of the release before: it may name an older one that mended damage,
    which has to stay known to those who skipped it. The first release to carry the
    file takes `--previous none`.
-3. Make the files. The script publishes nothing:
+3. Tag the commit with exactly the version (`v0.1.2`), and check that commit out with no
+   change of its own. Go builds the module from the tag, and the script builds from
+   the checkout: both have to be the same source. The script refuses anything else.
+4. Make the files. The script publishes nothing:
 
    ```bash
    go run ./scripts/release --version v0.1.2 --kind ordinary --previous before/latest.txt --out dist
@@ -72,7 +95,7 @@ Every release needs `latest.txt`. Without it no installed copy hears of the rele
    With `--build darwin/arm64,linux/amd64` it also makes the programs, as
    `sheets-v0.1.2-darwin-arm64.gz`, and `SHA256SUMS`. Such a program knows it came from a
    release, and updates from the next one's.
-4. Publish the release as a draft, with every file in `dist` attached, and only then make it
+5. Publish the release of that tag as a draft, with every file in `dist` attached, and only then make it
    the latest. A draft or a prerelease is not seen.
 
 The file has one line, or two:

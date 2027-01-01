@@ -24,6 +24,7 @@ import (
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/update"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
@@ -37,6 +38,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	fault.Loud(true)
+	update.Base = "http://127.0.0.1:1" // nobody is there: update --check is one of the commands tried
 	os.Exit(xlsxtest.OwnCache(m.Run))
 }
 

@@ -378,3 +378,102 @@ func TestOldSkillIsTold(t *testing.T) {
 		t.Errorf("after it: %+v", g)
 	}
 }
+
+// The process for the look, called by hand, goes by what is off and asks no more than once a
+// day. And a cache folder that is given from where the person stands is that one for it too.
+func TestLookByHand(t *testing.T) {
+	t.Parallel()
+	x := install(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, nextFile) })
+	x.run(x.bin, "update", "--off")
+	for _, env := range [][]string{{"SHEETS_UPDATE=off", "CI=true"}, nil} {
+		x.env = env
+		if g := x.run(x.bin, "update", "--look"); g.out+g.errs != "" || g.code != 0 {
+			t.Errorf("%+v", g)
+		}
+	}
+	x.run(x.bin, "update", "--on")
+	x.env = []string{"SHEETS_TEST_VERSION=v0.1.1-0.20270101151447-1529a731b4b7"}
+	x.run(x.bin, "update", "--look")
+	if n := x.asked.Load(); n != 0 {
+		t.Errorf("%d requests, though it is off, or a checkout", n)
+	}
+	x.env = []string{"SHEETS_CACHE_DIR=cache"} // from the home x.known looks in
+	x.run(x.bin, "info", "b.xlsx")
+	x.known(nextFile)
+	x.run(x.bin, "update", "--look")
+	if n := x.asked.Load(); n != 1 {
+		t.Errorf("%d requests in one day", n)
+	}
+	if g := x.run(x.bin, "info", "b.xlsx"); !strings.Contains(g.errs, "v0.1.2 is out") {
+		t.Errorf("%+v", g)
+	}
+}
+
+// What happens to a skill while the new program is on its way counts: one that is edited then
+// stays, and so does one of a newer sheets. An update that has nothing to do brings a skill
+// that another left behind.
+func TestUpdateAndSkills(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("it does not replace itself there")
+	}
+	var program []byte
+	edit := func() {}
+	x := install(t, func(w http.ResponseWriter, r *http.Request) {
+		name := releases.Program(mustVersion("v0.1.2"), runtime.GOOS, runtime.GOARCH)
+		switch filepath.Base(r.URL.Path) {
+		case releases.FileName:
+			fmt.Fprint(w, nextFile)
+		case releases.Sums:
+			edit()
+			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(program), name)
+		case name:
+			w.Write(program)
+		}
+	})
+	engine := filepath.Join(x.home, "lib", "sheets")
+	x.copyTo(engine)
+	var z bytes.Buffer
+	gz := gzip.NewWriter(&z)
+	fmt.Fprintf(gz, "#!/bin/sh\nSHEETS_TEST_VERSION=v0.1.2 exec '%s' \"$@\"\n", engine)
+	gz.Close()
+	program = z.Bytes()
+	mine, newer := filepath.Join(x.home, ".claude/skills/sheets/SKILL.md"), filepath.Join(x.home, ".agents/skills/sheets/SKILL.md")
+	x.run(x.bin, "skill", "--install")
+	x.env = []string{"SHEETS_TEST_VERSION=v0.1.3"}
+	x.run(x.bin, "skill", "--install", "--agents")
+	x.env = nil
+	was, err := os.ReadFile(newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit = func() {
+		b, _ := os.ReadFile(mine)
+		os.WriteFile(mine, append(b, "\nMy own line.\n"...), 0o644)
+	}
+	g := x.run(x.bin, "update")
+	for _, want := range []string{"updated sheets from v0.1.1 to v0.1.2 (", ".claude/skills/sheets was edited and is left as it is; to replace it: ", ".agents/skills/sheets is of v0.1.3, which is newer, and is left as it is\n"} {
+		if !strings.Contains(g.out, want) {
+			t.Errorf("no %q in %+v", want, g)
+		}
+	}
+	if b, _ := os.ReadFile(mine); !strings.HasSuffix(string(b), "\nMy own line.\n") {
+		t.Error("the edit is lost")
+	}
+	if b, _ := os.ReadFile(newer); !bytes.Equal(b, was) {
+		t.Error("the newer one is not as it was")
+	}
+
+	x.env = []string{"SHEETS_TEST_VERSION=v0.1.1"}
+	x.run(engine, "skill", "--install", "--replace")
+	x.env = nil
+	if g := x.run(x.bin, "update"); !strings.Contains(g.out, "updated the skill in ") || !strings.Contains(g.out, "nothing to update") {
+		t.Errorf("%+v", g)
+	}
+	if b, _ := os.ReadFile(mine); !strings.Contains(string(b), "\n  version: v0.1.2\n") {
+		t.Error("the skill that was left behind is so still")
+	}
+	if g := x.run(x.bin, "update"); strings.Contains(g.out, "updated the skill") {
+		t.Errorf("once more: %+v", g)
+	}
+}

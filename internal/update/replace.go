@@ -56,10 +56,54 @@ type Done struct {
 	Already  bool
 }
 
-const draft = ".sheets-update-"
+// An update works in a folder of its own beside the program. Its name says nothing of whose it
+// is, since anyone may give a folder such a name: the file owner in it does, by the program it
+// is for. What a killed update left is cleared up only where that says so, by who holds the
+// claim on that program, and of it only the files an update makes.
+const (
+	draft = ".sheets-update-"
+	owner = "owner"
+)
 
-// step is told how far an update is: a test has it end there.
-var step = func(string) {}
+var drafted = []string{"sheets", "packed", "old"}
+
+func ownedBy(path string) string { return "sheets update of " + path + "\n" }
+
+// clear takes a folder of an update of this program away, and nothing else.
+func clear(tmp, path string) {
+	st, err := os.Lstat(tmp)
+	if err != nil || !st.IsDir() {
+		return
+	}
+	if b, err := readRegular(filepath.Join(tmp, owner)); err != nil || string(b) != ownedBy(path) {
+		return
+	}
+	for _, name := range drafted {
+		os.Remove(filepath.Join(tmp, name))
+	}
+	if left, err := os.ReadDir(tmp); err == nil && len(left) == 1 { // the owner last: until then it can be told again
+		os.Remove(filepath.Join(tmp, owner))
+		os.Remove(tmp)
+	}
+}
+
+func readRegular(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 64<<10 {
+		return nil, fs.ErrInvalid
+	}
+	return os.ReadFile(path)
+}
+
+// step is told how far an update is: a test has it end there. fails is asked before each
+// thing it does on the disk: a test has the disk be full there.
+var (
+	step  = func(string) {}
+	fails = func(string) error { return nil }
+)
 
 // Update puts version to in the place of a copy. All is done in a folder beside the program:
 // the new one is made there whole, checked, and asked its version, before one rename puts it
@@ -93,20 +137,35 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 		d.To, d.Already = is, true
 		return d, nil
 	}
-	// What an update that was killed left is nobody's now.
 	if left, _ := filepath.Glob(filepath.Join(globbed(dir), draft+"*")); left != nil {
 		for _, l := range left {
-			os.RemoveAll(l)
+			clear(l, c.Path)
 		}
 	}
-	tmp, err := os.MkdirTemp(dir, draft)
+	tmp, err := "", fails("make the folder")
+	if err == nil {
+		tmp, err = os.MkdirTemp(dir, draft)
+	}
 	if errors.Is(err, fs.ErrPermission) {
 		return d, &Cannot{"there is no permission to write in " + dir, goInstall(to)}
 	}
 	if err != nil {
 		return d, unchanged(err)
 	}
-	defer os.RemoveAll(tmp)
+	if err = fails("say whose it is"); err == nil {
+		err = os.WriteFile(filepath.Join(tmp, owner), []byte(ownedBy(c.Path)), 0o600)
+	}
+	if err != nil {
+		os.Remove(filepath.Join(tmp, owner))
+		os.Remove(tmp)
+		return d, unchanged(err)
+	}
+	keepOld := false
+	defer func() {
+		if !keepOld {
+			clear(tmp, c.Path)
+		}
+	}()
 	fresh := filepath.Join(tmp, "sheets")
 	if c.Way == WithGo {
 		err = build(ctx, tmp, to)
@@ -135,13 +194,14 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 	if st, err := os.Stat(c.Path); err != nil || !os.SameFile(st, was) || st.Size() != was.Size() || !st.ModTime().Equal(was.ModTime()) {
 		return d, claim.NewBusy(c.Path + " was replaced by another program meanwhile; this one changed nothing")
 	}
-	if err := os.Rename(fresh, c.Path); err != nil {
+	if err := renamed("put in place", fresh, c.Path); err != nil {
 		return d, unchanged(err)
 	}
 	step("in place")
 	if is, err := answer(ctx, c.Path); err != nil || is != to {
-		if err := os.Rename(old, c.Path); err != nil {
-			return d, fmt.Errorf("the new program does not answer from its place, and the old one could not be put back: %w", err)
+		if err := renamed("put back", old, c.Path); err != nil {
+			keepOld = true
+			return d, fmt.Errorf("%s does not answer from its place, and %s could not be put back (%w): it is whole in %s", to, c.Version, err, old)
 		}
 		return d, fmt.Errorf("%s did not answer from its place, so %s was put back", to, c.Version)
 	}
@@ -161,6 +221,13 @@ func (c Copy) cannot(to Version) error {
 		return &Cannot{"this copy was installed with Go, and there is no go on the PATH", goInstall(to)}
 	}
 	return &Cannot{"this copy was built from source, not installed from a release", goInstall(to)}
+}
+
+func renamed(what, from, to string) error {
+	if err := fails(what); err != nil {
+		return err
+	}
+	return os.Rename(from, to)
 }
 
 func unchanged(err error) error { return fmt.Errorf("%w; nothing was changed", err) }
@@ -237,6 +304,9 @@ func fetch(ctx context.Context, tmp, to string, v Version) error {
 
 // write makes a file of what r gives, of at most so many bytes.
 func write(path string, r io.Reader, most int64) error {
+	if err := fails("write " + filepath.Base(path)); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
 	if err != nil {
 		return err
@@ -255,6 +325,9 @@ func write(path string, r io.Reader, most int64) error {
 }
 
 func synced(path string) error {
+	if err := fails("sync"); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
@@ -265,7 +338,7 @@ func synced(path string) error {
 
 // keep gives a file another name, or where a disk has no links a copy.
 func keep(path, as string) error {
-	if os.Link(path, as) == nil {
+	if fails("link the old") == nil && os.Link(path, as) == nil {
 		return nil
 	}
 	f, err := os.Open(path)

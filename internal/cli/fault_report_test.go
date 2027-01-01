@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/fault"
 )
@@ -57,11 +58,14 @@ func TestFaultReport(t *testing.T) {
 		{"sheets read (2 words) --limit", "", []string{"read", book, "Zsecret sheet!A1:B3", "--limit=987654"}},
 		{"sheets read (2 words)", "", []string{"read", csv, "Zsecret!A1"}},
 		{"sheets chart add (2 words) --title --y", "", []string{"chart", "add", book, "Zsecret sheet", "--y", "Zsecret pay", "--title", "Zsecret Ann earns 987654"}},
+		{"sheets script (1 word) --eval", "", []string{"script", book, "-e", "function main(w: ExcelScript.Workbook) { return w.getWorksheet('Zsecret sheet')!.getRange('A1').getValue() }"}},
+		{"sheets script (1 word) --eval", "", []string{"script", book, "-e", "async function main(w: ExcelScript.Workbook) { return w.getWorksheet('Zsecret sheet')!.getRange('A1').getValue() }"}},
+		{"sheets script (1 word) --eval", "", []string{"script", book, "-e", "try { workbook.getWorksheet('Zsecret sheet').getRange('A1').getValue() } catch (e) { console.log(e.message); throw new Error('Zsecret ' + e.message) }"}},
 		{"sheets replace (3 words) --dry-run", "", []string{"replace", book, "Zsecret Ann", "Zsecret Eve", "--dry-run"}},
 	} {
 		for kind, goWrong := range panics {
 			// At the first place work begins, and at a later one, if there is.
-			for _, nth := range []int32{1, 3} {
+			for _, nth := range []int32{1, 3, 6} {
 				var met atomic.Int32 // work is begun on several goroutines
 				back := fault.Meet(func(string) {
 					if met.Add(1) == nth {
@@ -71,6 +75,9 @@ func TestFaultReport(t *testing.T) {
 				code := sheets(x.in, x.args...)
 				back()
 				said := errs.String()
+				if strings.Contains(out.String(), "index out of range") || strings.Contains(out.String(), "row 987654 of") {
+					t.Errorf("%s, %s: the panic's words are in the output:\n%s", x.shape, kind, out.String())
+				}
 				if met.Load() < nth {
 					continue
 				}
@@ -133,5 +140,72 @@ func TestFaultInBatch(t *testing.T) {
 	sayFault(&out, false, []string{"do", "Zsecret.xlsx"}, err, faultOf(err))
 	if s := out.String(); !strings.Contains(s, "to mend; nothing was saved. Nothing is sent") || strings.Contains(s, "Zsecret") {
 		t.Error(s)
+	}
+}
+
+// Where the folders it was built in have names of a person's, none is told.
+func TestFaultFrames(t *testing.T) {
+	stack := "goroutine 1 [running]:\npanic({0x1, 0x2})\n\t/usr/local/go/src/runtime/panic.go:888 +0x1\n" +
+		"github.com/eemax/sheets/internal/xlsx.(*pkg).parse(0x1)\n\t/work/Zsecret staff/sheets/internal/xlsx/read.go:458 +0x28d0\n" +
+		"github.com/eemax/sheets/internal/grid.Of(...)\n\tC:\\Zsecret staff\\My sheets\\grid.go:12\n" +
+		"github.com/eemax/sheets/internal/odd.Of(...)\n\t/work/Zsecret staff/odd\n" +
+		"github.com/eemax/sheets/internal/cli.(*app).read(0x1)\n\tgithub.com/eemax/sheets/internal/cli/read.go:7 +0x1d\n"
+	want := "internal/xlsx.(*pkg).parse read.go:458|internal/grid.Of grid.go:12|internal/cli.(*app).read read.go:7"
+	if got := strings.Join(faultFrames(stack), "|"); got != want {
+		t.Errorf("%s", got)
+	}
+}
+
+// A fault after the save: what was saved is said to the person, beside the report and not in it,
+// and one who asked for JSON gets that alone, however they asked.
+func TestFaultAfterSave(t *testing.T) {
+	defer fault.Loud(false)()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := filepath.Join(dir, "Zsecret book.xlsx")
+	var out, errs bytes.Buffer
+	if code := Main([]string{"set", book, "S!A1", "Name"}, strings.NewReader(""), &out, &errs); code != 0 {
+		t.Fatal(errs.String())
+	}
+	for i, flag := range []string{"--json", "--json=true", "--json=false"} {
+		errs.Reset()
+		code := Main([]string{"set", book, "S!B2", fmt.Sprint(i + 1), flag}, strings.NewReader(""), goesWrong{}, &errs)
+		if code != 1 {
+			t.Fatalf("%s: exit %d: %s", flag, code, errs.String())
+		}
+		if flag == "--json=false" {
+			if s := errs.String(); !strings.HasPrefix(s, book+" was saved before the failure\nerror: ") || strings.Count(s, "Zsecret") != 1 {
+				t.Errorf("%s", s)
+			}
+			continue
+		}
+		var is struct {
+			Error, Report string
+			Saved         []string
+		}
+		if err := json.Unmarshal(errs.Bytes(), &is); err != nil || len(is.Saved) != 1 || is.Saved[0] != book || is.Error == "" || strings.Contains(is.Report+is.Error, "Zsecret") {
+			t.Errorf("%s: %v: %s", flag, err, errs.String())
+		}
+	}
+}
+
+type goesWrong struct{}
+
+func (goesWrong) Write([]byte) (int, error) { panic("Zsecret") }
+
+// What goes wrong in the look for a new version is nobody's concern: the command neither hears
+// of it nor waits.
+func TestLookFault(t *testing.T) {
+	defer fault.Loud(false)()
+	met := make(chan string, 1)
+	defer fault.Meet(func(place string) { met <- place; panic("Zsecret") })()
+	defer func(was time.Duration) { startsWithin = was }(startsWithin)
+	startsWithin = time.Minute
+	began := time.Now()
+	lookBeside([]string{"info"})()
+	if took := time.Since(began); len(met) != 1 || took > startsWithin/2 {
+		t.Errorf("%d places, %v", len(met), took)
 	}
 }

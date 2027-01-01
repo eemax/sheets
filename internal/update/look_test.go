@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,20 +109,27 @@ func TestNoFolder(t *testing.T) {
 	if got := Line(Copy{Version: v("v0.1.0")}, noSkill); got != "" {
 		t.Error(got)
 	}
-	kept := kept2(t, newer)
-	if err := os.Chmod(kept, 0o500); err != nil {
-		t.Fatal(err)
+	if os.Getuid() > 0 { // who may do anything is not held up by this
+		kept := kept2(t, newer)
+		if err := os.Chmod(kept, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(kept, 0o700)
+		if got := Line(Copy{Version: v("v0.1.0")}, noSkill); got != "" {
+			t.Errorf("no mark can be made, and it says %q", got)
+		}
 	}
-	defer os.Chmod(kept, 0o700)
-	if got := Line(Copy{Version: v("v0.1.0")}, noSkill); got != "" {
-		t.Errorf("no mark can be made, and it says %q", got)
-	}
-	Start() // nothing either
+	// A file where the folder would be stops everybody. Only now Start, which where it could
+	// make its mark would run this test once more.
 	file := filepath.Join(dir, "file")
 	os.WriteFile(file, nil, 0o600)
 	t.Setenv("SHEETS_CACHE_DIR", file)
 	if got := Line(Copy{Version: v("v0.1.0")}, noSkill); got != "" {
 		t.Error(got)
+	}
+	Start()
+	if st, err := os.Stat(file); err != nil || !st.Mode().IsRegular() {
+		t.Error("the file is not as it was")
 	}
 }
 
@@ -156,16 +164,89 @@ func TestOff(t *testing.T) {
 	}
 }
 
+// on has nothing of the environment turn the look off.
+func on(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(name, home)
+	}
+	for _, name := range []string{"CI", "TF_BUILD", "JENKINS_URL", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID", "SHEETS_UPDATE"} {
+		t.Setenv(name, "")
+	}
+}
+
+// The process that looks asks nobody where the look is off, and else once a day: however it
+// came to be called.
+func TestLookIsGuarded(t *testing.T) {
+	on(t)
+	dir := kept2(t, "old")
+	asked := 0
+	serving(t, func(w http.ResponseWriter, r *http.Request) { asked++; fmt.Fprint(w, newer) })
+	looks := func(what string, want int) {
+		t.Helper()
+		asked = 0
+		Look()
+		if asked != want {
+			t.Errorf("%s: %d requests, want %d", what, asked, want)
+		}
+	}
+	for _, off := range []string{"SHEETS_UPDATE=off", "CI=true"} {
+		name, value, _ := strings.Cut(off, "=")
+		t.Setenv(name, value)
+		looks(off, 0)
+		t.Setenv(name, "")
+	}
+	if _, err := SetOff(true); err != nil {
+		t.Fatal(err)
+	}
+	looks("update --off", 0)
+	SetOff(false)
+	looks("the first of a day", 1)
+	looks("the second", 0)
+	tomorrow := now().Add(24 * time.Hour)
+	now = func() time.Time { return tomorrow }
+	defer func() { now = time.Now }()
+	looks("the next day", 1)
+	file := filepath.Join(dir, "file")
+	os.WriteFile(file, nil, 0o600)
+	t.Setenv("SHEETS_CACHE_DIR", file)
+	looks("no mark can be made", 0)
+}
+
+// Where no mark can be made no process is started, and none is made to find that out.
+func TestCanMark(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	os.WriteFile(file, nil, 0o600)
+	for path, want := range map[string]bool{dir: true, filepath.Join(dir, "a/b/c"): true, file: false, filepath.Join(file, "x"): false} {
+		if got := canMark(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if os.Getuid() > 0 {
+		shut := filepath.Join(dir, "shut")
+		os.Mkdir(shut, 0o500)
+		if canMark(shut) || canMark(filepath.Join(shut, "update")) {
+			t.Error("a folder that cannot be written")
+		}
+	}
+	if files, _ := os.ReadDir(dir); len(files) > 2 {
+		t.Error("it made something")
+	}
+}
+
 func TestLookKeeps(t *testing.T) {
+	on(t)
 	dir := kept2(t, "old")
 	for _, x := range []struct{ gives, kept string }{{"nonsense", "old"}, {newer, newer}, {"", newer}} {
 		serving(t, answerWith(x.gives))
+		os.Remove(filepath.Join(dir, "looked-"+day(0)))
 		Look()
 		if b, _ := os.ReadFile(filepath.Join(dir, FileName)); string(b) != x.kept {
 			t.Errorf("after %q there is %q", x.gives, b)
 		}
 	}
-	if files, _ := os.ReadDir(dir); len(files) != 1 {
+	if files, _ := os.ReadDir(dir); len(files) != 2 {
 		t.Error(fmt.Sprint(files))
 	}
 }

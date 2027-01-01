@@ -1,11 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/claim"
@@ -62,8 +63,10 @@ func skillFiles() map[string]string {
 }
 
 // Check the entire install before writing any part. A reference unknown to
-// this version could equally be somebody's notes: never clear the folder.
-func installSkill(root string, files map[string]string, replace, dry bool) error {
+// this version could equally be somebody's notes: never clear the folder. sum, where it is
+// given, is of the skill there is to be: any other is left (refreshable). A file somebody
+// changes after that is not replaced either, since Publish wants the one that was looked at.
+func installSkill(root string, files map[string]string, replace, dry bool, sum string) error {
 	for _, dir := range []string{root, filepath.Join(root, "references")} {
 		if st, err := os.Lstat(dir); err == nil && !st.IsDir() {
 			return fmt.Errorf("%s is not a directory or is a link: choose another --dir", dir)
@@ -75,7 +78,9 @@ func installSkill(root string, files map[string]string, replace, dry bool) error
 	for name := range files {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.SortFunc(names, func(a, b string) int { // SKILL.md, which says the version, last
+		return cmp.Or(cmp.Compare(strings.Count(b, "/"), strings.Count(a, "/")), cmp.Compare(a, b))
+	})
 	was := map[string]os.FileInfo{}
 	for _, name := range names {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -100,11 +105,26 @@ func installSkill(root string, files map[string]string, replace, dry bool) error
 		}
 		was[name] = st
 	}
+	if sum != "" {
+		if err := refreshable(root, sum); err != nil {
+			return err
+		}
+	}
 	if dry {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Join(root, "references"), 0o755); err != nil {
 		return err
+	}
+	half := filepath.Join(root, halfDone)
+	if over, ok := readSkill(root); ok && len(was) > 0 {
+		text := cmp.Or(over.version.String(), "unknown") + "\n"
+		for _, name := range names {
+			text += name + " " + nowIn(root, name) + " " + fileSum(files[name]) + "\n"
+		}
+		if err := writeWhole(half, text); err != nil {
+			return fmt.Errorf("cannot install in %s: %w", root, err)
+		}
 	}
 	for _, name := range names {
 		st, write := was[name]
@@ -118,13 +138,39 @@ func installSkill(root string, files map[string]string, replace, dry bool) error
 		}); err != nil {
 			return fmt.Errorf("cannot install %s: %w", path, err)
 		}
+		installed(name)
+	}
+	if err := os.Remove(half); err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	return nil
 }
 
+// installed is told of each file that is written: a test has an install end there.
+var installed = func(name string) {}
+
+// writeWhole puts a file there whole or not at all.
+func writeWhole(path, text string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
+}
+
 func (a *app) skillCmd() *cobra.Command {
 	var install, project, agents, replace bool
-	var dir string
+	var dir, refresh string
 	cmd := &cobra.Command{
 		Use:   "skill",
 		Short: "Print or install the agent skill that teaches agents to use sheets",
@@ -142,7 +188,7 @@ After updating sheets, install again with --replace to update the skill.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !install {
-				if replace {
+				if replace || refresh != "" {
 					return fmt.Errorf("--replace goes with --install")
 				}
 				if project || agents || dir != "" {
@@ -171,7 +217,7 @@ After updating sheets, install again with --replace to update the skill.`,
 			}
 			root := filepath.Join(dir, skillName)
 			files := marked(skillFiles(), version())
-			if err := installSkill(root, files, replace, a.dryRun); err != nil {
+			if err := installSkill(root, files, replace || refresh != "", a.dryRun, refresh); err != nil {
 				return err
 			}
 			refs := len(files) - 1
@@ -187,6 +233,8 @@ After updating sheets, install again with --replace to update the skill.`,
 	f := cmd.Flags()
 	f.BoolVar(&install, "install", false, "write the skill folder instead of printing SKILL.md")
 	f.BoolVar(&replace, "replace", false, "with --install, replace differing skill files")
+	f.StringVar(&refresh, "refresh", "", "with --install, replace the skill of this checksum, of an older version and not edited (sheets update gives it)")
+	f.MarkHidden("refresh")
 	f.BoolVar(&agents, "agents", false, "install into .agents/skills, which VS Code, Codex and other agents read, instead of .claude/skills")
 	f.BoolVar(&project, "project", false, "install into the current directory instead of your home directory")
 	f.StringVar(&dir, "dir", "", "install into this skills directory")

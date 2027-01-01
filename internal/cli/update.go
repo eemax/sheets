@@ -5,23 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/update"
 	"github.com/spf13/cobra"
 )
 
-// afterwards is what a run of the program ends with, once its work is done and said: the one
-// line there may be on a new version, and, once a day, a look for one that goes on by itself.
-// Nothing of it can fail the command.
-func afterwards(args []string, code int, stderr io.Writer) {
-	defer func() { recover() }()
-	name := ""
+// tells gives the copy that runs and the command it was given, where this is one that looks
+// for a new version and tells of it: a release, not in an app, with neither turned off.
+func tells(args []string) (c update.Copy, name string, ok bool) {
 	for _, a := range args { // the flags before a command have no values
 		if !strings.HasPrefix(a, "-") {
 			name = a
@@ -30,22 +25,53 @@ func afterwards(args []string, code int, stderr io.Writer) {
 	}
 	switch name {
 	case "", "update", "version", "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
-		return
+		return c, name, false
 	}
 	if update.Off() != "" {
-		return
+		return c, name, false
 	}
-	c := update.Running(version())
-	if c.Way == update.InApp || c.Version.String() == "" {
-		return
-	}
-	if code == 0 && name != "script" { // what a script prints is its own
-		if line := update.Line(c, func() (string, string) { return oldSkill(c) }); line != "" {
-			fmt.Fprintln(stderr, line)
+	c, ok = released()
+	return c, name, ok
+}
+
+// released tells whether the copy that runs is one of a release, and not an app's.
+func released() (c update.Copy, ok bool) {
+	c = update.Running(version())
+	return c, c.Way != update.InApp && c.Version.Released()
+}
+
+// startsWithin is the longest a command goes on for the start of a look, which takes some 2 ms.
+var startsWithin = 100 * time.Millisecond
+
+// lookBeside starts the day's look, where there is none yet, while the command does its work:
+// to start a process takes some milliseconds, which nobody is to wait for. What it gives is
+// called before the program ends, which would else end the start too.
+func lookBeside(args []string) (started func()) {
+	done := make(chan struct{})
+	fault.Go("the look for a new version", func() {
+		if _, _, ok := tells(args); ok {
+			update.Start()
+		}
+		close(done)
+	}, func(*fault.Fault) { close(done) }) // and nobody hears of it
+	return func() {
+		select {
+		case <-done:
+		case <-time.After(startsWithin): // a machine that cannot start it: then not today
 		}
 	}
-	if c.Version.Released() {
-		update.Start()
+}
+
+// afterwards is what a run of the program ends with, once its work is done and said: the one
+// line there may be on a new version, or on an old skill. Nothing of it can fail the command.
+func afterwards(args []string, code int, stderr io.Writer) {
+	defer func() { recover() }()
+	c, name, ok := tells(args)
+	if !ok || code != 0 || name == "script" { // what a script prints is its own
+		return
+	}
+	if line := update.Line(c, func() (string, string) { return oldSkill(c) }); line != "" {
+		fmt.Fprintln(stderr, line)
 	}
 }
 
@@ -105,7 +131,7 @@ and changes nothing. Updating is a person's decision.
   sheets update
   sheets update --off      # no daily look and no line, from now on; --on
 
-The daily look: at most once a day, after a command, sheets reads one small
+The daily look: at most once a day, beside a command, sheets reads one small
 file of its latest release from github.com, in the background. It sends no
 account, no identifier and nothing about you, this machine or a workbook; as
 with any request, GitHub sees the network address. If there is a newer
@@ -234,9 +260,13 @@ func (a *app) update(ctx context.Context) error {
 	out := updatedInfo{From: version(), To: l.Version.String(), Path: c.Path}
 	if c.Version.String() != "" && !l.NewerThan(c.Version) {
 		out.To = version()
+		if c.Version == l.Version && c.Way != update.InApp {
+			out.bringSkills(c, c.Version) // an update that was ended in between left them
+		}
 		if a.json {
 			return a.printJSON(out)
 		}
+		a.printSkills(out)
 		if c.Version == l.Version {
 			a.printf("%s is the latest, and this is it: nothing to update\n", out.From)
 		} else {
@@ -247,7 +277,6 @@ func (a *app) update(ctx context.Context) error {
 	if c.Linked() {
 		out.Notes = append(out.Notes, c.Called+" is a link: the program updated is "+c.Path)
 	}
-	skills := skillsToBring()
 	if c.Way == update.WithGo {
 		fmt.Fprintln(a.stderr, "building "+out.To+" with go, which may take a few minutes")
 	}
@@ -259,29 +288,20 @@ func (a *app) update(ctx context.Context) error {
 	if d.Already {
 		out.Notes = append(out.Notes, "another sheets update did it meanwhile")
 	}
-	for _, s := range skills {
-		if !s.pristine {
-			out.Notes = append(out.Notes, fmt.Sprintf("the skill in %s was edited and is left as it is; to replace it: %s", s.root, s.command(c)))
-			continue
-		}
-		// By the new program, which has the new words.
-		by := exec.CommandContext(context.Background(), c.Path, "skill", "--install", "--replace", "--dir", filepath.Dir(s.root))
-		by.Env = append(os.Environ(), "SHEETS_UPDATE=off")
-		if err := by.Run(); err != nil {
-			out.Notes = append(out.Notes, fmt.Sprintf("the skill in %s could not be updated; try: %s", s.root, s.command(c)))
-			continue
-		}
-		out.Skills = append(out.Skills, s.root)
-	}
+	out.bringSkills(c, d.To)
 	if a.json {
 		return a.printJSON(out)
 	}
+	a.printSkills(out)
+	a.printf("updated sheets from %s to %s (%s)\n", out.From, out.To, out.Path)
+	return nil
+}
+
+func (a *app) printSkills(out updatedInfo) {
 	for _, n := range out.Notes {
 		a.printf("note: %s\n", n)
 	}
 	for _, s := range out.Skills {
 		a.printf("updated the skill in %s\n", s)
 	}
-	a.printf("updated sheets from %s to %s (%s)\n", out.From, out.To, out.Path)
-	return nil
 }

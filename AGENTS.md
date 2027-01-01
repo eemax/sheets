@@ -411,7 +411,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   only the test binary knows. `xlsxtest.OwnCache` turns the look off and leaves no way to the
   network. To try a build by hand: `-ldflags "-X …/internal/cli.Version=v0.1.1 -X
   …/internal/update.Built=release -X …/internal/update.Base=http://127.0.0.1:PORT"`. Every release
-  carries `latest.txt` (`go run ./scripts/release`), or nobody hears of it.
+  carries `latest.txt` (`go run ./scripts/release`), or nobody hears of it. The command that starts
+  a look writes no file: on a Mac one costs more than the whole command (the look makes its own mark).
+  An update removes and replaces only what it can tell to be its own, asked again right before (`clear`
+  in `replace.go`, `refreshable` in `internal/cli/skill_version.go`). `TestUpdateNoSpace` fills the disk at each
+  step: a new one asks `fails` first.
 - **What is said of a fault** (`internal/cli/fault_report.go`) is pasted in public: it names only
   what the program knows by itself. The panic's own words are not shown, since they may hold a cell:
   to see them in a test, set `fault.Loud`.

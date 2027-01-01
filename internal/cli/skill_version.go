@@ -2,10 +2,12 @@ package cli
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,8 +22,24 @@ import (
 
 var skillMark = regexp.MustCompile(`(?m)^  (version|sum): (\S+)\n`)
 
-// firstSkill is the checksum of the skill of v0.1.0, which did not say its version.
-const firstSkill = "sha256-e292323448349536"
+// oldSkills has the skills of before they said their version, each by its checksum: that of
+// v0.1.0, and those of the commits after it, until the first that is marked. None is added.
+//
+//go:embed old_skills.txt
+var oldSkills string
+
+// unmarked is the version that wrote a skill which does not say it, none where it is not known.
+func unmarked(sum string) string {
+	for line := range strings.Lines(oldSkills) {
+		if of, version, _ := strings.Cut(strings.TrimSpace(line), " "); of == sum {
+			return version
+		}
+	}
+	if sum == skillSum(skillFiles()) {
+		return version() // copied from the repository
+	}
+	return ""
+}
 
 // marked gives a skill's files with that said, by a version that is known.
 func marked(files map[string]string, version string) map[string]string {
@@ -59,7 +77,8 @@ type installedSkill struct {
 	root     string
 	agents   bool           // in ~/.agents, else in ~/.claude
 	version  update.Version // that wrote it; none where it is not known
-	pristine bool           // it is as it was written
+	sum      string         // of what stands there
+	pristine bool           // it is as it was written, or as an install that was ended left it
 	current  bool           // it is what this program would write
 }
 
@@ -71,36 +90,91 @@ func installedSkills() (out []installedSkill) {
 		return nil
 	}
 	for _, client := range []string{".claude", ".agents"} {
-		s := installedSkill{root: filepath.Join(home, client, "skills", skillName), agents: client == ".agents"}
-		if st, err := os.Lstat(s.root); err != nil || !st.IsDir() {
-			continue // none, or a link to where something else keeps it
+		if s, ok := readSkill(filepath.Join(home, client, "skills", skillName)); ok {
+			s.agents = client == ".agents"
+			out = append(out, s)
 		}
-		text, err := readSmall(filepath.Join(s.root, "SKILL.md"))
-		if err != nil {
-			continue
-		}
-		said := map[string]string{}
-		front, rest, _ := strings.Cut(text, "\n---\n")
-		front += "\n"
-		for _, m := range skillMark.FindAllStringSubmatch(front, -1) {
-			said[m[1]] = m[2]
-		}
-		files := map[string]string{"SKILL.md": skillMark.ReplaceAllString(front, "") + "---\n" + rest}
-		for _, m := range skillLinks.FindAllStringSubmatch(text, -1) {
-			if files[m[1]], err = readSmall(filepath.Join(s.root, filepath.FromSlash(m[1]))); err != nil {
-				files[m[1]] = "gone"
-			}
-		}
-		sum := skillSum(files)
-		if sum == firstSkill {
-			said = map[string]string{"version": "v0.1.0", "sum": sum}
-		}
-		s.version, _ = update.ParseVersion(said["version"])
-		s.pristine = said["sum"] == sum
-		s.current = sum == skillSum(skillFiles())
-		out = append(out, s)
 	}
 	return out
+}
+
+func readSkill(root string) (s installedSkill, ok bool) {
+	s.root = root
+	if st, err := os.Lstat(root); err != nil || !st.IsDir() {
+		return s, false // none, or a link to where something else keeps it
+	}
+	text, err := readSmall(filepath.Join(root, "SKILL.md"))
+	if err != nil {
+		return s, false
+	}
+	said := map[string]string{}
+	front, rest, _ := strings.Cut(text, "\n---\n")
+	front += "\n"
+	for _, m := range skillMark.FindAllStringSubmatch(front, -1) {
+		said[m[1]] = m[2]
+	}
+	files := map[string]string{"SKILL.md": skillMark.ReplaceAllString(front, "") + "---\n" + rest}
+	for _, m := range skillLinks.FindAllStringSubmatch(text, -1) {
+		if files[m[1]], err = readSmall(filepath.Join(root, filepath.FromSlash(m[1]))); err != nil {
+			files[m[1]] = "gone"
+		}
+	}
+	s.sum = skillSum(files)
+	if said["version"] == "" {
+		if v := unmarked(s.sum); v != "" {
+			said = map[string]string{"version": v, "sum": s.sum}
+		} else if v := halfWay(root); v != "" {
+			said = map[string]string{"version": v, "sum": s.sum}
+		}
+	}
+	s.version, _ = update.ParseVersion(said["version"])
+	s.pristine = said["sum"] == s.sum || halfWay(root) != ""
+	s.current = s.sum == skillSum(skillFiles())
+	return s, true
+}
+
+// An install over another skill writes the references, and SKILL.md last. Until it is done
+// halfDone stands beside them: the version there was, and of each file it writes the checksum
+// of what was there and of what comes. So what one that was ended left is told from what a
+// person edited.
+const halfDone = ".installing"
+
+func fileSum(text string) string {
+	h := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(h[:8])
+}
+
+// nowIn is the checksum of a file of a skill, - for none.
+func nowIn(root, name string) string {
+	text, err := readSmall(filepath.Join(root, filepath.FromSlash(name)))
+	if err != nil {
+		return "-"
+	}
+	return fileSum(text)
+}
+
+// halfWay gives the version an install that was ended had begun to replace, "" where there
+// is none or a file is neither what was there nor what was to come.
+func halfWay(root string) string {
+	text, err := readSmall(filepath.Join(root, halfDone))
+	if err != nil {
+		return ""
+	}
+	version := ""
+	for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if i == 0 {
+			version = line
+			continue
+		}
+		word := strings.Split(line, " ")
+		if len(word) != 3 {
+			return ""
+		}
+		if is := nowIn(root, word[0]); is != word[1] && is != word[2] {
+			return ""
+		}
+	}
+	return version
 }
 
 func readSmall(path string) (string, error) {
@@ -139,12 +213,54 @@ func oldSkill(c update.Copy) (line, word string) {
 	return "", ""
 }
 
-// skillsToBring are those an update brings along, or names where they were edited.
-func skillsToBring() (out []installedSkill) {
+// bringSkills has the installed skills follow the program to a version. Only what is known to
+// be of an older one, and as that wrote it, is replaced, and by the new program, which looks
+// again itself right before it writes (refresh): here it was found before, and a person may
+// have edited it meanwhile. Of every other it says why it is left, and what replaces it.
+func (out *updatedInfo) bringSkills(c update.Copy, to update.Version) {
+	say := func(format string, args ...any) { out.Notes = append(out.Notes, fmt.Sprintf(format, args...)) }
 	for _, s := range installedSkills() {
-		if s.version.String() != "" {
-			out = append(out, s)
+		switch {
+		case s.version.String() == "":
+			say("the skill in %s does not say of which version it is, and is left as it is; to replace it, with what you may have edited: %s", s.root, s.command(c))
+			continue
+		case to.Before(s.version):
+			say("the skill in %s is of %s, which is newer, and is left as it is", s.root, s.version)
+			continue
+		case !s.version.Before(to):
+			continue
+		case !s.pristine:
+			say("the skill in %s was edited and is left as it is; to replace it: %s", s.root, s.command(c))
+			continue
 		}
+		by := exec.Command(c.Path, "skill", "--install", "--dir", filepath.Dir(s.root), "--refresh", s.sum)
+		by.Env = append(os.Environ(), "SHEETS_UPDATE=off")
+		var errs strings.Builder
+		by.Stderr = &errs
+		if err := by.Run(); err != nil {
+			why, _, _ := strings.Cut(strings.TrimPrefix(errs.String(), "error: "), "\n")
+			if why == "" || len(why) > 500 {
+				why = "the skill in " + s.root + " could not be updated"
+			}
+			say("%s; to replace it: %s", why, s.command(c))
+			continue
+		}
+		out.Skills = append(out.Skills, s.root)
 	}
-	return out
+}
+
+// refreshable says why a skill is not one to replace unasked: sum is what it was when that
+// was decided.
+func refreshable(root, sum string) error {
+	s, ok := readSkill(root)
+	mine, _ := update.ParseVersion(version())
+	switch {
+	case !ok:
+		return fmt.Errorf("there is no skill in %s any more", root)
+	case s.sum != sum || !s.pristine:
+		return fmt.Errorf("the skill in %s was edited meanwhile and is left as it is", root)
+	case s.version.String() == "" || !s.version.Before(mine):
+		return fmt.Errorf("the skill in %s is not of an older version and is left as it is", root)
+	}
+	return nil
 }

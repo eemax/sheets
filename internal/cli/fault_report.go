@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -85,6 +84,10 @@ func faultKind(v any) string {
 	return "a panic with a " + t.String()
 }
 
+// sourceAt finds a file's name and line at the end of what Go says of a place. The folders
+// before it are of who built it, and may have any name.
+var sourceAt = regexp.MustCompile(`[/\\]([A-Za-z0-9_.-]+\.(?:go|s):[0-9]+)(?: \+0x[0-9a-f]+)?\r?$`)
+
 // faultFrames are the functions it happened in, the innermost first, out of a stack as Go
 // writes it: two lines each, a function with its arguments and its file.
 func faultFrames(stack string) (out []string) {
@@ -105,22 +108,41 @@ func faultFrames(stack string) (out []string) {
 		if strings.HasPrefix(name, "runtime.") || strings.HasPrefix(name, "created by ") {
 			continue
 		}
-		file, _, _ := strings.Cut(strings.TrimSpace(lines[i+1]), " ")
-		out = append(out, strings.TrimPrefix(name, "github.com/eemax/sheets/")+" "+filepath.Base(filepath.ToSlash(file)))
+		file := sourceAt.FindStringSubmatch(lines[i+1])
+		if file == nil {
+			continue
+		}
+		out = append(out, strings.TrimPrefix(name, "github.com/eemax/sheets/")+" "+file[1])
 	}
 	return out[:min(len(out), framesMost)]
 }
 
+// asksJSON tells whether the errors of a command are to be JSON, also where it is not known
+// how far it came.
+func asksJSON(args []string) (is bool) {
+	defer func() { recover() }() // what is wrong may be in here
+	return requestedJSON((&app{}).root(), args)
+}
+
 // sayFault is all that is said of it: not the panic's own words, which may hold anything.
-func sayFault(w io.Writer, inJSON bool, args []string, err error, f *fault.Fault) {
+// saved are the files that were written before it. A person has to know them, and a report
+// has not.
+func sayFault(w io.Writer, inJSON bool, args []string, err error, f *fault.Fault, saved ...string) {
 	said := faultSaid
 	if strings.Contains(err.Error(), "nothing was saved") { // a batch or a script, around it
 		said += "; nothing was saved"
 	}
 	report := faultReport(args, f)
 	if inJSON {
-		json.NewEncoder(w).Encode(map[string]string{"error": said, "report_at": reportTo, "report": report})
+		out := map[string]any{"error": said, "report_at": reportTo, "report": report}
+		if len(saved) > 0 {
+			out["saved"] = saved
+		}
+		json.NewEncoder(w).Encode(out)
 		return
+	}
+	for _, path := range saved {
+		fmt.Fprintf(w, "%s was saved before the failure\n", path)
 	}
 	fmt.Fprintf(w, "error: %s. Nothing is sent: to report it, paste these lines, which hold nothing of your data, at %s\n", said, reportTo)
 	for line := range strings.Lines(report) {

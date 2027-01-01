@@ -92,10 +92,14 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func Process(scriptTimeout func(report func())) int {
 	args := os.Args[1:]
 	if slices.Equal(args, []string{"update", "--look"}) { // what a command left to be done (update.Start)
-		update.Look()
+		if _, ok := released(); ok {
+			update.Look()
+		}
 		return 0
 	}
+	started := lookBeside(args)
 	code := runMain(args, os.Stdin, os.Stdout, os.Stderr, scriptTimeout)
+	started()
 	afterwards(args, code, os.Stderr)
 	return code
 }
@@ -108,14 +112,18 @@ func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTim
 	defer func() {
 		if f := fault.Of(recover()); f != nil {
 			err := fault.Told(f)
+			var saved []string
 			for _, h := range cs.held {
 				if h.Saved() {
-					fmt.Fprintf(stderr, "%s was saved before the failure\n", h.Path())
+					saved = append(saved, h.Path())
 				}
 			}
 			if f := faultOf(err); f != nil {
-				sayFault(stderr, slices.Contains(args, "--json"), args, err, f)
+				sayFault(stderr, asksJSON(args), args, err, f, saved...)
 			} else {
+				for _, path := range saved {
+					fmt.Fprintf(stderr, "%s was saved before the failure\n", path)
+				}
 				fmt.Fprintln(stderr, "error:", err)
 			}
 			code = 1
@@ -314,7 +322,7 @@ Run 'sheets agent-docs' for a guide written for AI agents (the instructions
 of the agent skill and its topics; 'sheets agent-docs all' prints all of
 it), and 'sheets skill --install' to install the skill.
 
-Once a day, after a command and in the background, sheets reads one small file
+Once a day, beside a command and in the background, sheets reads one small file
 of its latest release from github.com, and says in one line when there is a
 newer version. It sends nothing about you, the machine or a workbook.
 SHEETS_UPDATE=off, or 'sheets update --off' for good, ends both.`,

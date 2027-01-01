@@ -7,12 +7,15 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -296,5 +299,119 @@ func TestUpdateWithGo(t *testing.T) {
 				t.Errorf("without go: %s", cmd)
 			}
 		})
+	}
+}
+
+// Beside a program may stand anything: what says it is of an update of this very program is
+// cleared up, and nothing else, whatever its name.
+func TestOnlyItsOwnIsCleared(t *testing.T) {
+	good := packed(program("v0.1.2"))
+	release(t, good, good, false)
+	path := putOld(t)
+	dir := filepath.Dir(path)
+	put := func(name, text string) string {
+		at := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(at), 0o755)
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	other := filepath.Join(dir, "sheets-beta")
+	stay := []string{
+		put(draft+"notes/mine.txt", "mine"),
+		put(draft+"file", ownedBy(path)),
+		put(draft+"other/sheets", "another program's, which is being updated now"), put(draft+"other/"+owner, ownedBy(other)),
+		put(draft+"mixed/"+owner, ownedBy(path)), put(draft+"mixed/mine.txt", "mine"),
+	}
+	elsewhere := t.TempDir()
+	os.WriteFile(filepath.Join(elsewhere, owner), []byte(ownedBy(path)), 0o600)
+	if err := os.Symlink(elsewhere, filepath.Join(dir, draft+"link")); err != nil {
+		t.Fatal(err)
+	}
+	stay = append(stay, filepath.Join(elsewhere, owner))
+	gone := []string{put(draft+"1/"+owner, ownedBy(path)), put(draft+"1/old", "x"), put(draft+"1/packed", "x")}
+	if _, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range stay {
+		if _, err := os.Lstat(at); err != nil {
+			t.Errorf("%s is gone", at)
+		}
+	}
+	for _, at := range append(gone, filepath.Dir(gone[0])) {
+		if _, err := os.Lstat(at); err == nil {
+			t.Errorf("%s is left", at)
+		}
+	}
+	if is, err := answer(context.Background(), path); err != nil || is.String() != "v0.1.2" {
+		t.Error(is, err)
+	}
+}
+
+// A disk that is full at any one thing an update does: a whole program stands in its place,
+// the old one until the new one is there, and nothing of it is left but what is said.
+func TestUpdateNoSpace(t *testing.T) {
+	good := packed(program("v0.1.2"))
+	shy := packed("#!/bin/sh\ncase \"$0\" in *" + draft + "*) echo '{\"version\":\"v0.1.2\"}';; *) exit 1;; esac\n")
+	defer func() { fails = func(string) error { return nil } }()
+	met := map[string]bool{}
+	full := func(at ...string) {
+		fails = func(what string) error {
+			met[what] = true
+			if slices.Contains(at, what) {
+				return &fs.PathError{Op: what, Path: "x", Err: syscall.ENOSPC}
+			}
+			return nil
+		}
+	}
+	tried := map[string]bool{}
+	for _, at := range [][]string{{"make the folder"}, {"say whose it is"}, {"write packed"}, {"write sheets"}, {"sync"}, {"link the old", "write old"}, {"put in place"}} {
+		t.Run(strings.Join(at, ", "), func(t *testing.T) {
+			release(t, good, good, false)
+			path := putOld(t)
+			full(at...)
+			_, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0)
+			if !errors.Is(err, syscall.ENOSPC) || !strings.Contains(err.Error(), "nothing was changed") {
+				t.Error(err)
+			}
+			works(t, path, "v0.1.0")
+			full()
+			if _, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0); err != nil {
+				t.Errorf("with room again: %v", err)
+			}
+			works(t, path, "v0.1.2")
+		})
+		for _, a := range at {
+			tried[a] = true
+		}
+	}
+	t.Run("link the old", func(t *testing.T) { // a disk without links: a copy does
+		release(t, good, good, false)
+		path := putOld(t)
+		full("link the old")
+		if _, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0); err != nil {
+			t.Error(err)
+		}
+		works(t, path, "v0.1.2")
+	})
+	t.Run("put back", func(t *testing.T) { // the one place where the old is not in its place: it is kept, and said where
+		release(t, shy, shy, false)
+		path := putOld(t)
+		full("put back")
+		_, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0)
+		if err == nil {
+			t.Fatal("it went well")
+		}
+		_, kept, _ := strings.Cut(err.Error(), "it is whole in ")
+		if is, err := answer(context.Background(), kept); err != nil || is.String() != "v0.1.0" {
+			t.Errorf("%q answers %v, %v", kept, is, err)
+		}
+		tried["put back"] = true
+	})
+	for what := range met {
+		if !tried[what] {
+			t.Errorf("not tried with a full disk: %s", what)
+		}
 	}
 }

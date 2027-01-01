@@ -108,34 +108,61 @@ func SetOff(off bool) (string, error) {
 }
 
 // Start has a process of its own do today's look, unless there was one. Nobody waits for it:
-// a command of 50 ms is long over when it has its answer, which a later command reads.
+// a command of 50 ms is long over when it has its answer, which a later command reads. The
+// command writes nothing itself, not even the day's mark: on a Mac one new file took it longer
+// than all its work. So of many at once each may start one, of which the first looks.
 func Start() {
 	dir, err := folder()
-	if err != nil || !mark(dir, "looked-"+day(0), "") {
+	if err == nil {
+		dir, err = filepath.Abs(dir) // the other process has another folder to start from
+	}
+	if err != nil || looked(dir) || !canMark(dir) {
 		return
 	}
-	tidy(dir)
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
 	cmd := exec.Command(exe, "update", "--look")
-	cmd.Dir = dir
+	cmd.Dir = os.TempDir() // no folder of a person's is held
+	cmd.Env = append(os.Environ(), "SHEETS_CACHE_DIR="+filepath.Dir(dir))
 	cmd.SysProcAttr = detached() // its input and output are nothing (nil)
 	if cmd.Start() == nil {
 		cmd.Process.Release()
 	}
 }
 
-// Look is that process: it reads the file and keeps it, or ends without a word.
+func looked(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, "looked-"+day(0)))
+	return err == nil
+}
+
+// canMark tells, without a try, whether a mark can be made in a folder, or the folder where
+// it is not there: else every command would start a look that ends at that.
+func canMark(dir string) bool {
+	for {
+		st, err := os.Stat(dir)
+		if err == nil {
+			return st.IsDir() && writable(dir)
+		}
+		if !os.IsNotExist(err) || filepath.Dir(dir) == dir {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// Look is that process: it reads the file and keeps it, or ends without a word. It goes by
+// Off and by the one look a day itself, so whoever calls it gets no other.
 func Look() {
 	defer time.AfterFunc(lookEnds, func() { os.Exit(0) }).Stop()
 	ctx, stop := context.WithTimeout(context.Background(), lookWithin)
 	defer stop()
 	dir, err := folder()
-	if err != nil {
+	if err != nil || Off() != "" || !mark(dir, "looked-"+day(0), "") {
 		return
 	}
+	tidy(dir)
 	l, err := Read(ctx, "")
 	if err != nil {
 		return

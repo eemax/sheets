@@ -246,6 +246,7 @@ type scriptSession struct {
 	a      *app
 	file   string
 	vm     *goja.Runtime
+	fault  *fault.Fault // of sheets' own, under a call of the script
 
 	deletes *xlsx.RowDeletes // consecutive bottom-up deletions
 	same    *xlsx.EntryCheck // while only retyping existing constants
@@ -298,6 +299,11 @@ func (s *scriptSession) must(err error) {
 			for _, cell := range missing.Cells {
 				s.unknown[grid.QuoteSheet(missing.Sheet)+"!"+cell] = true
 			}
+		}
+		if f := faultOf(err); f != nil {
+			// The script gets words of ours, for it may print them; who ran it is told of the fault.
+			s.fault = f
+			panic(s.vm.NewGoError(errors.New(faultSaid)))
 		}
 		panic(s.vm.NewGoError(xlsx.EntryError(s.file, err)))
 	}
@@ -616,7 +622,7 @@ func (s *scriptSession) execute(name, js string, args []string) (json.RawMessage
 	defer context.AfterFunc(work.Context(), func() { vm.Interrupt(work.Ended{}.String()) })()
 	if _, err := vm.RunScript(name, js); err != nil {
 		work.Poll()
-		return nil, scriptError(err)
+		return nil, s.scriptError(err)
 	}
 	main := vm.Get("main")
 	if main == nil || goja.IsUndefined(main) {
@@ -639,13 +645,16 @@ func (s *scriptSession) execute(name, js string, args []string) (json.RawMessage
 	}
 	out, err := fn(goja.Undefined(), params...)
 	if err != nil {
-		return nil, scriptError(err)
+		return nil, s.scriptError(err)
 	}
 	if out != nil && out.ExportType() == reflect.TypeFor[*goja.Promise]() {
 		p := out.Export().(*goja.Promise)
 		// An async main: its jobs have run with the call.
 		switch p.State() {
 		case goja.PromiseStateRejected:
+			if s.fault != nil {
+				return nil, s.scriptError(nil)
+			}
 			return nil, fmt.Errorf("script error: %s", thrown(p.Result()))
 		case goja.PromiseStatePending:
 			return nil, errors.New("script error: main's promise never settled")
@@ -686,8 +695,12 @@ func thrown(v goja.Value) string {
 	return msg
 }
 
-// scriptError reports what the script threw, with the line.
-func scriptError(err error) error {
+// scriptError reports what the script threw, with the line; where sheets itself went wrong
+// under it, that, whatever the script made of it.
+func (s *scriptSession) scriptError(err error) error {
+	if s.fault != nil {
+		return fmt.Errorf("script: %w", s.fault)
+	}
 	var ex *goja.Exception
 	if errors.As(err, &ex) {
 		msg := thrown(ex.Value())
