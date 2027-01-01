@@ -35,6 +35,7 @@ type noteIndex struct {
 	listTag       []byte
 	authors       map[string]int
 	names         []string
+	reserved      string // comments number allocated only to make a missing drawing
 	changed       bool
 }
 
@@ -217,14 +218,21 @@ func (e *Editor) makeNote(sheet string, n *noteIndex, c excelize.Comment) (heldN
 	if err := e.f.AddComment(sheet, c); err != nil {
 		return heldNote{}, err
 	}
-	if n.part == "" {
+	if n.part == "" || n.drawing == "" {
 		part, drawing, err := e.noteParts(sheet)
 		if err != nil {
 			return heldNote{}, err
 		}
 		n.part, n.drawing = part, drawing
 	}
-	p, d := e.f.beside().Comments[n.part], e.f.beside().VMLDrawing[n.drawing]
+	// A producer can supply the comments alone. In that case AddComment
+	// allocates a new drawing and puts the note under the drawing's
+	// number, leaving the original comments relationship in place.
+	generated := n.part
+	if m := partNumber.FindStringSubmatch(n.drawing); m != nil {
+		generated = "xl/comments" + m[1] + ".xml"
+	}
+	p, d := e.f.beside().Comments[generated], e.f.beside().VMLDrawing[n.drawing]
 	if p == nil || d == nil || len(p.CommentList.Comment) != 1 || len(d.Shape) != 1 {
 		return heldNote{}, fmt.Errorf("cannot attach a note to %s!%s; add it in Excel", grid.QuoteSheet(sheet), c.Cell)
 	}
@@ -250,6 +258,12 @@ func (e *Editor) makeNote(sheet string, n *noteIndex, c excelize.Comment) (heldN
 		}
 		e.f.beside().Pkg.Store(n.drawing, n.vml)
 	}
+	if generated != n.part {
+		// Reserve that number until all sheets have their drawings.
+		n.reserved = generated
+		e.f.beside().Pkg.Store(generated, []byte(nil))
+	}
+	delete(e.f.beside().Comments, generated)
 	delete(e.f.beside().Comments, n.part)
 	delete(e.f.beside().VMLDrawing, n.drawing)
 	return heldNote{Cell: c.Cell, author: p.Authors.Author[p.CommentList.Comment[0].AuthorID], text: commentEl.Find(body), box: box, source: n}, nil
@@ -274,7 +288,7 @@ func (e *Editor) addHeldNote(sheet, cell string, c heldNote) error {
 		return err
 	}
 	n := e.f.notes[sheet]
-	if n.part == "" {
+	if n.part == "" || n.drawing == "" && len(c.box) > 0 {
 		if _, err := e.makeNote(sheet, n, excelize.Comment{Cell: cell, Text: "note"}); err != nil {
 			return err
 		}
@@ -364,6 +378,15 @@ func noteAttr(el []byte, name, value string) []byte {
 
 func (e *Editor) finishNotes() {
 	for _, n := range e.f.notes {
+		if n.reserved != "" {
+			e.f.beside().Pkg.Delete(n.reserved)
+			for i, override := range e.f.beside().ContentTypes.Overrides {
+				if override.PartName == "/"+n.reserved {
+					e.f.beside().ContentTypes.Overrides = slices.Delete(e.f.beside().ContentTypes.Overrides, i, i+1)
+					break
+				}
+			}
+		}
 		if !n.changed {
 			continue
 		}

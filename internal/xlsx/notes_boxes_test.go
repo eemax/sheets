@@ -261,3 +261,30 @@ func TestNoteNamespacesTravel(t *testing.T) {
 		}
 	}
 }
+
+func TestNoteWithoutDrawing(t *testing.T) {
+	file := boxBook(t)
+	rewriteParts(t, file, func(name string, b []byte) []byte {
+		switch name {
+		case "xl/drawings/vmlDrawing1.vml":
+			return nil
+		case "xl/worksheets/_rels/sheet1.xml.rels":
+			return regexp.MustCompile(`<Relationship [^>]*/vmlDrawing"[^>]*>(?:</Relationship>)?`).ReplaceAll(b, nil)
+		case "xl/worksheets/sheet1.xml":
+			return regexp.MustCompile(`<legacyDrawing [^>]*>(?:</legacyDrawing>)?`).ReplaceAll(b, nil)
+		}
+		return b
+	})
+	e, err := OpenEditor(file, false)
+	must(t, err)
+	must(t, e.SetNote("Sheet1", 9, 2, "Added", "Writer"))
+	must(t, e.SetNote("Sheet1", 10, 2, "More", "Writer"))
+	must(t, e.SetNote("Other", 3, 4, "Separate", "Someone"))
+	must(t, e.Save(false))
+	validPackage(t, file)
+	wb, err := Read(file)
+	must(t, err)
+	if n := len(wb.Sheets[0].Notes); n != 4 || len(wb.Sheets[1].Notes) != 1 {
+		t.Errorf("got %d notes", n)
+	}
+}
