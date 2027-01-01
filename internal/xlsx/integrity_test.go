@@ -419,3 +419,18 @@ func TestInheritedPackageProblems(t *testing.T) {
 		})
 	}
 }
+
+func TestInheritedMissingIDDoesNotMaskDamage(t *testing.T) {
+	src, err := os.ReadFile("testdata/kinds_xlsxwriter.xlsx")
+	must(t, err)
+	const part = "xl/theme/theme1.xml"
+	add := func(b []byte, x string) []byte {
+		return patchZip(t, b, part, func(s string) string { return strings.Replace(s, "</a:theme>", x+"</a:theme>", 1) })
+	}
+	before := add(src, `<x xmlns:r="`+docRelNS+`" r:id="missing"/>`)
+	for _, x := range []string{`<x xmlns:r="` + docRelNS + `" r:id="another"/>`, `<bad:tag/>`} {
+		if err := verifyChange(before, add(before, x), nil); err == nil {
+			t.Errorf("missed %s", x)
+		}
+	}
+}

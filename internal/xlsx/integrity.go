@@ -69,7 +69,6 @@ func (o *opening) inspectPackage(report func(error)) {
 	}
 	if err := o.p.decode(typesFile, &manifest); err != nil {
 		report(fmt.Errorf("%s: %w", typesFile, err))
-		return
 	}
 	defaults, overrides := map[string]string{}, map[string]string{}
 	for _, d := range manifest.Defaults {
@@ -193,6 +192,12 @@ func (o *opening) inspectPackage(report func(error)) {
 				}
 				err = checkXML(b, links[relsOf(key)])
 			}
+			if ids, ok := err.(missingIDs); ok {
+				for _, id := range ids {
+					report(fmt.Errorf("%s: missing relationship %q", f.Name, id))
+				}
+				err = nil
+			}
 			if err == nil {
 				err = partLimits(b, typ)
 			}
@@ -213,6 +218,7 @@ type xmlScope struct {
 	names    [][]byte
 	bindings []binding
 	ids      map[string]bool
+	missing  missingIDs
 	root     bool
 }
 
@@ -264,7 +270,7 @@ func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
 			}
 			if uri == docRelNS || uri == "http://purl.oclc.org/ooxml/officeDocument/relationships" || uri == "urn:schemas-microsoft-com:office:office" && string(a.name) == "relid" {
 				if len(a.value) != 0 && !x.ids[string(a.value)] {
-					return fmt.Errorf("missing relationship %q", a.value)
+					x.missing = append(x.missing, string(a.value))
 				}
 			}
 		} else {
@@ -295,9 +301,18 @@ func (x *xmlScope) end(name []byte) error {
 	return nil
 }
 
+// A missing relationship is independent of well-formedness. Continue
+// through the part so a missing id cannot hide a second fault.
+type missingIDs []string
+
+func (ids missingIDs) Error() string { return fmt.Sprintf("missing relationship %q", ids[0]) }
+
 func (x *xmlScope) finish() error {
 	if !x.root || len(x.names) != 0 {
 		return errors.New("incomplete XML")
+	}
+	if len(x.missing) > 0 {
+		return x.missing
 	}
 	return nil
 }
