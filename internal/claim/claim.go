@@ -333,11 +333,7 @@ func save(path string, make func([]byte) ([]byte, error), then func([]byte, []by
 	if err != nil {
 		return err
 	}
-	mode := fs.FileMode(0o644)
-	if was != nil {
-		mode = was.Mode().Perm()
-	}
-	tmp, err := write(real, func(w *os.File) error { _, err := w.Write(after); return err }, mode, c)
+	tmp, err := write(real, func(w *os.File) error { _, err := w.Write(after); return err }, was, c)
 	if err != nil {
 		if was == nil {
 			return fmt.Errorf("cannot create %s: %w", path, err)
@@ -440,8 +436,13 @@ func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A tag, quarantine or ACL can change without changing the data
+	// or mtime. Check ctime before the swap, which can change it too.
+	if st := now(real); st == nil || !unchanged(was, st) || !sameAttributes(was, st) {
+		return false, nil
+	}
 	if err := trade(tmp, real); err != nil {
-		if st, err := os.Lstat(real); err != nil || !unchanged(was, st) {
+		if st := now(real); st == nil || !unchanged(was, st) || !sameAttributes(was, st) {
 			return false, nil
 		}
 		return true, os.Rename(tmp, real)

@@ -1,6 +1,9 @@
 package claim
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"os"
 	"syscall"
 	"unsafe"
@@ -39,4 +42,74 @@ func noACL(dir string) bool {
 		uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&attrs)),
 		uintptr(unsafe.Pointer(&reply)), unsafe.Sizeof(reply), 0, 0)
 	return e == 0 && reply[0] == uint32(unsafe.Sizeof(reply)) && reply[2] == 0
+}
+
+func keepAttribute(string) bool { return true }
+
+// Darwin keeps an ACL separately from the named extended attributes.
+// fgetattrlist returns a length followed by the attribute reference and
+// the security block. fsetattrlist takes that same buffer without the length.
+func copyACL(src, dst int) error {
+	// attrreference_t is two words. The filesec header holds a magic
+	// number, two UUIDs, an entry count and flags.
+	const ref = 8
+	const count = 4 + 2*16
+	const header = count + 8
+	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}
+	get := func(fd int) ([]byte, error) {
+		buf := make([]byte, 4+ref)
+		for {
+			_, _, e := syscall.Syscall6(syscall.SYS_FGETATTRLIST,
+				uintptr(fd), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&buf[0])),
+				uintptr(len(buf)), unix.FSOPT_REPORT_FULLSIZE, 0)
+			if e != 0 {
+				return nil, e
+			}
+			size := int(binary.NativeEndian.Uint32(buf))
+			if size < 4+ref || size > 65536 {
+				return nil, unix.EINVAL
+			}
+			if size > len(buf) {
+				buf = make([]byte, size)
+				continue
+			}
+			n := int(binary.NativeEndian.Uint32(buf[8:]))
+			if n == 0 && size == 4+ref {
+				return nil, nil
+			}
+			if n < header || size != 4+ref+n || binary.NativeEndian.Uint32(buf[4:]) != ref {
+				return nil, unix.EINVAL
+			}
+			return buf[4:size], nil
+		}
+	}
+	acl, err := get(src)
+	if errors.Is(err, unix.ENOTSUP) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	current, err := get(dst)
+	if err != nil || bytes.Equal(current, acl) {
+		return err
+	}
+	if acl == nil {
+		// An absent ACL is returned as an empty reference. To clear an
+		// inherited ACL, pass the filesec header with KAUTH_FILESEC_NOACL.
+		acl = current[:ref+header]
+		binary.NativeEndian.PutUint32(acl[4:], header)
+		binary.NativeEndian.PutUint32(acl[ref+count:], ^uint32(0))
+	}
+	_, _, e := syscall.Syscall6(syscall.SYS_FSETATTRLIST,
+		uintptr(dst), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&acl[0])),
+		uintptr(len(acl)), 0, 0)
+	if e != 0 {
+		return e
+	}
+	return nil
+}
+
+func sameAttributes(a, b os.FileInfo) bool {
+	return a.Sys().(*syscall.Stat_t).Ctimespec == b.Sys().(*syscall.Stat_t).Ctimespec
 }

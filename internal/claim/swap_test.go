@@ -41,8 +41,19 @@ func TestSavedInTheSameMoment(t *testing.T) {
 				}
 			}
 			told := false
+			// Get past the final metadata check too, so the exchange
+			// itself and putting another program's file back are tested.
+			if there {
+				arrive := between
+				between = func() {}
+				trade = func(a, b string) error {
+					arrive()
+					return swap(a, b)
+				}
+			}
 			err := Save(at, func([]byte) ([]byte, error) { return []byte("ours"), nil }, func(_, _ []byte) { told = true })
 			between = func() {}
+			trade = swap
 			var busy *Busy
 			if times == 0 {
 				last = "ours"

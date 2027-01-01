@@ -97,7 +97,6 @@ func Create(path string, put func(io.Writer) error) error {
 // replace. Unlike a workbook edit it replaces just this name, never a link
 // target or a file installed by someone else since the caller looked.
 func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
-	mode := fs.FileMode(0o644)
 	st, err := os.Lstat(path)
 	if was != nil {
 		if err != nil || !st.Mode().IsRegular() || !unchanged(st, was) {
@@ -106,7 +105,6 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 		if err := Writable(path); err != nil {
 			return err
 		}
-		mode = st.Mode().Perm()
 	} else if err == nil {
 		return fs.ErrExist
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -117,7 +115,7 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 		return err
 	}
 	defer c.Release()
-	p, err := write(path, func(f *os.File) error { return put(f) }, mode, c)
+	p, err := write(path, func(f *os.File) error { return put(f) }, was, c)
 	if err != nil {
 		return err
 	}
@@ -173,7 +171,7 @@ func newDraft(dir string, c *Claim) (*os.File, passing, error) {
 
 // write leaves the new content beside the file. A lock records which passing
 // file a killed writer may have left, never a name to clear out on trust.
-func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p passing, err error) {
+func write(path string, put func(*os.File) error, was fs.FileInfo, c *Claim) (p passing, err error) {
 	defer func() {
 		// The disk is full, most often. Without the name of the passing file.
 		if in := (*fs.PathError)(nil); errors.As(err, &in) {
@@ -191,7 +189,15 @@ func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p
 			p.remove()
 		}
 	}()
-	if err = put(f); err == nil {
+	mode := fs.FileMode(0o644)
+	if was != nil {
+		mode = was.Mode().Perm()
+		err = keepAttributes(path, was, f)
+	}
+	if err == nil {
+		err = put(f)
+	}
+	if err == nil {
 		err = f.Chmod(mode)
 	}
 	// FAT may give the file a new identity when it gets its first

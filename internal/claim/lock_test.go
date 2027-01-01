@@ -11,7 +11,7 @@ import (
 
 func draft(t *testing.T, c *Claim) passing {
 	t.Helper()
-	p, err := write(c.path, func(f *os.File) error { _, err := f.WriteString("keep"); return err }, 0o600, c)
+	p, err := write(c.path, func(f *os.File) error { _, err := f.WriteString("keep"); return err }, nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestClaimPublication(t *testing.T) {
 		}
 		_, err := f.WriteString("saved")
 		return err
-	}, 0600, c); err != nil {
+	}, nil, c); err != nil {
 		t.Fatal(err)
 	}
 	if !lockSeen || !draftSeen {
@@ -325,7 +325,7 @@ func TestInterruptedExchange(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Release()
-			p, err := write(book, func(f *os.File) error { _, err := f.WriteString("new"); return err }, 0600, c)
+			p, err := write(book, func(f *os.File) error { _, err := f.WriteString("new"); return err }, was, c)
 			if err != nil {
 				t.Fatal(err)
 			}

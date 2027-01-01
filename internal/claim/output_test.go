@@ -73,7 +73,7 @@ func TestPassingFilesAfterInterruption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := write(book, func(f *os.File) error { _, err := f.WriteString("draft"); return err }, 0o600, c)
+		p, err := write(book, func(f *os.File) error { _, err := f.WriteString("draft"); return err }, nil, c)
 		if err != nil {
 			t.Fatal(err)
 		}
