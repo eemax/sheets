@@ -47,60 +47,83 @@ func noACL(dir string) bool {
 func keepAttribute(string) bool { return true }
 
 // Darwin keeps an ACL separately from the named extended attributes.
+// Tests can stand in for a volume without extended security.
+var pathconf = unix.Fpathconf
+var getSecurity = func(fd int, buf []byte) syscall.Errno {
+	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}
+	_, _, e := syscall.Syscall6(syscall.SYS_FGETATTRLIST,
+		uintptr(fd), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)), unix.FSOPT_REPORT_FULLSIZE, 0)
+	return e
+}
+
+// attrreference_t is two words. The filesec header holds a magic
+// number, two UUIDs, an entry count and flags.
+const (
+	aclRef    = 8
+	aclCount  = 4 + 2*16
+	aclHeader = aclCount + 8
+)
+
 // fgetattrlist returns a length followed by the attribute reference and
 // the security block. fsetattrlist takes that same buffer without the length.
-func copyACL(src, dst int) error {
-	// attrreference_t is two words. The filesec header holds a magic
-	// number, two UUIDs, an entry count and flags.
-	const ref = 8
-	const count = 4 + 2*16
-	const header = count + 8
-	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}
-	get := func(fd int) ([]byte, error) {
-		buf := make([]byte, 4+ref)
-		for {
-			_, _, e := syscall.Syscall6(syscall.SYS_FGETATTRLIST,
-				uintptr(fd), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&buf[0])),
-				uintptr(len(buf)), unix.FSOPT_REPORT_FULLSIZE, 0)
-			if e != 0 {
-				return nil, e
+func getACL(fd int) ([]byte, error) {
+	buf := make([]byte, 4+aclRef)
+	for {
+		if e := getSecurity(fd, buf); e != 0 {
+			// FAT and exFAT reject the attribute with EINVAL. Check the
+			// volume, and never excuse a malformed reply below.
+			if e == unix.EINVAL {
+				const pcExtendedSecurity = 13 // _PC_EXTENDED_SECURITY_NP
+				if enabled, err := pathconf(fd, pcExtendedSecurity); err == nil && enabled == 0 {
+					return nil, unix.ENOTSUP
+				}
 			}
-			size := int(binary.NativeEndian.Uint32(buf))
-			if size < 4+ref || size > 65536 {
-				return nil, unix.EINVAL
-			}
-			if size > len(buf) {
-				buf = make([]byte, size)
-				continue
-			}
-			n := int(binary.NativeEndian.Uint32(buf[8:]))
-			if n == 0 && size == 4+ref {
-				return nil, nil
-			}
-			if n < header || size != 4+ref+n || binary.NativeEndian.Uint32(buf[4:]) != ref {
-				return nil, unix.EINVAL
-			}
-			return buf[4:size], nil
+			return nil, e
 		}
+		size := int(binary.NativeEndian.Uint32(buf))
+		if size < 4+aclRef || size > 65536 {
+			return nil, unix.EINVAL
+		}
+		if size > len(buf) {
+			buf = make([]byte, size)
+			continue
+		}
+		n := int(binary.NativeEndian.Uint32(buf[8:]))
+		if n == 0 && size == 4+aclRef {
+			return nil, nil
+		}
+		if n < aclHeader || size != 4+aclRef+n || binary.NativeEndian.Uint32(buf[4:]) != aclRef {
+			return nil, unix.EINVAL
+		}
+		return buf[4:size], nil
 	}
-	acl, err := get(src)
+}
+
+func copyACL(src, dst int) error {
+	acl, err := getACL(src)
 	if errors.Is(err, unix.ENOTSUP) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	current, err := get(dst)
+	return setACL(dst, acl)
+}
+
+func setACL(dst int, acl []byte) error {
+	current, err := getACL(dst)
 	if err != nil || bytes.Equal(current, acl) {
 		return err
 	}
 	if acl == nil {
 		// An absent ACL is returned as an empty reference. To clear an
 		// inherited ACL, pass the filesec header with KAUTH_FILESEC_NOACL.
-		acl = current[:ref+header]
-		binary.NativeEndian.PutUint32(acl[4:], header)
-		binary.NativeEndian.PutUint32(acl[ref+count:], ^uint32(0))
+		acl = current[:aclRef+aclHeader]
+		binary.NativeEndian.PutUint32(acl[4:], aclHeader)
+		binary.NativeEndian.PutUint32(acl[aclRef+aclCount:], ^uint32(0))
 	}
+	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}
 	_, _, e := syscall.Syscall6(syscall.SYS_FSETATTRLIST,
 		uintptr(dst), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&acl[0])),
 		uintptr(len(acl)), 0, 0)
@@ -112,4 +135,25 @@ func copyACL(src, dst int) error {
 
 func sameAttributes(a, b os.FileInfo) bool {
 	return a.Sys().(*syscall.Stat_t).Ctimespec == b.Sys().(*syscall.Stat_t).Ctimespec
+}
+
+// A copied deny-delete rule can prevent even cleanup after a failed
+// rename. Only clear it on the draft, never on the workbook that may
+// have traded places with it. Keep the contents private while doing so.
+func (p *passing) discard(draft os.FileInfo) {
+	if err := p.remove(); !errors.Is(err, os.ErrPermission) || !os.SameFile(p.own, draft) {
+		return
+	}
+	f, err := os.OpenFile(p.name, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(st, draft) || names(st) != 1 {
+		return
+	}
+	if f.Chmod(0600) == nil && setACL(int(f.Fd()), nil) == nil {
+		p.remove()
+	}
 }

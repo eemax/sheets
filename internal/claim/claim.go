@@ -196,7 +196,7 @@ func Abandon() (saved []string, claimed bool) {
 			saved = append(saved, c.path)
 		}
 		if c.tmp.name != "" {
-			c.tmp.remove()
+			c.tmp.discard(c.tmp.own)
 		}
 		c.unlock()
 	}
@@ -343,11 +343,11 @@ func save(path string, make func([]byte) ([]byte, error), then func([]byte, []by
 	mu.Lock()
 	defer mu.Unlock()
 	defer func() {
-		tmp.remove()
 		if c != nil {
 			c.tmp = passing{}
 		}
 	}()
+	defer tmp.discard(tmp.own)
 	is, err := os.Lstat(real)
 	if (is == nil) != (was == nil) || is != nil && !unchanged(was, is) {
 		return changed(path)

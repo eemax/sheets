@@ -1,6 +1,8 @@
 package claim
 
 import (
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -11,6 +13,25 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// Clear even the ACL of a draft left behind by a failing test.
+func aclDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		if out, err := exec.Command("/bin/chmod", "-RN", dir).CombinedOutput(); err != nil {
+			t.Errorf("clearing ACLs: %v: %s", err, out)
+		}
+	})
+	return dir
+}
+
+func testACL(t *testing.T, name, rule string) {
+	t.Helper()
+	if out, err := exec.Command("/bin/chmod", "+a", rule, name).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
 
 func fileACL(t *testing.T, name string) string {
 	t.Helper()
@@ -37,7 +58,7 @@ func TestFolderAccess(t *testing.T) {
 	}
 	for _, kind := range []string{"group", "acl", "temp-acl"} {
 		t.Run(kind, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := aclDir(t)
 			switch kind {
 			case "group":
 				groups, err := os.Getgroups()
@@ -55,16 +76,14 @@ func TestFolderAccess(t *testing.T) {
 			default:
 				target := dir
 				if kind == "temp-acl" {
-					target = t.TempDir()
+					target = aclDir(t)
 					t.Setenv("TMPDIR", target)
 				}
 				u, err := user.Current()
 				if err != nil {
 					t.Fatal(err)
 				}
-				if out, err := exec.Command("/bin/chmod", "+a", "user:"+u.Username+" allow read,write,file_inherit", target).CombinedOutput(); err != nil {
-					t.Fatalf("%v: %s", err, out)
-				}
+				testACL(t, target, "user:"+u.Username+" allow read,write,file_inherit")
 			}
 			control := filepath.Join(dir, "direct")
 			if err := os.WriteFile(control, nil, 0644); err != nil {
@@ -109,7 +128,7 @@ func TestFolderAccess(t *testing.T) {
 func TestFileAccess(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	for _, inherited := range []bool{false, true} {
-		dir := t.TempDir()
+		dir := aclDir(t)
 		name := filepath.Join(dir, "book.csv")
 		if err := os.WriteFile(name, []byte("old"), 0600); err != nil {
 			t.Fatal(err)
@@ -118,9 +137,7 @@ func TestFileAccess(t *testing.T) {
 		if inherited {
 			target, rule = dir, "everyone allow read,file_inherit,only_inherit"
 		}
-		if out, err := exec.Command("/bin/chmod", "+a", rule, target).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
+		testACL(t, target, rule)
 		want := fileACL(t, name)
 		c, err := Take(name, 0)
 		if err != nil {
@@ -138,14 +155,12 @@ func TestFileAccess(t *testing.T) {
 }
 
 func TestCannotReadAttributes(t *testing.T) {
-	dir := t.TempDir()
+	dir := aclDir(t)
 	name := filepath.Join(dir, "list.csv")
 	if err := os.WriteFile(name, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("/bin/chmod", "+a", "everyone deny readextattr", name).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testACL(t, name, "everyone deny readextattr")
 	if _, err := unix.Listxattr(name, nil); err == nil {
 		t.Skip("can read the attributes despite the ACL")
 	}
@@ -163,5 +178,118 @@ func TestCannotReadAttributes(t *testing.T) {
 	keep(t, name)
 	if left, _ := os.ReadDir(dir); len(left) != 1 {
 		t.Fatalf("left %v", left)
+	}
+}
+
+// FAT and exFAT can keep named attributes but reject the ACL request.
+// An unrelated edit must save, and must still keep the named attributes.
+func TestDiskWithoutACLs(t *testing.T) {
+	get, conf := getSecurity, pathconf
+	t.Cleanup(func() { getSecurity, pathconf = get, conf })
+	for _, tc := range []struct {
+		name    string
+		reply   syscall.Errno
+		enabled int
+		want    error
+	}{
+		{"FAT", unix.EINVAL, 0, nil},
+		{"unsupported", unix.ENOTSUP, 0, nil},
+		{"ACLs enabled", unix.EINVAL, 1, unix.EINVAL},
+		{"malformed reply", 0, 0, unix.EINVAL}, // zero length
+		{"permission denied", unix.EACCES, 0, unix.EACCES},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getSecurity = func(int, []byte) syscall.Errno { return tc.reply }
+			pathconf = func(int, int) (int, error) { return tc.enabled, nil }
+			dir := t.TempDir()
+			name := filepath.Join(dir, "list.csv")
+			if err := os.WriteFile(name, []byte("a,1\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := unix.Setxattr(name, "user.tag", []byte("tag"), 0); err != nil {
+				t.Fatal(err)
+			}
+			err := Save(name, func(b []byte) ([]byte, error) { return append(b, "b,2\n"...), nil }, nil)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("save: %v, want %v", err, tc.want)
+			}
+			want := "a,1\n"
+			if tc.want == nil {
+				want += "b,2\n"
+			}
+			if got, err := os.ReadFile(name); err != nil || string(got) != want {
+				t.Errorf("got %q, %v; want %q", got, err, want)
+			}
+			buf := make([]byte, 3)
+			if _, err := unix.Getxattr(name, "user.tag", buf); err != nil || string(buf) != "tag" {
+				t.Errorf("lost tag: %v", err)
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
+				t.Fatalf("left %v, %v", left, err)
+			}
+		})
+	}
+}
+
+func TestDraftDenyDelete(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	for _, step := range []string{"save", "publish", "short write"} {
+		t.Run(step, func(t *testing.T) {
+			dir := aclDir(t)
+			name := filepath.Join(dir, "list.csv")
+			if err := os.WriteFile(name, []byte("keep"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			testACL(t, name, "everyone deny delete")
+			want := fileACL(t, name)
+			wantErr := os.ErrPermission
+			if step == "short write" {
+				wantErr = io.ErrShortWrite
+			}
+			var err error
+			if step == "save" {
+				err = Save(name, func([]byte) ([]byte, error) { return []byte("new"), nil },
+					func(_, _ []byte) { t.Error("told of a save") })
+			} else {
+				err = Publish(name, now(name), func(w io.Writer) error {
+					_, err := io.WriteString(w, "new")
+					if err == nil && step == "short write" {
+						return wantErr
+					}
+					return err
+				})
+			}
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("got %v, want %v", err, wantErr)
+			}
+			keep(t, name)
+			if got := fileACL(t, name); got != want {
+				t.Errorf("original ACL changed: %q, want %q", got, want)
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
+				t.Fatalf("left %v, %v", left, err)
+			}
+		})
+	}
+}
+
+// A swap changes the identity passing.remove may unlink. It must not
+// change the identity whose ACL we are prepared to clear.
+func TestDiscardOnlyClearsDraftACL(t *testing.T) {
+	dir := aclDir(t)
+	name := filepath.Join(dir, ".sheets-123.new")
+	book := filepath.Join(dir, "list.csv")
+	for _, file := range []string{name, book} {
+		if err := os.WriteFile(file, []byte("keep"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testACL(t, name, "everyone deny delete")
+	want := fileACL(t, name)
+	p := passing{name, now(name)}
+	p.discard(now(book))
+	keep(t, name)
+	if got := fileACL(t, name); got != want {
+		t.Fatalf("changed the workbook ACL: %q, want %q", got, want)
 	}
 }

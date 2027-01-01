@@ -23,10 +23,11 @@ func (p passing) isOurs() bool {
 	return err == nil && os.SameFile(p.own, st)
 }
 
-func (p passing) remove() {
+func (p passing) remove() error {
 	if p.isOurs() {
-		os.Remove(p.name)
+		return os.Remove(p.name)
 	}
+	return nil
 }
 
 // Tests also run on a disk with neither exclusive rename nor hard links,
@@ -119,7 +120,7 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 	if err != nil {
 		return err
 	}
-	defer func() { p.remove() }()
+	defer p.discard(p.own)
 	ok, err := replace(&p, path, was)
 	if !ok && err == nil {
 		if was == nil {
@@ -163,7 +164,7 @@ func newDraft(dir string, c *Claim) (*os.File, passing, error) {
 	}
 	if err != nil {
 		f.Close()
-		p.remove()
+		p.discard(p.own)
 		return nil, passing{}, err
 	}
 	return f, p, nil
@@ -186,7 +187,7 @@ func write(path string, put func(*os.File) error, was fs.FileInfo, c *Claim) (p 
 	defer func() {
 		if !done {
 			f.Close()
-			p.remove()
+			p.discard(p.own)
 		}
 	}()
 	mode := fs.FileMode(0o644)
