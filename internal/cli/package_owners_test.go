@@ -92,7 +92,10 @@ func TestDeletedPartOwners(t *testing.T) {
 		const part = "xl/embeddings/owned.bin"
 		const other = "xl/embeddings/unfamiliar.bin"
 		p[part], p[other] = "DetachedPayload", "UnrelatedPayload"
-		p["[Content_Types].xml"] = strings.Replace(p["[Content_Types].xml"], "</Types>", `<Default Extension="bin" ContentType="application/octet-stream"/></Types>`, 1)
+		// Excelize already registered .bin for VBA with the picture.
+		for _, name := range []string{part, other} {
+			p["[Content_Types].xml"] = strings.Replace(p["[Content_Types].xml"], "</Types>", `<Override PartName="/`+name+`" ContentType="application/octet-stream"/></Types>`, 1)
+		}
 		orig := zipOf(t, p, append(order, part, other))
 		for _, mode := range []string{"always", "never"} {
 			t.Setenv("SHEETS_STREAM", mode)

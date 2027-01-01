@@ -243,6 +243,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `go test ./internal/xlsx -run '^$' -bench '^BenchmarkVerifySave$' -benchmem`.
   The fast XML scanner emits a synthetic end token for an empty element.
   Its byte offset can already point past the last byte.
+  Excelize registers a default for `.bin` when adding a picture. For
+  embedded test data use a content type override for each part instead of
+  adding another default for that extension.
 - **The scanner of sheets** (`internal/xlsx/scan.go`) knows plain XML only and
   leaves the rest to encoding/xml. Teach it something new only with a piece for it
   in `TestScanAnything`.
