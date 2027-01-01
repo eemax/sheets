@@ -39,15 +39,16 @@ func TestGrowthWithNotes(t *testing.T) {
 		check(err)
 		return b
 	}
-	const n = 200
+	const n = 500
 	small, large := makeBook(n), makeBook(4*n)
-	for _, cmd := range []string{"sort", "move", "clear"} {
+	for _, cmd := range []string{"sort", "move", "copy", "clear"} {
 		t.Run(cmd, func(t *testing.T) {
 			took := func(n int, data []byte) time.Duration {
 				r := fmt.Sprintf("Data!A2:A%d", n+1)
 				args := map[string][]string{
 					"sort":  {"sort", file, "Data", "Key"},
 					"move":  {"move", file, r, "Data!B2"},
+					"copy":  {"copy", file, r, "Data!B2"},
 					"clear": {"clear", file, r, "--notes"},
 				}[cmd]
 				least := time.Hour

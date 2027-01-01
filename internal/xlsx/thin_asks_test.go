@@ -23,7 +23,7 @@ var besideCalls = strings.Fields(`
 	Pkg.Store Pkg.Load Pkg.Range Pkg.Delete Drawings.Load Drawings.Range Drawings.Delete
 	Relationships.Load Relationships.Range ContentTypes.Overrides Theme Styles
 	WorkBook SetDefinedName DeleteDefinedName SetCalcProps
-	GetComments DeleteComment Comments VMLDrawing SetCellHyperLink GetCellHyperLink GetHyperLinkCells
+	Comments VMLDrawing SetCellHyperLink GetCellHyperLink GetHyperLinkCells
 	AddDataValidation DeleteDataValidation GetDataValidations NewConditionalStyle
 	GetSheetProps SetSheetProps GetSheetView SetSheetView GetPanes GetSheetMap
 	GetActiveSheetIndex SetActiveSheet SetSheetVisible GetDefaultFont GetBaseColor

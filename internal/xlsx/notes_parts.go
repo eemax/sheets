@@ -231,7 +231,7 @@ func ownNotes(sheetPart string, sheetXML, rels []byte, mine func(part string) bo
 	return retarget(rels, targets), parts, copyOf
 }
 
-var threadID = regexp.MustCompile(`<threadedComment\b[^>]*?\sid="([^"]+)"`)
+var threadID = regexp.MustCompile(`<(?:[\w.-]+:)?threadedComment\b[^>]*?\sid\s*=\s*["']([^"']+)["']`)
 
 // splitNotes gives each sheet notes parts of its own in a file where two
 // share them: sheets saved a sheet copied with its notes so before
@@ -853,22 +853,21 @@ func declareVML(b []byte) []byte {
 }
 
 var (
-	noteShape   = regexp.MustCompile(`(?s)<v:shape\b[^>]*>.*?</v:shape>`)
-	shapeRow    = regexp.MustCompile(`<x:Row>\s*(\d+)\s*</x:Row>`)
-	shapeColumn = regexp.MustCompile(`<x:Column>\s*(\d+)\s*</x:Column>`)
-	noteType    = regexp.MustCompile(`ObjectType="Note"`)
+	noteShape   = regexp.MustCompile(`(?s)<v:shape\b[^>]*/>|<v:shape\b[^>]*>.*?</v:shape\s*>`)
+	shapeRow    = regexp.MustCompile(`<x:Row\s*>\s*(\d+)\s*</x:Row\s*>`)
+	shapeColumn = regexp.MustCompile(`<x:Column\s*>\s*(\d+)\s*</x:Column\s*>`)
+	noteType    = regexp.MustCompile(`\sObjectType\s*=\s*["']Note["']`)
 	idmapData   = regexp.MustCompile(`<o:idmap\b[^>]*\bdata="(\d+)`)
-	shapeID     = regexp.MustCompile(`\bid="_x0000_s(\d+)"`)
-	commentRef  = regexp.MustCompile(`<comment\b[^>]*\bref="([A-Z]+[0-9]+)"`)
+	shapeID     = regexp.MustCompile(`\s(?:id|o:spid)\s*=\s*["']_x0000_s(\d+)["']`)
+	commentRef  = regexp.MustCompile(`<(?:[\w.-]+:)?comment\b[^>]*\sref\s*=\s*["']([A-Za-z]+[0-9]+)["']`)
 )
 
 const noteShapeType = `<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>`
 
-// fitNoteShapes makes a drawing hold one note shape per note of its sheet:
-// the shapes of notes that moved or went are removed, and notes without a
-// shape get one. excelize finds a note's shape by an anchor that files
-// from other tools do not have, or have otherwise, so it leaves shapes
-// behind when notes move.
+// fitNoteShapes makes a drawing hold one shape per note, keeping the
+// last where a writer left several and supplying one where it left none.
+// Reserve ids from everything else (including groups) before numbering
+// any new boxes. The list order, not a map, decides the new numbers.
 func fitNoteShapes(vml, comments []byte) []byte {
 	want := map[[2]int]bool{} // 0-based row and column
 	var order [][2]int
@@ -881,60 +880,52 @@ func fitNoteShapes(vml, comments []byte) []byte {
 			}
 		}
 	}
-	// The last shape for a cell wins: excelize appends the newest.
+	type box struct {
+		start, end int
+		cell       [2]int
+	}
+	var boxes []box
 	last := map[[2]int]int{}
-	shapes := noteShape.FindAllIndex(vml, -1)
-	for i, loc := range shapes {
-		s := vml[loc[0]:loc[1]]
-		if !noteType.Match(s) {
-			continue
-		}
-		r, c := shapeRow.FindSubmatch(s), shapeColumn.FindSubmatch(s)
-		if r == nil || c == nil {
-			continue
-		}
-		rr, _ := strconv.Atoi(string(r[1]))
-		cc, _ := strconv.Atoi(string(c[1]))
-		last[[2]int{rr, cc}] = i
-	}
-	var out bytes.Buffer
+	ids := boxIDs{seen: map[string]bool{}}
 	prev := 0
-	have := map[[2]int]bool{}
-	maxID := 0
-	for _, m := range shapeID.FindAllSubmatch(vml, -1) {
-		n, _ := strconv.Atoi(string(m[1]))
-		maxID = max(maxID, n)
-	}
-	for i, loc := range shapes {
-		s := vml[loc[0]:loc[1]]
-		keep := true
-		if noteType.Match(s) {
-			r, c := shapeRow.FindSubmatch(s), shapeColumn.FindSubmatch(s)
-			keep = false
-			if r != nil && c != nil {
-				rr, _ := strconv.Atoi(string(r[1]))
-				cc, _ := strconv.Atoi(string(c[1]))
-				k := [2]int{rr, cc}
-				keep = want[k] && last[k] == i
-				have[k] = have[k] || keep
-			}
+	for _, loc := range noteShape.FindAllIndex(vml, -1) {
+		sh := vml[loc[0]:loc[1]]
+		if !noteType.Match(sh) {
+			continue
 		}
-		out.Write(vml[prev:loc[0]])
-		if keep {
-			out.Write(s)
-		}
+		ids.reserve(vml[prev:loc[0]])
 		prev = loc[1]
+		r, c, ok := boxCell(sh)
+		k := [2]int{r - 1, c - 1}
+		if ok {
+			last[k] = loc[0]
+		}
+		boxes = append(boxes, box{loc[0], loc[1], k})
 	}
-	out.Write(vml[prev:])
-	b := out.Bytes()
-	var add bytes.Buffer
+	ids.reserve(vml[prev:])
 	base := 1
-	if m := idmapData.FindSubmatch(b); m != nil {
+	if m := idmapData.FindSubmatch(vml); m != nil {
 		base, _ = strconv.Atoi(string(m[1]))
 	}
-	next := max(maxID+1, base*1024+1)
+	ids.next = base*1024 + 1
+	for _, m := range shapeID.FindAllSubmatch(vml, -1) {
+		n, _ := strconv.Atoi(string(m[1]))
+		ids.next = max(ids.next, n+1)
+	}
+	var out bytes.Buffer
+	prev = 0
+	for _, sh := range boxes {
+		out.Write(vml[prev:sh.start])
+		if want[sh.cell] && last[sh.cell] == sh.start {
+			out.Write(ids.assign(vml[sh.start:sh.end]))
+		}
+		prev = sh.end
+	}
+	out.Write(vml[prev:])
+	var add bytes.Buffer
+	next := ids.next
 	for _, k := range order {
-		if have[k] {
+		if _, ok := last[k]; ok {
 			continue
 		}
 		fmt.Fprintf(&add, `<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:120pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">`+
@@ -944,19 +935,7 @@ func fitNoteShapes(vml, comments []byte) []byte {
 			next, next-base*1024, k[1]+1, max(k[0]-1, 0), k[1]+3, k[0]+3, k[0], k[1])
 		next++
 	}
-	if add.Len() == 0 {
-		return b
-	}
-	b = declareVML(b)
-	if !bytes.Contains(b, []byte(`id="_x0000_t202"`)) {
-		add.Reset()
-		return fitNoteShapes(insertShapeType(b), comments)
-	}
-	end := bytes.LastIndex(b, []byte("</xml>"))
-	if end < 0 {
-		return b
-	}
-	return append(append(append([]byte{}, b[:end]...), add.Bytes()...), b[end:]...)
+	return appendBoxes(out.Bytes(), add.Bytes())
 }
 
 // insertShapeType adds the shape type notes use to a drawing.
@@ -964,10 +943,10 @@ func insertShapeType(b []byte) []byte {
 	at := bytes.Index(b, []byte("</o:shapelayout>"))
 	if at >= 0 {
 		at += len("</o:shapelayout>")
-	} else if at = bytes.Index(b, []byte(">")); at >= 0 && bytes.HasPrefix(bytes.TrimSpace(b), []byte("<xml")) {
-		at++
+	} else if root := startOf(b); bytes.HasPrefix(root, []byte("<xml")) {
+		at = bytes.Index(b, root) + len(root)
 	} else {
-		return append(b, noteShapeType...) // not a drawing we know; leave it be
+		return b
 	}
 	return append(append(append([]byte{}, b[:at]...), noteShapeType...), b[at:]...)
 }

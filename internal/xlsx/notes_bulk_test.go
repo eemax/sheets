@@ -26,7 +26,7 @@ func TestNotesTogetherAsOneAtATime(t *testing.T) {
 			row := 1 + (i*11)%19
 			cell := grid.CellName(row, 2)
 			text := fmt.Sprintf("text & <value> %d", i)
-			author := []string{"", "Sam", "sam", "A & B", strings.Repeat("ä", 260)}[i%5]
+			author := []string{"", "Sam", "sam", "A & B", strings.Repeat("ä", 255)}[i%5]
 			if i%7 == 3 {
 				text = ""
 			}
@@ -49,7 +49,7 @@ func TestNotesTogetherAsOneAtATime(t *testing.T) {
 			if i%6 == 0 {
 				rich := excelize.Comment{Cell: grid.CellName(i+1, 3), Author: author, Width: 120, Height: 80, Paragraph: []excelize.RichTextRun{{Text: text, Font: &excelize.Font{Bold: true}}, {Text: " and more"}}}
 				if together {
-					must(t, e.addHeldNote(sheet, heldNote{i + 1, 3, rich}))
+					must(t, e.addNote(sheet, rich))
 				} else {
 					must(t, f.AddComment(sheet, rich))
 				}

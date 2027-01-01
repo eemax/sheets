@@ -792,23 +792,12 @@ func (s *StreamEditor) legacyDrawing(part string) string {
 	return ""
 }
 
-var commentEl = regexp.MustCompile(`(?s)<comment\b[^>]*\bref="([A-Z]+)([0-9]+)"[^>]*>.*?</comment>`)
-
 // moveComments moves the notes of a sheet with its rows; notes on deleted
 // rows go.
 func moveComments(b []byte, rowNow func(int) (int, bool)) []byte {
-	return commentEl.ReplaceAllFunc(b, func(m []byte) []byte {
-		g := commentEl.FindSubmatch(m)
-		r, _ := strconv.Atoi(string(g[2]))
-		now, ok := rowNow(r)
-		if !ok {
-			return nil
-		}
-		if now == r {
-			return m
-		}
-		old := []byte(`ref="` + string(g[1]) + string(g[2]) + `"`)
-		return bytes.Replace(m, old, []byte(`ref="`+string(g[1])+strconv.Itoa(now)+`"`), 1)
+	return moveNoteRefs(b, "comment", func(r, c int) (int, int, bool) {
+		row, ok := rowNow(r)
+		return row, c, ok
 	})
 }
 
@@ -821,32 +810,15 @@ func shiftNoteShapes(b []byte, rowNow func(int) (int, bool)) []byte {
 		if !noteType.Match(sh) {
 			return sh
 		}
-		m := shapeRow.FindSubmatch(sh)
-		if m == nil {
+		r, c, ok := boxCell(sh)
+		if !ok {
 			return sh
 		}
-		r, _ := strconv.Atoi(string(m[1]))
-		now, ok := rowNow(r + 1)
+		now, ok := rowNow(r)
 		if !ok {
 			return nil
 		}
-		d := now - 1 - r
-		if d == 0 {
-			return sh
-		}
-		sh = shapeRow.ReplaceAll(sh, []byte("<x:Row>"+strconv.Itoa(now-1)+"</x:Row>"))
-		return anchorEl.ReplaceAllFunc(sh, func(a []byte) []byte {
-			parts := strings.Split(string(anchorEl.FindSubmatch(a)[1]), ",")
-			if len(parts) != 8 {
-				return a
-			}
-			for _, i := range []int{2, 6} {
-				if n, err := strconv.Atoi(strings.TrimSpace(parts[i])); err == nil {
-					parts[i] = " " + strconv.Itoa(max(0, n+d))
-				}
-			}
-			return []byte("<x:Anchor>" + strings.TrimSpace(strings.Join(parts, ",")) + "</x:Anchor>")
-		})
+		return placeBox(sh, now, c)
 	})
 }
 

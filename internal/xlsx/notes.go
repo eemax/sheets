@@ -175,66 +175,44 @@ func fillOf(f *sheetFile, sheet string, row, col int) string {
 	return strings.ToUpper(c)
 }
 
-// A note as excelize holds it, to put back elsewhere.
-type heldNote struct {
-	row, col int
-	c        excelize.Comment
-}
-
 // moveNotes moves a sheet's notes for cells moved by move, which reports
 // where a cell went and false when it went away (its row or column was
 // deleted). excelize leaves notes where they were when rows or columns
 // move. Comment threads (Excel 365) follow at save (see moveThreads).
 func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) error {
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: move})
-	cs, err := e.comments(sheet)
-	if err != nil || len(cs) == 0 {
+	n, err := e.indexNotes(sheet)
+	if err != nil {
 		return err
 	}
-	var put []heldNote
-	for _, c := range cs {
-		r, col, ok := grid.ParseCell(c.Cell)
-		if !ok {
-			continue
+	if len(n.threads) > 0 {
+		now := map[[2]int]bool{}
+		for pos := range n.threads {
+			if r, c, ok := move(pos[0], pos[1]); ok {
+				now[[2]int{r, c}] = true
+			}
 		}
-		nr, nc, keep := move(r, col)
-		if keep && nr == r && nc == col {
-			continue
-		}
-		if _, err := e.deleteNote(sheet, c.Cell); err != nil {
-			return err
-		}
-		if keep {
-			c.Cell = grid.CellName(nr, nc)
-			put = append(put, heldNote{nr, nc, c})
-		}
+		n.threads = now
 	}
-	for _, n := range put {
-		if err := e.addHeldNote(sheet, n); err != nil {
-			return err
+	clear(n.at)
+	for i := range n.list {
+		c := &n.list[i]
+		if c.Cell == "" {
+			continue
 		}
+		r, col, _ := grid.ParseCell(c.Cell)
+		nr, nc, keep := move(r, col)
+		if !keep || nr != r || nc != col {
+			e.patches.notesChanged[sheet], n.changed = true, true
+			if !keep {
+				c.Cell = ""
+				continue
+			}
+			c.Cell = grid.CellName(nr, nc)
+		}
+		n.at[c.Cell] = i
 	}
 	return nil
-}
-
-// addHeldNote puts back a note excelize read, replacing one on its cell.
-func (e *Editor) addHeldNote(sheet string, n heldNote) error {
-	if _, err := e.deleteNote(sheet, n.c.Cell); err != nil {
-		return err
-	}
-	c := n.c
-	if len(c.Paragraph) > 0 {
-		c.Text = ""
-	}
-	if c.Width == 0 || c.Height == 0 {
-		var b strings.Builder
-		b.WriteString(c.Text)
-		for _, p := range c.Paragraph {
-			b.WriteString(p.Text)
-		}
-		c.Width, c.Height = noteSize(b.String())
-	}
-	return e.addNote(sheet, c)
 }
 
 // threadMove is a move of cells whose comment threads follow at save.
@@ -243,42 +221,58 @@ type threadMove struct {
 	move  func(r, c int) (int, int, bool)
 }
 
-var (
-	threadRef  = regexp.MustCompile(`(<threadedComment\b[^>]*?\bref=")([A-Z]+[0-9]+)(")`)
-	threadElem = regexp.MustCompile(`(?s)<threadedComment\b[^>]*?\bref="([A-Z]+[0-9]+)".*?</threadedComment>|<threadedComment\b[^>]*?\bref="([A-Z]+[0-9]+)"[^>]*/>`)
-)
-
-// moveThreads applies moves of cells to a threadedComments part: threads
-// follow their cells, and go with them when deleted.
+// moveThreads applies moves of cells to a threadedComments part. Each
+// reply also names the cell, and goes with the thread on deletion.
 func moveThreads(b []byte, moves []threadMove) []byte {
-	where := func(ref string) (string, bool) {
-		r, c, ok := grid.ParseCell(ref)
-		if !ok {
-			return ref, true
-		}
+	return moveNoteRefs(b, "threadedComment", func(r, c int) (int, int, bool) {
 		for _, m := range moves {
+			var ok bool
 			if r, c, ok = m.move(r, c); !ok {
-				return "", false
+				return 0, 0, false
 			}
 		}
-		return grid.CellName(r, c), true
+		return r, c, true
+	})
+}
+
+// Rewrite just the reference, including on a prefixed element and a
+// self-closing one. A deleted element takes its entire body with it.
+func moveNoteRefs(b []byte, element string, move func(int, int) (int, int, bool)) []byte {
+	var out []byte
+	var last, depth, dropping int
+	err := walkSaved(b, func(x *scanner, start, end int) {
+		switch x.kind {
+		case startToken:
+			depth++
+			if dropping != 0 || string(x.name) != element {
+				return
+			}
+			r, c, ok := grid.ParseCell(string(x.attr("ref")))
+			if !ok {
+				return
+			}
+			nr, nc, keep := move(r, c)
+			if keep && r == nr && c == nc {
+				return
+			}
+			out = append(out, b[last:start]...)
+			if !keep {
+				dropping = depth
+				return
+			}
+			out = append(out, noteAttr(b[start:end], "ref", grid.CellName(nr, nc))...)
+			last = end
+		case endToken:
+			if depth == dropping {
+				last, dropping = end, 0
+			}
+			depth--
+		}
+	})
+	if err != nil || last == 0 || dropping != 0 {
+		return b
 	}
-	b = threadElem.ReplaceAllFunc(b, func(m []byte) []byte {
-		g := threadElem.FindSubmatch(m)
-		ref := string(g[1])
-		if ref == "" {
-			ref = string(g[2])
-		}
-		if _, ok := where(ref); !ok {
-			return nil
-		}
-		return m
-	})
-	return threadRef.ReplaceAllFunc(b, func(m []byte) []byte {
-		g := threadRef.FindSubmatch(m)
-		ref, _ := where(string(g[2]))
-		return append(append(append([]byte{}, g[1]...), ref...), g[3]...)
-	})
+	return append(out, b[last:]...)
 }
 
 var inlineText = regexp.MustCompile(`(?s)<is>\s*<t\b[^>]*>(.*?)</t>\s*</is>`)

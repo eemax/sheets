@@ -28,7 +28,7 @@ type taken struct {
 	// Ctrl+Shift+Enter), which stays one where it goes.
 	array   bool
 	style   int
-	note    *excelize.Comment
+	note    *heldNote
 	link    *grid.Link
 	payload *cellPayload
 }
@@ -540,9 +540,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 	}
 	if what.notes {
 		if h.note != nil {
-			c := *h.note
-			c.Cell = cell
-			if err := e.addHeldNote(sheet, heldNote{row, col, c}); err != nil {
+			if err := e.addHeldNote(sheet, cell, *h.note); err != nil {
 				return err
 			}
 		} else if _, err := e.deleteNote(sheet, cell); err != nil {
@@ -1250,6 +1248,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	} else if dynamic {
 		res.Notes = append(res.Notes, fmt.Sprintf("INDIRECT in the copied formulas may resolve sheet-local names differently on %s", grid.QuoteSheet(to)))
 	}
+	if what.notes && len(targets) > 0 {
+		if cell, ok := e.threadIn(to, targets[0].Union(targets[len(targets)-1])); ok {
+			return res, fmt.Errorf("the copy would overwrite a comment thread (Excel 365) in %s!%s; copy elsewhere or use copy --values", grid.QuoteSheet(to), cell)
+		}
+	}
 	if what.links && len(targets) > 0 {
 		if _, err := e.linkSpans(to, targets[0].Union(targets[len(targets)-1]), grid.Range{}); err != nil {
 			return res, err
@@ -1663,6 +1666,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	}
 	if cell, ok := e.threadIn(from, src); ok {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot move; move it in Excel", grid.FormatRef(from, src), cell)
+	}
+	if cell, ok := e.threadIn(to, dst); ok {
+		return res, fmt.Errorf("the move would overwrite a comment thread (Excel 365) in %s!%s; move elsewhere or delete the thread in Excel", grid.QuoteSheet(to), cell)
 	}
 	if s := e.wb.Sheet(from); s != nil {
 		if err := checkTold(s, src, e.spillsOn(from), "move"); err != nil {
