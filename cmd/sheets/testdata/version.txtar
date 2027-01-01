@@ -14,5 +14,7 @@ stderr 'use --check'
 stderr 'give one of'
 exec sheets update --off --dry-run
 stdout 'off: '
+exec sheets --help
+stdout 'SHEETS_UPDATE=off, or .sheets update --off. for good'
 exec sheets help update
 stdout 'SHEETS_UPDATE=off'

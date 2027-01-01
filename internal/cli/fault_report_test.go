@@ -124,3 +124,13 @@ func TestCommandShape(t *testing.T) {
 		}
 	}
 }
+
+// Of a batch it is still said that nothing was saved.
+func TestFaultInBatch(t *testing.T) {
+	var out bytes.Buffer
+	err := fmt.Errorf("line 2 (set Zsecret): %w; nothing was saved", &fault.Fault{Value: "Zsecret"})
+	sayFault(&out, false, []string{"do", "Zsecret.xlsx"}, err, faultOf(err))
+	if s := out.String(); !strings.Contains(s, "to mend; nothing was saved. Nothing is sent") || strings.Contains(s, "Zsecret") {
+		t.Error(s)
+	}
+}

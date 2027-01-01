@@ -36,7 +36,7 @@ var errSilent = errors.New("")
 
 type app struct {
 	args            []string // as given, for the report of a fault
-	skippedFormulas int // reported once per batch
+	skippedFormulas int      // reported once per batch
 	stdin           io.Reader
 	stdout          io.Writer
 	stderr          io.Writer
@@ -114,7 +114,7 @@ func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTim
 				}
 			}
 			if f := faultOf(err); f != nil {
-				sayFault(stderr, slices.Contains(args, "--json"), args, f)
+				sayFault(stderr, slices.Contains(args, "--json"), args, err, f)
 			} else {
 				fmt.Fprintln(stderr, "error:", err)
 			}
@@ -276,7 +276,7 @@ func (a *app) leftOutOf(wb *grid.Workbook, s *grid.Sheet, r grid.Range, blocks [
 
 func (a *app) printError(err error) {
 	if f := faultOf(err); f != nil {
-		sayFault(a.stderr, a.json, a.args, f)
+		sayFault(a.stderr, a.json, a.args, err, f)
 		return
 	}
 	if a.json {
@@ -312,7 +312,12 @@ drill down.
 
 Run 'sheets agent-docs' for a guide written for AI agents (the instructions
 of the agent skill and its topics; 'sheets agent-docs all' prints all of
-it), and 'sheets skill --install' to install the skill.`,
+it), and 'sheets skill --install' to install the skill.
+
+Once a day, after a command and in the background, sheets reads one small file
+of its latest release from github.com, and says in one line when there is a
+newer version. It sends nothing about you, the machine or a workbook.
+SHEETS_UPDATE=off, or 'sheets update --off' for good, ends both.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version(),

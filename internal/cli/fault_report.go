@@ -112,13 +112,17 @@ func faultFrames(stack string) (out []string) {
 }
 
 // sayFault is all that is said of it: not the panic's own words, which may hold anything.
-func sayFault(w io.Writer, inJSON bool, args []string, f *fault.Fault) {
+func sayFault(w io.Writer, inJSON bool, args []string, err error, f *fault.Fault) {
+	said := faultSaid
+	if strings.Contains(err.Error(), "nothing was saved") { // a batch or a script, around it
+		said += "; nothing was saved"
+	}
 	report := faultReport(args, f)
 	if inJSON {
-		json.NewEncoder(w).Encode(map[string]string{"error": faultSaid, "report_at": reportTo, "report": report})
+		json.NewEncoder(w).Encode(map[string]string{"error": said, "report_at": reportTo, "report": report})
 		return
 	}
-	fmt.Fprintf(w, "error: %s. Nothing is sent: to report it, paste these lines, which hold nothing of your data, at %s\n", faultSaid, reportTo)
+	fmt.Fprintf(w, "error: %s. Nothing is sent: to report it, paste these lines, which hold nothing of your data, at %s\n", said, reportTo)
 	for line := range strings.Lines(report) {
 		fmt.Fprint(w, "  ", line)
 	}

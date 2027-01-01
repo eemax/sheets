@@ -11,7 +11,7 @@ number passed, counting subtests and repeats. A slow entry is information.
 | `cmd/sheets` | Race, and `TestScripts` with `SHEETS_STREAM=always` passed to child commands. BothEditors and Held already set the editor explicitly. |
 | `cli`, `xlsx` | Race, and explicit stream for `TestWholeAtOnce` and `TestStreamingByDefault`. |
 | Root, `book`, `fuzz`, `instant`, `render`, `xlsxtest` | Race, including edits, reads and rendering. Tests that select editors already do so themselves. |
-| `analyze`, `cache`, `claim`, `delim`, `diff`, `engine`, `fault`, `filter`, `formula`, `grid`, `input`, `lint`, `query`, `series`, `testwork`, `undo`, `words`, `scripts/oracle` and its `excel` package | Race. The editor setting cannot change these tests. |
+| `analyze`, `cache`, `claim`, `delim`, `diff`, `engine`, `fault`, `filter`, `formula`, `grid`, `input`, `lint`, `query`, `series`, `testwork`, `undo`, `update`, `words`, `scripts/oracle` and its `excel` package, `scripts/release` | Race. The editor setting cannot change these tests. |
 | `compare`, `style`, `work`, `scripts/faults` | Built both ways. No tests of their own. |
 
 The only production reader of the setting is `xlsx.StreamFrom`. Both an
