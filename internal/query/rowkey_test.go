@@ -47,6 +47,12 @@ func TestQueryRowKeys(t *testing.T) {
 func TestMixedUnionNames(t *testing.T) {
 	wb := book()
 	for _, q := range []string{
+		"WITH x AS (SELECT score FROM T UNION ALL SELECT n FROM T) SELECT score FROM x ORDER BY score DESC LIMIT 1",
+		"WITH x AS (SELECT score AS points FROM T) SELECT points FROM x UNION ALL SELECT n FROM T ORDER BY points DESC LIMIT 1",
+		"WITH x AS (SELECT score AS points FROM T UNION ALL SELECT n FROM T) SELECT * FROM x ORDER BY points DESC LIMIT 1",
+		"WITH x(points) AS (SELECT score FROM T UNION ALL SELECT n FROM T) SELECT * FROM x ORDER BY points DESC LIMIT 1",
+		"WITH x AS (SELECT score AS points FROM T) SELECT points FROM x UNION ALL SELECT n FROM T ORDER BY 1 DESC LIMIT 1",
+		"WITH x AS (SELECT score AS points FROM T UNION ALL SELECT n FROM T) SELECT x.points FROM x ORDER BY x.points DESC LIMIT 1",
 		"SELECT T.score FROM T UNION SELECT n FROM T ORDER BY T.score DESC LIMIT 1",
 		"SELECT score AS [År] FROM T UNION ALL SELECT n FROM T ORDER BY [År] DESC LIMIT 1",
 		"SELECT n AS [År] FROM T UNION ALL SELECT score AS other FROM T ORDER BY other DESC LIMIT 1",
