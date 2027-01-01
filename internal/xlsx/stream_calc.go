@@ -86,8 +86,10 @@ func (s *StreamEditor) calcStateNow() calcState {
 		return calcState{late: s.st != nil && s.st.late, budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook(nil), within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
 	all := s.formulasNow()
-	return calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: all, rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
+	st := calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: all, rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook(all), multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
+	st.rereadTables(s.wb)
+	return st
 }
 
 // unfollowed are functions whose inputs cannot be read off their

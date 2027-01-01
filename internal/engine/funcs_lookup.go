@@ -1368,8 +1368,13 @@ func closeUp(ref string) string {
 
 var refSpaces = regexp.MustCompile(` *(:) *|(!) +`)
 
+// TableBook resolves structured references assembled at calculation time.
+type TableBook interface {
+	TableRef(text, sheet string, row, col int) (string, Area, bool)
+}
+
 // indirect reads text as a reference: A1 style (Sheet!A1:B2, A:A, 1:1) or
-// R1C1, or a defined name.
+// R1C1, a table or a defined name.
 func (c *ctx) indirect(text string, a1 bool) Value {
 	// Spaces may follow and not lead: INDIRECT("A6 ") reads, INDIRECT(" A6")
 	// is #REF!.
@@ -1378,6 +1383,11 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	}
 	if !a1 {
 		return c.r1c1(text)
+	}
+	if b, ok := c.e.book.(TableBook); ok {
+		if sheet, area, found := b.TableRef(strings.TrimRight(text, " "), c.sheet, c.row, c.col); found {
+			return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: []Area{area}}}
+		}
 	}
 	if strings.Contains(text, "[") {
 		return errv(ErrRef) // a workbook that is not open, by its name

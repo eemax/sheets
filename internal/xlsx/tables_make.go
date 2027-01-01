@@ -302,44 +302,12 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 	if err := e.placeTable(sheet, []byte(xml)); err != nil {
 		return res, err
 	}
-	// A formula that named it before it was there has something to read.
-	if err := e.rereads(len(e.patches.tables) - 1); err != nil {
-		return res, err
-	}
 	if o.Total {
 		if err := e.totalRow(len(e.patches.tables)-1, true, false, &res); err != nil {
 			return res, err
 		}
 	}
 	return res, e.told(len(e.patches.tables)-1, &res)
-}
-
-// rereads has the formulas that read a table computed again: what it covers
-// changed. Within the table, [Net] reads it just as Sales[Net] does.
-func (e *Editor) rereads(i int) error {
-	t, err := e.tableAt(i)
-	if err != nil {
-		return err
-	}
-	now, err := e.formulasNow()
-	if err != nil {
-		return err
-	}
-	for _, f := range now {
-		inside := t.ref.Contains(f.row, f.col) && strings.EqualFold(f.sheet, t.sheet)
-		if formula.NamesTable(f.text, t.name) || inside && strings.Contains(f.text, "[") && slices.Contains(formula.DepsOf(f.text).Tables, "") {
-			e.mustRecompute(f.sheet, f.row, f.col)
-		}
-	}
-	names := e.namesList()
-	for _, n := range names { // and those that read it through a name
-		if formula.NamesTable(n.text, t.name) {
-			if _, err := e.recomputeUsers(names, n.name, n.sheet); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 const (
@@ -1030,9 +998,6 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 			}
 		}
 	}
-	if err := e.rereads(i); err != nil {
-		return res, err
-	}
 	return res, e.told(i, &res)
 }
 
@@ -1107,7 +1072,7 @@ func (e *Editor) RenameTable(table, to string) (TableChange, error) {
 	from := t.name
 	rewrite := func(f, _ string) string { return formula.RenameTable(f, from, to) }
 	e.rewriteEverywhere(rewrite)
-	// Formulas read what they read before: their results stand.
+	// Readers (including INDIRECT) are found by calcState.rereadTables.
 	e.patches.renameName = rewrite
 	if uses > 0 {
 		res.note("%s now %s it", countOf(uses, "formula"), map[bool]string{true: "names", false: "name"}[uses == 1])
@@ -1543,9 +1508,6 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	if len(dropped) > 0 {
 		res.note("%s out of it, %s cells as they were: %s", map[bool]string{true: "a column is", false: countOf(len(dropped), "column") + " are"}[len(dropped) == 1],
 			map[bool]string{true: "its", false: "their"}[len(dropped) == 1], strings.Join(dropped, ", "))
-	}
-	if err := e.rereads(i); err != nil {
-		return res, err
 	}
 	return res, e.told(i, &res)
 }

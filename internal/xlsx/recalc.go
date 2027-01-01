@@ -403,7 +403,7 @@ func wbResolver(wb *grid.Workbook) *resolver {
 	}
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
-			rs.tables = append(rs.tables, tableNow{name: t.Name, sheet: s.Name, ref: t.Range, headers: 1, totals: t.Totals, columns: t.Columns})
+			rs.tables = append(rs.tables, tableReadFrom(s.Name, t))
 		}
 	}
 	for _, s := range wb.Sheets {
@@ -728,6 +728,7 @@ func (e *Editor) results() (calcResult, error) {
 	if e.wb != nil {
 		st.date1904 = e.wb.Date1904
 	}
+	st.rereadTables(e.wb)
 	st.blocked = e.isBlocked
 	broken := map[cellKey]bool{}
 	for _, k := range e.brokenArrays {
@@ -806,7 +807,7 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 	for _, x := range list {
 		at[keyOf(x.sheet, x.row, x.col)] = x
 	}
-	book := &gridBook{wb: wb, text: func(sheet string, row, col int, text string) string {
+	book := &gridBook{wb: wb, rs: rs, text: func(sheet string, row, col int, text string) string {
 		if g := at[keyOf(sheet, row, col)]; g != nil {
 			return calcOf(g)
 		}

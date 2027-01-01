@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -521,7 +522,7 @@ type columnRename struct {
 	ref          grid.Range
 	renames      map[string]string // lower-cased old name → new
 	pairs        []string          // "Units" → "Qty", for the output
-	used         bool              // a formula named one of them
+	used         atomic.Bool       // a formula named one of them
 }
 
 // renameColumns applies the column renames to a formula; inside tells
@@ -529,7 +530,8 @@ type columnRename struct {
 func (p *patches) renameColumns(f string, inside func(*columnRename) bool) string {
 	for _, cr := range p.columnRenames {
 		if g := formula.RenameTableColumns(f, cr.table, inside(cr), cr.renames); g != f {
-			f, cr.used = g, true
+			f = g
+			cr.used.Store(true)
 		}
 	}
 	return f
@@ -540,7 +542,7 @@ func (p *patches) renameNotes() []string {
 	var out []string
 	for _, cr := range p.columnRenames {
 		note := fmt.Sprintf("columns of Excel table %q renamed after their headers: %s", cr.table, strings.Join(cr.pairs, ", "))
-		if cr.used {
+		if cr.used.Load() {
 			note += "; formulas naming them now use the new names, as Excel would"
 		}
 		out = append(out, note)
@@ -623,6 +625,9 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 				return nil, err
 			}
 			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
+			// The new heading can be the first value beyond the old extent.
+			// Aggregates use that extent to skip empty cells.
+			e.grow(t.sheet, grid.Range{R1: t.ref.R1, C1: t.ref.C1 + i, R2: t.ref.R1, C2: t.ref.C1 + i})
 			e.warnings = append(e.warnings, headerNamed(cell, t.name, texts[i], text))
 		case typ != excelize.CellTypeSharedString && typ != excelize.CellTypeInlineString:
 			// A number or date as a header: Excel keeps header cells as text.

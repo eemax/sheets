@@ -11,6 +11,8 @@ import (
 // text, when set, gives the text the engine computes for a formula (table
 // references translated into cells, say).
 type gridBook struct {
+	// The provisional file of an edit can still have the old table parts.
+	rs *resolver
 	// The provisional file used while editing has no matching stamp.
 	// For INDIRECT and other dynamic reads, use the original table
 	// results except where this edit reached the table.
@@ -218,4 +220,41 @@ func (b *gridBook) EachPresent(sheet string, a engine.Area, visit func(int, int)
 		}
 	})
 	return true
+}
+
+// tableReadFrom gives the same headings and row counts to INDIRECT and
+// direct references, including tables with their header row turned off.
+func tableReadFrom(sheet string, t grid.NamedTable) tableNow {
+	tn := tableNow{name: t.Name, sheet: sheet, ref: t.Range, totals: t.Totals, columns: t.Columns}
+	if !t.Headless {
+		tn.headers = 1
+	}
+	return tn
+}
+
+func (b *gridBook) TableRef(text, sheet string, row, col int) (string, engine.Area, bool) {
+	if b.rs != nil {
+		return b.rs.tableRef(text, sheet, row, col)
+	}
+	for _, sh := range b.wb.Sheets {
+		for _, t := range sh.Tables {
+			if rg, ok := tableReadFrom(sh.Name, t).formulaTable().Indirect(text, sheet, row, col); ok {
+				return sh.Name, engine.Area(rg), true
+			}
+		}
+	}
+	return "", engine.Area{}, false
+}
+
+func (b *cellsBook) TableRef(text, sheet string, row, col int) (string, engine.Area, bool) {
+	return b.rs.tableRef(text, sheet, row, col)
+}
+
+func (rs *resolver) tableRef(text, sheet string, row, col int) (string, engine.Area, bool) {
+	for _, t := range rs.tables {
+		if rg, ok := t.formulaTable().Indirect(text, sheet, row, col); ok {
+			return t.sheet, engine.Area(rg), true
+		}
+	}
+	return "", engine.Area{}, false
 }

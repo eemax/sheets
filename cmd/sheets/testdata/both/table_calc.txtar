@@ -1,0 +1,66 @@
+# A table's edges can change without a write to any of the cells read.
+exec sheets set b.xlsx Data!A1 Key Data!B1 Qty Data!A2 a Data!B2 2 Data!A3 b Data!B3 3
+exec sheets table add b.xlsx Data Goods
+exec sheets set b.xlsx Out!A1 '=COLUMNS(Goods)' Out!B1 '=COUNTA(Goods[#Headers])' Out!C1 '=A1*100' Out!D1 '=ROWS(Goods[Qty])' Out!E1 '=ROWS(Goods[#All])'
+exec sheets set b.xlsx Data!C1 Price
+exec sheets read b.xlsx Out!A1:E1 --format csv
+stdout '^3,3,300,2,3$'
+exec sheets check b.xlsx
+exec sheets table resize b.xlsx Goods Data!A1:D3
+exec sheets read b.xlsx Out!A1:E1 --format csv
+stdout '^4,4,400,2,3$'
+exec sheets check b.xlsx
+exec sheets table resize b.xlsx Goods Data!A1:B3
+exec sheets read b.xlsx Out!A1:E1 --format csv
+stdout '^2,2,200,2,3$'
+exec sheets check b.xlsx
+
+# A blank data cell can enter a column through a write to another.
+exec sheets name b.xlsx 'Goods[Qty]' Amounts
+exec sheets set b.xlsx Out!F1 '=ROWS(Amounts)' Out!G1 '=COLUMNS(INDIRECT("Goods"))' Out!H1 '=ROWS(INDIRECT("Goods"&"[Qty]"))'
+exec sheets set b.xlsx Data!A4 c
+exec sheets read b.xlsx Out!A1:H1 --format csv
+stdout '^2,2,200,3,4,3,2,3$'
+exec sheets check b.xlsx
+exec sheets rows insert b.xlsx Data!3
+exec sheets read b.xlsx Out!A1:H1 --format csv
+stdout '^2,2,200,4,5,4,2,4$'
+exec sheets rows delete b.xlsx Data!3
+exec sheets check b.xlsx
+exec sheets cols insert b.xlsx Data!B
+exec sheets read b.xlsx Out!A1:H1 --format csv
+stdout '^3,3,300,3,4,3,3,3$'
+exec sheets cols delete b.xlsx Data!B
+exec sheets check b.xlsx
+exec sheets cols insert b.xlsx 'Goods[Units]'
+exec sheets read b.xlsx Out!A1:H1 --format csv
+stdout '^3,3,300,3,4,3,3,3$'
+exec sheets cols delete b.xlsx 'Goods[Units]'
+exec sheets check b.xlsx
+exec sheets script b.xlsx -e 'workbook.getTable("Goods").addRow(-1,["d",6])'
+exec sheets read b.xlsx Out!A1:H1 --format csv
+stdout '^2,2,200,4,5,4,2,4$'
+exec sheets table total b.xlsx Goods Qty=sum
+exec sheets set b.xlsx Out!I1 '=IFERROR(SUM(Goods[[#Totals],[Qty]]),0)'
+exec sheets read b.xlsx Out!A1:I1 --format csv
+stdout '^2,2,200,4,6,4,2,4,11$'
+exec sheets table total b.xlsx Goods --off
+exec sheets read b.xlsx Out!A1:I1 --format csv
+stdout '^2,2,200,4,5,4,2,4,0$'
+exec sheets check b.xlsx
+
+# INDIRECT is the only reader here. The text it assembles does not follow
+# a rename, so both its result and that result's reader must change.
+exec sheets set r.xlsx Data!A1 Qty Data!A2 7
+exec sheets table add r.xlsx Data Goods
+exec sheets set r.xlsx Out!A1 '=IFERROR(SUM(INDIRECT("Goods[Qty]")),0)' Out!B1 '=A1+1'
+exec sheets read r.xlsx Out!A1:B1 --format csv
+stdout '^7,8$'
+exec sheets table rename r.xlsx Goods Stock
+exec sheets read r.xlsx Out!A1:B1 --format csv
+stdout '^0,1$'
+exec sheets check r.xlsx
+exec sheets table rename r.xlsx Stock Goods
+exec sheets read r.xlsx Out!A1:B1 --format csv
+stdout '^7,8$'
+exec sheets check r.xlsx
