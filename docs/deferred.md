@@ -185,9 +185,8 @@ from here when there is time; the reasons still apply unless noted.
 - **Two sheets whose names differ only in a dotted or dotless I** (`İzmir` and `izmir`) are two to
   Excel and to sheets, but results are kept by the small-lettered name, where they are
   one: a formula's result on one may be taken for the other's. No workbook seen has it.
-- **A workbook whose root relations (`_rels/.rels`) are gone** is read all the same, and saved without
-  a place for the mark that vouches for results: once reopened they count as out of date and
-  are worked out again. Excel does not open such a file.
+- Save Strict Open XML and nonstandard workbook layouts as regular Excel
+  workbooks before editing. The package checks do not validate every schema rule.
 - **A small file that unpacks to dozens of megabytes of XML** in a chart or its styles (100 KB can)
   is read whole at every edit, which takes half a minute. Nothing breaks. A bound would
   have to stand in each place that parses a part, and no real workbook seen comes near.
@@ -346,8 +345,8 @@ from here when there is time; the reasons still apply unless noted.
 - `sort` orders text as Excel does for case and accents (é next to e),
   but not Excel's "word sort", which ignores hyphens and apostrophes.
   Sorting by colour, by custom lists, or left to right is not offered.
-- A note that moves gets a fresh note box: a custom size, or a note set to
-  always show, is reset. A hyperlink spanning several cells must move whole.
+- A hyperlink spanning several cells must move whole. Notes with picture fills
+  or custom shapes may need Excel to move across sheets.
 - CSV values are edited as they are (`xlsx.Values`), by the full editor's own
   rules. What is not native to it (a formula, `copy`, `move`, `fill`) replays the
   session's edits on the full editor, at what that costs. A workbook cannot hold

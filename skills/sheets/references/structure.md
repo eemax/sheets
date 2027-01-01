@@ -69,7 +69,8 @@
   formulas read them.
 - `sheet copy --from` brings a sheet looking as it does there: where the themes
   differ, its colours no longer change with this one's. A formula that reads
-  another sheet of its workbook becomes the value it shows, and the output says which.
+  another sheet becomes its value. Floating pictures come along. In-cell pictures
+  become #VALUE! with a warning.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for

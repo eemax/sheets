@@ -448,11 +448,10 @@ unless --force (those references then become #REF!, as in Excel).`,
   sheets sheet copy book.xlsx Sales Backup
   sheets sheet copy book.xlsx Rates --from prices.xlsx   # of another workbook, only read
 
-A sheet of another workbook comes with its charts and pictures, and looks here
-as it does there: where the two themes or default fonts differ, its colours and
-fonts are written out, and no longer change with the theme. A formula that reads what stays behind (other sheets)
-becomes the value it shows, and the output says which. Of a CSV file the values
-come. The new name can be left out where its own is free.`,
+Across workbooks, charts and floating pictures come along. In-cell pictures
+become #VALUE! with a warning. Different themes and fonts are made explicit.
+Formulas reading other sheets become their values and are listed. CSV brings
+values only. Omit the new name if the old one is free.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("from") {
 				return cobra.RangeArgs(2, 3)(cmd, args)
@@ -539,10 +538,9 @@ func (a *app) undoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "undo <file>",
 		Short: "Restore a file to before the last change sheets made to it",
-		Long: `After a save, sheets tries to keep the previous version in the user
-cache (SHEETS_UNDO=off disables this). A failure warns on stderr and in
---json (undo_warning). undo restores the last recorded version; repeat
-to step back. It refuses if the file changed since, unless --force.
+		Long: `Saving keeps the prior version in the user cache unless SHEETS_UNDO=off.
+Check stderr or undo_warning in JSON. Undo verifies the copy first.
+For outside changes, --force keeps a recovery copy and gives its path.
 
 Kept are the last 20 versions per file, for 30 days, and for 7 days once the
 file is seen to be gone; past 1 GB in all the oldest go first. The latest

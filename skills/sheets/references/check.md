@@ -37,9 +37,9 @@
 - `sheets check book.xlsx Sales!D5` says of one cell alone why its result is
   not known, and which cell that comes from. `sheets functions` lists what the
   calculator has, with arguments; `sheets functions sum` those named so.
-- `check --fix` stores every result sheets can compute and adds missing
-  prefixes in one change. It lists what it
-  changed, then what is left. A result Excel stored is never replaced, and
+- Edits report calculations that ran out of time. Unrelated edits leave them
+  pending. Retry with `check --fix`, which stores results and adds missing
+  prefixes, listing changes and what remains. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
   recompute is removed rather than vouched for, but for one that reads
   another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
@@ -131,7 +131,7 @@
     it as its cause; the cells that read it and hold what they held are
     listed with it (`held` in `--json`), not as unknown;
   - `features_lost`: charts (on a chart sheet too), validations,
-    conditional formats, shapes, pictures, names, tables, sparklines,
+    conditional formats, shapes, pictures, controls, merges, macros, names, tables, sparklines,
     notes, links, filters, slicers, pivot tables, page breaks, protected
     ranges and scenarios the old
     version had, and ones whose cells were deleted from under them, now
@@ -171,13 +171,13 @@
     longer stands over its cells, as a tool that moves the cells and not the
     drawings leaves it (one set not to move with cells is not told); and a
     protected range that takes in cells no range did;
-  - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
+  - `fewer`: what else a file holds (frozen panes, tab colors,
     hidden and grouped rows and columns, hidden sheets, gridlines, headings
     or zeros turned off, right to left, print areas and titles, page setup,
     each lock of a protected sheet or workbook and its cells still locked,
-    iterative or manual calculation, macros, a kind sheets has
+    iterative or manual calculation, a kind sheets has
     no name for) is counted, not compared. This says what there is less of
-    (`merged cells 3 → 2 (Sales)`), and
+    (`frozen panes 1 → 0 (Sales)`), and
     the head line that there is
     (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
     so look whether it was meant. Not looked at: column widths, row

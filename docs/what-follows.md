@@ -30,7 +30,7 @@ What becomes of a place:
 A place is written `element@attribute`, or `element` for its text, as in the
 XML; more than one is separated by a space.
 
-`check --against` compares charts, shapes, pictures, sparklines, validations,
+`check --against` compares charts, shapes, controls, pictures, merges, macros, sparklines, validations,
 conditional formats, names, tables, notes, links, filters, slicers, pivot
 tables, page breaks, protected ranges and scenarios: lost, broken or reading
 other cells. A drawing that stayed behind when rows or columns moved the cells
@@ -38,7 +38,7 @@ under it is told as changed, with where its cells are now; not one set to hold
 still, nor one put somewhere else. It counts, sheet by sheet, what else a file holds and says what
 there is less of (`fewer`, `internal/xlsx/features_rest.go`):
 
-- **On a sheet:** merged cells, frozen and split panes, tab colors, hidden and
+- **On a sheet:** frozen and split panes, tab colors, hidden and
   grouped rows and columns, hidden sheets, ignored errors, recorded sorts,
   consolidation, and protection that is on: each lock by its name (`locks on
   sorting`), passwords, and where cells were unlocked or formulas shown, how many
@@ -48,7 +48,7 @@ there is less of (`fewer`, `internal/xlsx/features_rest.go`):
 - **How it prints:** print areas and titles, page setup, print options, fit to
   page, headers and footers.
 - **For the workbook:** each lock of its structure, iterative and manual
-  calculation, precision as displayed, 1904 dates, cell watches, macros, and
+  calculation, precision as displayed, 1904 dates, cell watches and
   kinds it has no name for.
 
 A count tells that something is gone, not that it changed (a print area made
@@ -124,3 +124,47 @@ smaller, another paper size). What it does not look at at all:
 | `controlPr@macro` `objectPr@macro` | the macro a button runs | stays | sheets does not read or change VBA, nor the cells its text names. |
 | `tr@r` | a cell a live data feed (RTD) goes to | with cells | Left as it was when deleted: Excel makes the list again from the formulas. |
 | `raf@ref` `rcft@sheetId` `rfmt@sqref` `rm@source` `rm@destination` `rqt@ref` `rrc@ref` `rcmt@cell` `undo@r` `undo@dr` `oldFormula` `nc@r` `oc@r` | the change history of an old shared workbook | stays | A log of what was, at the addresses it had. |
+
+## When the cells themselves move
+
+Both editors use the same rules. A sort permutes records inside its rectangle.
+It leaves references to those addresses in place. A move is a cut followed by
+a paste. In the table, copy means a full copy within a sheet, and delete
+includes the rows deleted by `removeDuplicates`. Clear alone clears contents.
+The other clear options remove only what they name.
+
+| What | Sort | Move or cut | Copy | Insert and delete lines | Clear |
+| --- | --- | --- | --- | --- | --- |
+| Note and box, including dimensions, colour and visibility | with row | with cell | duplicate | with cell | remove with notes |
+| Comment thread | with row | refuse | refuse | with cell | refuse removal with notes |
+| Picture in a cell | with row | with value | duplicate value | with cell | remove value and unused media |
+| In-cell check box | with row | with format and value | duplicate | with cell | value and format separately |
+| Link and tip | with row | with cell | duplicate | with cell | remove with links |
+| Dropdown | stays on range | with cells | duplicate | track range | stays |
+| Conditional format | stays on range | with cells | duplicate | track range | formats remove whole rules inside |
+| Merge | refuse | whole only | whole only | track range | remove with formats |
+| Sparkline | with row | with cell | duplicate | with cell | remove with all |
+| Floating picture or shape, move and size | within one row | whole only | whole plain objects | both corners follow | stays |
+| Floating picture or shape, move only | within one row | whole only | whole plain objects | origin follows | stays |
+| Absolute anchor | stays | stays | stays | stays | stays |
+| Floating control | movable anchor follows | movable anchor follows | stays with warning | by anchor | stays |
+
+A one-cell drawing has only an origin. On sort, a two-cell drawing moves
+when both markers are in the same row, even with `editAs="absolute"`.
+A marker at the beginning of the next row keeps it in place. A two-cell drawing must fit in the
+selection. See [desktop Excel's sort results](excel-findings.md) for the
+distinction between anchor type and the setting for resizing. A drawing
+crossing a boundary stays together. The editor names drawings it cannot
+carry, including moves between sheets. It also warns about sparklines it
+cannot transfer. A note box with a picture fill cannot be transferred
+between sheets. A thread cannot be overwritten by a paste.
+
+A picture in a cell is identified by its content, with its description for
+reading. Sorting by pictures is refused. Copying a whole sheet from another
+workbook cannot bring the rich value across and reports the substitution.
+A check box in a cell uses a boolean and an extension to the cell format.
+Changing just the boolean leaves the control in place.
+
+The object moves are in `follow_objects.go`. The change report uses the
+actual row permutation. Comparing saved files with `check --against` can
+reconstruct a permutation only where the rows identify it.

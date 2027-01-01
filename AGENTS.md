@@ -238,6 +238,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   20,000 and 200,000 rows beside a kept run (`before`: main on 2026-12-23).
   Compare processor time and memory, not the clock, and run nothing heavy
   beside it: a busy machine makes processor time grow too.
+- **Verify the finished ZIP** with `SHEETS_VERIFY_EDITS=1 go test ./internal/xlsx -run '^TestIntegrityAfterEdits$' -timeout 30m -v`
+  for both editor paths over the test workbooks. Measure the final read with
+  `go test ./internal/xlsx -run '^$' -bench '^BenchmarkVerifySave$' -benchmem`.
+  The fast XML scanner emits a synthetic end token for an empty element.
+  Its byte offset can already point past the last byte.
 - **The scanner of sheets** (`internal/xlsx/scan.go`) knows plain XML only and
   leaves the rest to encoding/xml. Teach it something new only with a piece for it
   in `TestScanAnything`.

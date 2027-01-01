@@ -89,26 +89,18 @@
   lines name new cells whose number format is not their
   column's.
 
-  It counts the cells the command wrote; the computed values it did not
-  write whose results moved (the first five listed); formulas that show
-  an error they did not show before (or, marked `no result stored before`,
-  in a file that kept none, as openpyxl's); formulas whose result sheets cannot
-  know now (`unknown:`, by reason); charts, validations, conditional
-  formats, shapes, pictures, names, tables, sparklines, notes, links,
-  filters, slicers, pivot tables, page breaks, protected ranges and
-  scenarios lost (`lost:`), one left reading `#REF!` among them; the
-  validations and conditional formats the command changed
-  (`0 features lost (1 changed)`, and a `changed:` line: an edit, not a
-  loss); and the lint findings that changed, by rule. A feature that went
-  with its cells (`sheets move`, to another sheet too) or with its sheet
-  is not lost. A value you did not mean to move, a new error or a feature
-  lost needs fixing. With history, `sheets undo` restores the file.
-  Lint is compared only when the sheets hold up to
-  512 KB of XML (about 3,500 rows of four columns): on a larger workbook it
-  says `lint not compared` and `sheets lint` does it. The validations and
-  conditional formats only when there are up to 1,000 of them (else
-  `rules not compared`).
-  `sheets check --against` gives the whole report.
+  The report counts cells written, other results that moved, new errors
+  (including formulas with no stored result before), new unknowns by reason
+  and changes to lint findings. It compares charts, shapes, controls, macros,
+  pictures in and over cells, merges, rules, names, tables, sparklines, notes,
+  threads, links, filters, slicers, pivot tables, page breaks, protected ranges
+  and scenarios. Check `lost:` and `changed:` for unexpected removals, broken
+  references or changed appearance. Use `sheets check --against` for details.
+  Over 512 KB of sheet XML, run `sheets lint` separately.
+  A picture in a cell is a value, even where older software shows #VALUE!.
+  Clearing it removes its image unless another object still uses it.
+  In a table reference, put an apostrophe before each literal `@`, `#`, `[`,
+  `]` or `'` in a heading. Renaming a table leaves INDIRECT text unchanged.
 - **Totals by one or more fields** (sales by brand and season, a pivot that
   stays a formula):
 

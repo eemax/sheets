@@ -221,26 +221,18 @@ naming a table that does not exist is refused.
   lines name new cells whose number format is not their
   column's.
 
-  It counts the cells the command wrote; the computed values it did not
-  write whose results moved (the first five listed); formulas that show
-  an error they did not show before (or, marked `no result stored before`,
-  in a file that kept none, as openpyxl's); formulas whose result sheets cannot
-  know now (`unknown:`, by reason); charts, validations, conditional
-  formats, shapes, pictures, names, tables, sparklines, notes, links,
-  filters, slicers, pivot tables, page breaks, protected ranges and
-  scenarios lost (`lost:`), one left reading `#REF!` among them; the
-  validations and conditional formats the command changed
-  (`0 features lost (1 changed)`, and a `changed:` line: an edit, not a
-  loss); and the lint findings that changed, by rule. A feature that went
-  with its cells (`sheets move`, to another sheet too) or with its sheet
-  is not lost. A value you did not mean to move, a new error or a feature
-  lost needs fixing. With history, `sheets undo` restores the file.
-  Lint is compared only when the sheets hold up to
-  512 KB of XML (about 3,500 rows of four columns): on a larger workbook it
-  says `lint not compared` and `sheets lint` does it. The validations and
-  conditional formats only when there are up to 1,000 of them (else
-  `rules not compared`).
-  `sheets check --against` gives the whole report.
+  The report counts cells written, other results that moved, new errors
+  (including formulas with no stored result before), new unknowns by reason
+  and changes to lint findings. It compares charts, shapes, controls, macros,
+  pictures in and over cells, merges, rules, names, tables, sparklines, notes,
+  threads, links, filters, slicers, pivot tables, page breaks, protected ranges
+  and scenarios. Check `lost:` and `changed:` for unexpected removals, broken
+  references or changed appearance. Use `sheets check --against` for details.
+  Over 512 KB of sheet XML, run `sheets lint` separately.
+  A picture in a cell is a value, even where older software shows #VALUE!.
+  Clearing it removes its image unless another object still uses it.
+  In a table reference, put an apostrophe before each literal `@`, `#`, `[`,
+  `]` or `'` in a heading. Renaming a table leaves INDIRECT text unchanged.
 - **Totals by one or more fields** (sales by brand and season, a pivot that
   stays a formula):
 
@@ -489,7 +481,8 @@ naming a table that does not exist is refused.
   formulas read them.
 - `sheet copy --from` brings a sheet looking as it does there: where the themes
   differ, its colours no longer change with this one's. A formula that reads
-  another sheet of its workbook becomes the value it shows, and the output says which.
+  another sheet becomes its value. Floating pictures come along. In-cell pictures
+  become #VALUE! with a warning.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
@@ -662,9 +655,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - `sheets check book.xlsx Sales!D5` says of one cell alone why its result is
   not known, and which cell that comes from. `sheets functions` lists what the
   calculator has, with arguments; `sheets functions sum` those named so.
-- `check --fix` stores every result sheets can compute and adds missing
-  prefixes in one change. It lists what it
-  changed, then what is left. A result Excel stored is never replaced, and
+- Edits report calculations that ran out of time. Unrelated edits leave them
+  pending. Retry with `check --fix`, which stores results and adds missing
+  prefixes, listing changes and what remains. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
   recompute is removed rather than vouched for, but for one that reads
   another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
@@ -756,7 +749,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     it as its cause; the cells that read it and hold what they held are
     listed with it (`held` in `--json`), not as unknown;
   - `features_lost`: charts (on a chart sheet too), validations,
-    conditional formats, shapes, pictures, names, tables, sparklines,
+    conditional formats, shapes, pictures, controls, merges, macros, names, tables, sparklines,
     notes, links, filters, slicers, pivot tables, page breaks, protected
     ranges and scenarios the old
     version had, and ones whose cells were deleted from under them, now
@@ -796,13 +789,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     longer stands over its cells, as a tool that moves the cells and not the
     drawings leaves it (one set not to move with cells is not told); and a
     protected range that takes in cells no range did;
-  - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
+  - `fewer`: what else a file holds (frozen panes, tab colors,
     hidden and grouped rows and columns, hidden sheets, gridlines, headings
     or zeros turned off, right to left, print areas and titles, page setup,
     each lock of a protected sheet or workbook and its cells still locked,
-    iterative or manual calculation, macros, a kind sheets has
+    iterative or manual calculation, a kind sheets has
     no name for) is counted, not compared. This says what there is less of
-    (`merged cells 3 → 2 (Sales)`), and
+    (`frozen panes 1 → 0 (Sales)`), and
     the head line that there is
     (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
     so look whether it was meant. Not looked at: column widths, row
@@ -1022,7 +1015,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets undo book.xlsx --list                       # what can be undone
 
 - `--dry-run` previews edits. Unchanged files take no undo slot.
-  If the Excel owner file is present, check who else is editing.
+  Check the Excel owner file. Saves keep Finder tags and quarantine.
+  For Strict Open XML or workbook parts outside `xl/`, first save a regular
+  .xlsx copy in Excel. A broken XML part or link can stop a save.
+  Shorten or split text over 32,767 UTF-16 units before importing into Excel.
 - Saving removes disconnected parts, unused shared text, linked values,
   link addresses and note authors. It reports leftovers collected from
   earlier writers. Opening leaves them alone.
@@ -1030,8 +1026,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   `sheets` folder in the user cache (or its `SHEETS_CACHE_DIR` override) while idle.
 - Check for an undo warning (`undo_warning` in JSON). One `undo` takes
   back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
-  creation moves the file away for up to 30 days. An outside change
-  stops undo unless you give `--force`.
+  creation moves the file away for up to 30 days. Undo verifies its copy
+  first. After outside changes, `--force` keeps a recovery copy and names it.
 
 ## Formatting
 
