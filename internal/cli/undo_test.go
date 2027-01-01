@@ -2,13 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/xuri/excelize/v2"
@@ -258,6 +261,74 @@ func TestUndoChecksTheKeptBytes(t *testing.T) {
 				t.Fatal("undo did not restore the repaired copy")
 			}
 		})
+	}
+}
+
+// The old journal kept even CSV copies as .xlsx and recorded only the
+// checksum after each edit. Sequence numbers could be seconds apart.
+func TestUndoOldJournal(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("SHEETS_CACHE_DIR", cache)
+	t.Setenv("SHEETS_UNDO", "")
+	file := filepath.Join(t.TempDir(), "book.csv")
+	const first, second = "Qty,Price\n5,8\n", "Qty,Price\n6,8\n"
+	writeText(t, file, second)
+	real := claim.Real(file)
+	dir := filepath.Join(cache, "undo", fmt.Sprintf("%x", sha256.Sum256([]byte(real)))[:16])
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := func(seq, qty int, before, after string) string {
+		base := filepath.Join(dir, fmt.Sprintf("%06d", seq))
+		writeText(t, base+".json", fmt.Sprintf(`{"seq":%d,"path":%q,"command":"set book.csv A2 %d","time":"2026-12-31T10:11:12Z","after":"%x","existed":true}`,
+			seq, real, qty, sha256.Sum256([]byte(after))))
+		writeText(t, base+".xlsx", before)
+		return base + ".xlsx"
+	}
+	old(100001, 5, "Qty,Price\n4,8\n", first)
+	copyFile := old(100007, 6, first, second)
+
+	// An unrelated edit must save and undo normally beside old records.
+	journalLine(t, file, "set B B2 9", "")
+	if got := string(journalFile(t, file)); got != "Qty,Price\n6,9\n" {
+		t.Fatalf("edit: %q", got)
+	}
+	if out := journalLine(t, file, "diff B --since 2", ""); !strings.Contains(out, "before set book.csv A2 6") {
+		t.Fatal(out)
+	}
+	journalLine(t, file, "undo B", "")
+	if got := string(journalFile(t, file)); got != second {
+		t.Fatalf("undo new edit: %q", got)
+	}
+	out := journalLine(t, file, "undo B --list", "")
+	if !strings.Contains(out, "A2 5 (cannot undo: no matching checksum") || strings.Count(out, "cannot undo") != 1 {
+		t.Fatal(out)
+	}
+	var entries []struct{ Unavailable string }
+	out = journalLine(t, file, "undo B --list --json", "")
+	if err := json.Unmarshal([]byte(out), &entries); err != nil || len(entries) != 2 || entries[0].Unavailable == "" || entries[1].Unavailable != "" {
+		t.Fatalf("list: %s, %v", out, err)
+	}
+	journalLine(t, file, "undo B --dry-run", "")
+
+	// A different but perfectly readable CSV could mean an edit between
+	// the old saves. Never substitute the previous change's bytes.
+	writeText(t, copyFile, "Qty,Price\n5,7\n")
+	if out := journalLine(t, file, "undo B --list", ""); strings.Count(out, "cannot undo") != 2 {
+		t.Fatal(out)
+	}
+	for _, args := range [][]string{{"undo", file, "--force"}, {"diff", file}, {"undo", file, "--dry-run"}} {
+		if out, code := runCLI("", args...); code == 0 || !strings.Contains(out, "cannot verify") || string(journalFile(t, file)) != second {
+			t.Fatalf("%v: %d %s", args, code, out)
+		}
+	}
+	writeText(t, copyFile, first)
+	journalLine(t, file, "undo B", "")
+	if got := string(journalFile(t, file)); got != first {
+		t.Fatalf("undo old edit: %q", got)
+	}
+	if out, code := runCLI("", "undo", file, "--force"); code == 0 || !strings.Contains(out, "no previous checksum") || string(journalFile(t, file)) != first {
+		t.Fatalf("undo oldest: %d %s", code, out)
 	}
 }
 

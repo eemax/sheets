@@ -2,6 +2,7 @@ package undo
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +49,49 @@ func TestUndoNeedsProof(t *testing.T) {
 				t.Fatalf("file holds %q: %v", got, err)
 			}
 			want(t, dir, "1.json 1.xlsx 2.json 2.xlsx")
+		})
+	}
+}
+
+// Even a matching checksum further back, or one for a different file,
+// cannot stand in for a missing link. Nor can it override an explicit
+// checksum or prove that there was no file before an old change.
+func TestUndoOldJournalNeedsProof(t *testing.T) {
+	_, files := own(t)
+	path := filepath.Join(files, "book.csv")
+	dir := file(t, path, 0, 3, time.Hour, time.Minute, 0)
+	_, real, err := dirFor(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(seq int, file, extra string, existed bool) string {
+		return fmt.Sprintf(`{"seq":%d,"path":%q,"after":"%s","existed":%t%s}`, seq, file, digest([]byte("xxx")), existed, extra)
+	}
+	write(t, filepath.Join(dir, name(1, ".json")), record(1, real, "", true), time.Now())
+	for _, problem := range []string{"wrong path", "broken link", "creation", "empty", "null", "mismatch"} {
+		t.Run(problem, func(t *testing.T) {
+			prev, extra := record(2, real, "", true), ""
+			switch problem {
+			case "wrong path":
+				prev = record(2, real+".other", "", true)
+			case "broken link":
+				prev = "{"
+			case "empty":
+				extra = `,"before":""`
+			case "null":
+				extra = `,"before":null`
+			case "mismatch":
+				extra = `,"before":"` + digest([]byte("yyy")) + `"`
+			}
+			write(t, filepath.Join(dir, name(2, ".json")), prev, time.Now())
+			write(t, filepath.Join(dir, name(3, ".json")), record(3, real, extra, problem != "creation"), time.Now())
+			if _, _, err := Undo(path, true); err == nil {
+				t.Fatal("undid an unverified change")
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "now" {
+				t.Fatalf("file holds %q: %v", got, err)
+			}
+			want(t, dir, "1.json 1.xlsx 2.json 2.xlsx 3.json 3.xlsx")
 		})
 	}
 }

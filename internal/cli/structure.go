@@ -540,6 +540,8 @@ func (a *app) undoCmd() *cobra.Command {
 		Short: "Restore a file to before the last change sheets made to it",
 		Long: `Saving keeps the prior version in the user cache unless SHEETS_UNDO=off.
 Check stderr or undo_warning in JSON. Undo verifies the copy first.
+Old copies need a matching checksum from the previous change. --list
+marks those that cannot be verified. Even --force will not restore them.
 For outside changes, --force keeps a recovery copy and gives its path.
 
 Kept are the last 20 versions per file, for 30 days, and for 7 days once the
@@ -558,9 +560,6 @@ most once a day, in small parts as it saves.`,
 					return err
 				}
 				if a.json {
-					if entries == nil {
-						entries = []undo.Entry{}
-					}
 					return a.printJSON(entries)
 				}
 				if len(entries) == 0 {
@@ -569,7 +568,11 @@ most once a day, in small parts as it saves.`,
 				}
 				for i := len(entries) - 1; i >= 0; i-- {
 					e := entries[i]
-					a.printf("%s  %s\n", e.Time.Local().Format(time.DateTime), e.Command)
+					note := ""
+					if e.Unavailable != "" {
+						note = " (cannot undo: " + e.Unavailable + ")"
+					}
+					a.printf("%s  %s%s\n", e.Time.Local().Format(time.DateTime), e.Command, note)
 				}
 				return nil
 			}

@@ -164,7 +164,7 @@ func list(dir string) ([]Entry, error) {
 		}
 		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		var e Entry
-		if err != nil || json.Unmarshal(b, &e) != nil || e.Seq != seq {
+		if err != nil || json.Unmarshal(b, &e) != nil || e.Seq != seq || e.Before == "" && !oldRecord(b) {
 			// Do not step past a broken record to an older change, even
 			// with --force. A new edit can still record a later one.
 			e = Entry{Seq: seq, Command: "(damaged undo record)"}
@@ -175,13 +175,47 @@ func list(dir string) ([]Entry, error) {
 	return out, nil
 }
 
-// List returns the recorded changes to path, oldest first.
-func List(path string) ([]Entry, error) {
-	dir, _, err := dirFor(path)
+// Old journals omitted before. An explicitly empty or null checksum
+// is a damaged record, not permission to look for another checksum.
+func oldRecord(b []byte) bool {
+	var fields struct {
+		Before json.RawMessage `json:"before"`
+	}
+	return json.Unmarshal(b, &fields) == nil && fields.Before == nil
+}
+
+// Listed adds a reason when a record cannot be used. It is never saved.
+type Listed struct {
+	Entry
+	Unavailable string `json:"unavailable,omitempty"`
+}
+
+// List returns the recorded changes to path, oldest first. Only a
+// listing, not an unrelated save, reads copies from old journals.
+func List(path string) ([]Listed, error) {
+	dir, real, err := dirFor(path)
 	if err != nil {
 		return nil, err
 	}
-	return list(dir)
+	entries, err := list(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Listed, len(entries))
+	for i, e := range entries {
+		out[i].Entry = e
+		switch {
+		case e.Path != real:
+			out[i].Unavailable = "cannot verify the undo record"
+		case !e.Existed && e.Before != absent:
+			out[i].Unavailable = "cannot verify that the file was absent"
+		case e.Before == "":
+			if _, err := original(dir, real, entries, i); err != nil {
+				out[i].Unavailable = "no matching checksum for the old copy"
+			}
+		}
+	}
+	return out, nil
 }
 
 // ErrNothing means no change to take back.
@@ -193,7 +227,8 @@ var kept = fmt.Sprintf("the last %d changes to a file can be undone, for %d days
 // original gives undo and diff only the very bytes recorded. Reading a
 // workbook successfully would not prove that (especially for CSV), and
 // even a file sheets cannot open may be what an export replaced.
-func (e Entry) original(dir, real string) ([]byte, error) {
+func original(dir, real string, entries []Entry, i int) ([]byte, error) {
+	e := entries[i]
 	if e.Path != real || !e.Existed && e.Before != absent {
 		return nil, fmt.Errorf("cannot verify the undo record for %s: check %s", real, filepath.Join(dir, name(e.Seq, ".json")))
 	}
@@ -201,14 +236,24 @@ func (e Entry) original(dir, real string) ([]byte, error) {
 		return nil, nil
 	}
 	saved := filepath.Join(dir, name(e.Seq, ".xlsx"))
-	if e.Before == "" {
-		return nil, fmt.Errorf("cannot verify the undo copy for %s: no checksum was recorded; inspect %s separately", real, saved)
+	want := e.Before
+	if want == "" {
+		// Old journals recorded only what sheets wrote. Use the preceding
+		// change to this same file, never skipping a broken record. An
+		// outside edit between the two changes will fail the check below.
+		if i == 0 || entries[i-1].Path != real || entries[i-1].After == "" {
+			return nil, fmt.Errorf("cannot verify the undo copy for %s: no previous checksum; inspect %s separately", real, saved)
+		}
+		want = entries[i-1].After
 	}
 	b, err := os.ReadFile(saved)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the undo copy for %s: %w", real, err)
 	}
-	if digest(b) != e.Before {
+	if digest(b) != want {
+		if e.Before == "" {
+			return nil, fmt.Errorf("cannot verify the undo copy for %s: it does not match the previous change's checksum; inspect %s separately", real, saved)
+		}
 		return nil, fmt.Errorf("damaged undo copy for %s: %s does not match its checksum; use another backup", real, saved)
 	}
 	return b, nil
@@ -231,7 +276,7 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 		return e, "", ErrNothing
 	}
 	e = entries[len(entries)-1]
-	before, err := e.original(dir, real)
+	before, err := original(dir, real, entries, len(entries)-1)
 	if err != nil {
 		return e, "", err
 	}
@@ -338,6 +383,6 @@ func Before(path string, n int) (data []byte, e Entry, current bool, err error) 
 	if cur, err := os.ReadFile(path); err == nil {
 		current = digest(cur) == entries[len(entries)-1].After
 	}
-	data, err = e.original(dir, real)
+	data, err = original(dir, real, entries, len(entries)-n)
 	return data, e, current, err
 }
