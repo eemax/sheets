@@ -2,7 +2,9 @@ package xlsx
 
 import (
 	"bytes"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -215,4 +217,47 @@ func TestThreadNotOverwritten(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestNoteNamespacesTravel(t *testing.T) {
+	file := boxBook(t)
+	rewriteParts(t, file, func(name string, b []byte) []byte {
+		if name == "xl/comments1.xml" {
+			return []byte(`<m:comments xmlns:m="` + mainNS + `"><m:authors><m:author>One</m:author></m:authors><m:commentList xmlns:q="urn:extra"><m:comment ref='B2' authorId='0' q:mark="special"><m:text><m:t>Green</m:t></m:text></m:comment></m:commentList></m:comments>`)
+		}
+		return b
+	})
+	e, err := OpenEditor(file, false)
+	must(t, err)
+	_, err = e.CopyRange("Sheet1", rng("B2"), "Other", rng("D5"), CopyOptions{})
+	must(t, err)
+	must(t, e.SetNote("Sheet1", 4, 2, "Another", "Two"))
+	must(t, e.Save(false))
+	validPackage(t, file)
+	data, err := os.ReadFile(file)
+	must(t, err)
+	for _, name := range []string{"xl/comments1.xml", "xl/comments2.xml"} {
+		dec := xml.NewDecoder(strings.NewReader(partOf(t, data, name)))
+		mark := false
+		for {
+			tok, err := dec.Token()
+			if err == io.EOF {
+				break
+			}
+			must(t, err)
+			if el, ok := tok.(xml.StartElement); ok {
+				if el.Name.Space != mainNS {
+					t.Errorf("%s: %s not in sheet namespace", name, el.Name.Local)
+				}
+				for _, a := range el.Attr {
+					if a.Name.Space == "urn:extra" && a.Value == "special" {
+						mark = true
+					}
+				}
+			}
+		}
+		if !mark {
+			t.Errorf("%s: note lost its extension attribute", name)
+		}
+	}
 }

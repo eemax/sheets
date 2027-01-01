@@ -32,6 +32,7 @@ type noteIndex struct {
 	list          []heldNote
 	part, drawing string
 	comments, vml []byte
+	listTag       []byte
 	authors       map[string]int
 	names         []string
 	changed       bool
@@ -122,6 +123,9 @@ func (n *noteIndex) read() error {
 		switch x.kind {
 		case startToken:
 			depth++
+			if depth == 2 && string(x.name) == "commentList" {
+				n.listTag = n.comments[from:to]
+			}
 			if depth != 3 {
 				return
 			}
@@ -276,11 +280,14 @@ func (e *Editor) addHeldNote(sheet, cell string, c heldNote) error {
 		}
 	}
 	if c.source != n {
+		if len(c.box) > 0 && n.drawing == "" {
+			return fmt.Errorf("the note on %s has a box but %s has no drawing for notes; copy values only or move it in Excel", c.Cell, grid.QuoteSheet(sheet))
+		}
 		if boxRel.Match(c.box) || customBoxType(c.box) {
 			return fmt.Errorf("the note on %s uses a picture or custom shape that cannot follow to %s; copy values only or move it in Excel", c.Cell, grid.QuoteSheet(sheet))
 		}
-		c.text = withNoteNamespaces(c.text, c.source.comments, n.comments)
-		c.box = withNoteNamespaces(c.box, c.source.vml, n.vml)
+		c.text = withNoteNamespaces(c.text, n.comments, c.source.listTag, c.source.comments)
+		c.box = withNoteNamespaces(c.box, n.vml, c.source.vml)
 		c.source = n
 	}
 	if _, ok := n.authors[c.author]; !ok {
@@ -306,22 +313,35 @@ func customBoxType(sh []byte) bool {
 	return false
 }
 
-func withNoteNamespaces(el, from, to []byte) []byte {
+// Namespaces declared above an element belong to the source part.
+// Carry any that the destination lacks, nearest declarations first.
+func withNoteNamespaces(el, to []byte, from ...[]byte) []byte {
 	if len(el) == 0 {
 		return el
 	}
 	var add []byte
-	root := startOf(to)
-	head := openTag.Find(el)
-	for _, m := range nsDeclared.FindAllSubmatch(startOf(from), -1) {
-		if !bytes.Contains(root, m[0]) && !bytes.Contains(head, bytes.TrimSpace(bytes.SplitN(m[0], []byte("="), 2)[0])) {
-			add = append(add, m[0]...)
+	root, head := startOf(to), startOf(el)
+	seen := map[string]bool{}
+	for _, m := range nsDeclared.FindAllSubmatch(head, -1) {
+		seen[string(m[1])] = true
+	}
+	for _, src := range from {
+		for _, m := range nsDeclared.FindAllSubmatch(startOf(src), -1) {
+			key := string(m[1])
+			if !seen[key] && !bytes.Contains(root, m[0]) {
+				add = append(add, m[0]...)
+			}
+			seen[key] = true
 		}
 	}
 	if len(add) == 0 {
 		return el
 	}
-	return slices.Concat(head[:len(head)-1], add, el[len(head)-1:])
+	if tags := vmlTags(head); len(tags) > 0 {
+		at := tags[0].nameEnd
+		return slices.Concat(el[:at], add, el[at:])
+	}
+	return el
 }
 
 // Only change the values of these attributes, whatever the quotes or
@@ -348,14 +368,26 @@ func (e *Editor) finishNotes() {
 			continue
 		}
 		var authors, notes, boxes bytes.Buffer
-		authors.WriteString("<authors>")
+		// With a prefixed root, the new lists and any new plain notes
+		// still have to be in the spreadsheet namespace.
+		ns := ""
+		if !bytes.Contains(startOf(n.comments), []byte(`xmlns="`+mainNS+`"`)) {
+			ns = ` xmlns="` + mainNS + `"`
+		}
+		authors.WriteString("<authors" + ns + ">")
 		for _, name := range n.names {
 			authors.WriteString("<author>")
 			authors.Write(xmlEscape(name))
 			authors.WriteString("</author>")
 		}
 		authors.WriteString("</authors>")
-		notes.WriteString("<commentList>")
+		notes.WriteString("<commentList" + ns)
+		for _, m := range nsDeclared.FindAllSubmatch(n.listTag, -1) {
+			if len(m[1]) != 0 {
+				notes.Write(m[0])
+			}
+		}
+		notes.WriteByte('>')
 		for _, c := range n.list {
 			work.Poll()
 			if c.Cell == "" {

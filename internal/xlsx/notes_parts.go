@@ -444,7 +444,12 @@ func planNotes(p *pkg, zr *zip.Reader) (notesPlan, bool) {
 		taken[sn.comments], taken[sn.vml] = true, true
 	}
 	for _, sn := range others {
-		for _, v := range sn.otherVML {
+		for id, v := range sn.otherVML {
+			// A control by itself can acquire the sheet's first note.
+			// Its drawing must be addressable by excelize as well.
+			if id == sn.vmlID && (!sn.vmlRelative || !partNumber.MatchString(v)) {
+				ok = false
+			}
 			taken[v] = true
 		}
 	}
@@ -859,7 +864,7 @@ var (
 	noteType    = regexp.MustCompile(`\sObjectType\s*=\s*["']Note["']`)
 	idmapData   = regexp.MustCompile(`<o:idmap\b[^>]*\bdata="(\d+)`)
 	shapeID     = regexp.MustCompile(`\s(?:id|o:spid)\s*=\s*["']_x0000_s(\d+)["']`)
-	commentRef  = regexp.MustCompile(`<(?:[\w.-]+:)?comment\b[^>]*\sref\s*=\s*["']([A-Za-z]+[0-9]+)["']`)
+	commentRef  = regexp.MustCompile(`<(?:[\w.-]+:)?comment\b[^>]*\sref\s*=\s*["'](\$?[A-Za-z]+\$?[0-9]+)["']`)
 )
 
 const noteShapeType = `<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>`
