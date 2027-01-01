@@ -1,0 +1,15 @@
+# COUNTIF with a number among texts that read as that number; literal text in AND and a negative rounded to zero.
+sheet: Mixed
+A1	0
+B1	=COUNTIF(A1:A5,"=12")
+C1	=AND("x",TRUE)
+A2	"12"
+B2	=COUNTIF(A1:A5,"<>12")
+C2	=TEXT(-0.001,"0.00")
+A3	"012"
+B3	=COUNTIF(A2:A3,"=12")
+A4	13
+B4	=COUNTIF(A2:A3,"<>12")
+A5	"other"
+excel: set value of range "A1" of s to 12
+sheets: ["set","BOOK","Mixed!A1","12"]

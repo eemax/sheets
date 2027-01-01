@@ -1,0 +1,65 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	1e83d4f70e5788ef272730451dcda743bade1e75633987fd9e0e53bc8ee5a528
+desktop	desktop Excel for Mac; 16.118.1 (build 1219); macOS en_US@rg=sezzzz, separators .,, currency $; 2027-01-01
+asked	c36d615c85332e66
+after
+sheet Buttons
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet Active
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet D
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet Out
+A1	15	plain =SUBTOTAL(9,Buttons!B2:B6)
+B1	9	plain =SUBTOTAL(9,Active!B2:B6)
+C1	6	plain =SUBTOTAL(9,D!B2:B6)
+A2	12	plain =SUBTOTAL(109,Buttons!B2:B6)
+B2	9	plain =SUBTOTAL(109,Active!B2:B6)
+C2	6	plain =SUBTOTAL(109,D!B2:B6)
+on Buttons: autoFilter ref="A1:B6"
+on Buttons: filter name is Buttons!$A$1:$B$6, hidden
+on Buttons: rows 4:4 hidden
+on Active: in filter mode
+on Active: autoFilter ref="A1:B6" (filterColumn colId="0" (filters (filter val="a")))
+on Active: filter name is Active!$A$1:$B$6, hidden
+on Active: rows 3:3 hidden
+on Active: rows 5:5 hidden
+on D: in filter mode
+on D: autoFilter ref="A1:B6" (filterColumn colId="0" (filters (filter val="a")))
+on D: filter name is D!$A$1:$B$6, hidden
+on D: rows 3:5 hidden

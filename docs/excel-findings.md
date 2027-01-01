@@ -419,6 +419,26 @@ does, as far as could be checked. Where it may not (a percentage, a currency or 
 time over a chosen format of another kind) sheets keeps what it did, the value's
 own format, until someone has typed them by hand.
 
+### Sorting styled blanks, notes and drawings
+
+Excel for Mac 16.118.1, 2027-01-01. Compared the saved XML of made-up
+XlsxWriter files after an ascending range sort with headers:
+
+- Sort A1:B3 by A (2, 1). The green fill and `0.000` on empty B2 move to B3;
+  those on empty C2 stay there. Same with an Excel table A1:B3. Sort the
+  plain range A1:C3 instead and both move.
+- A visible green note on B2 moves to B3. Both ends of its VML box move
+  down one row. Excel writes the same size as on a save without sorting
+  (334 × 185 pt here, from 400 × 250 px), colour and visibility.
+- Sort A1:C3 by B (Red, Blue). The 8 × 8 px pictures inset 20 px right and
+  3 px down in C2 and C3 swap rows, offsets intact. Even `twoCellAnchor`
+  with `editAs="absolute"` does this; a true `absoluteAnchor` stays put.
+  In a wider sort, pictures and text boxes within a row moved for all three
+  `editAs` modes. Two-cell anchors ending on the next row (even at offset
+  zero) stayed put. A `oneCellAnchor` moved even at 25 px tall.
+  Use one sort per workbook to check: after three other sorts on other sheets,
+  one data-only sort left all drawings in place despite swapping the values.
+
 ### What names a cell follows it
 
 Asked of desktop Excel on 2026-12-22 (`internal/xlsx/testdata/follow`: the edits
@@ -609,6 +629,13 @@ stores all but these the same way (`internal/engine/stored.go`,
 
 `internal/xlsx/testdata/excel-typed-known.txt` lists them, each with why.
 
+### Numbers as text
+
+In the `numbers-as-text` edit, COUNTIF over 12, "12", "012", 13 and "other"
+gives 3 for `"=12"` and 4 for `"<>12"`: **both** count "12" and "012".
+In the same workbook `AND("x",TRUE)` gives TRUE and `TEXT(-0.001,"0.00")` gives
+"0.00".
+
 ### Hidden rows
 
 - **SUBTOTAL 101 to 111, and AGGREGATE with option 1, 3, 5 or 7,** leave out
@@ -616,6 +643,8 @@ stores all but these the same way (`internal/engine/stored.go`,
 - **SUBTOTAL 1 to 11 leave out every hidden row of the sheet while a filter is
   in use there,** the sheet's own or a table's: also rows hidden by hand, and rows
   outside the filter. Under filter buttons with nothing chosen they count all.
+  In `subtotal-manual-hide`, for 1 to 5 with 3 hidden by hand, functions 9 and
+  109 give 15 and 12 with buttons alone, 6 and 6 when filtered to odd numbers.
 - **AGGREGATE with an even option** counts them always.
 - **Subtotals within the range** are passed over: a cell whose formula calls
   SUBTOTAL or AGGREGATE anywhere, by functions 1 to 19, with options 0 to 3.

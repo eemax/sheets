@@ -1,0 +1,19 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	b3c499795ebe966f6330d9d886eeb1e25a53d16d579791ef38d9233ef2046cf2
+desktop	desktop Excel for Mac; 16.118.1 (build 1219); macOS en_US@rg=sezzzz, separators .,, currency $; 2027-01-01
+asked	8d9aa5ca30ca4209
+after
+sheet Mixed
+A1	12
+B1	3	plain =COUNTIF(A1:A5,"=12")
+C1	TRUE	plain =AND("x",TRUE)
+A2	"12"
+B2	4	plain =COUNTIF(A1:A5,"<>12")
+C2	"0.00"	plain =TEXT(-0.001,"0.00")
+A3	"012"
+B3	2	plain =COUNTIF(A2:A3,"=12")
+A4	13
+B4	2	plain =COUNTIF(A2:A3,"<>12")
+A5	"other"

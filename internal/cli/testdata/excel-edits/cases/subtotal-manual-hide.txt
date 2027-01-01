@@ -1,0 +1,59 @@
+# Hide a matching row by hand, with and without an active filter. Count from another sheet.
+show: filters
+sheet: Buttons
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet: Active
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet: D
+A1	"Code"
+B1	"Amt"
+A2	"a"
+B2	1
+A3	"b"
+B3	2
+A4	"a"
+B4	3
+A5	"b"
+B5	4
+A6	"a"
+B6	5
+sheet: Out
+A1	=SUBTOTAL(9,Buttons!B2:B6)
+B1	=SUBTOTAL(9,Active!B2:B6)
+C1	=SUBTOTAL(9,D!B2:B6)
+A2	=SUBTOTAL(109,Buttons!B2:B6)
+B2	=SUBTOTAL(109,Active!B2:B6)
+C2	=SUBTOTAL(109,D!B2:B6)
+excel: autofilter range range "A1:B6" of s
+excel: set hidden of entire row of range "A4" of s to true
+excel: autofilter range range "A1:B6" of worksheet "Active" of wb field 1 criteria1 "=a"
+excel: autofilter range range "A1:B6" of worksheet "D" of wb field 1 criteria1 "=a"
+excel: set hidden of entire row of range "A4" of worksheet "D" of wb to true
+sheets: ["filter","BOOK","Buttons!A1:B6","Code = a"]
+sheets: ["filter","BOOK","Buttons","--clear"]
+sheets: ["view","BOOK","Buttons","--hide","4"]
+sheets: ["filter","BOOK","Active!A1:B6","Code = a"]
+sheets: ["filter","BOOK","D!A1:B6","Code = a"]
+sheets: ["view","BOOK","D","--hide","4"]
