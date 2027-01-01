@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/work"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // The ExcelScript objects: Workbook, Worksheet, Range, Table and their
@@ -969,6 +970,8 @@ func (r *jsRange) SetHyperlink(v goja.Value) {
 	}
 	rg := r.writable("setHyperlink")
 	name := r.s.sheetName(r.sheet)
+	r.s.must(xlsx.CheckLink(name, grid.CellName(rg.R1, rg.C1), &l))
+	r.s.must(xlsx.CheckLinkCount(name, rg.Rows()*rg.Cols()))
 	ed := r.s.editor()
 	for row := rg.R1; row <= rg.R2; row++ {
 		work.Poll()

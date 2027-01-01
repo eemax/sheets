@@ -92,3 +92,49 @@ func TestImportLimits(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// The editor should name both the file and the limit, without repeating a
+// huge input in its answer. Neither editor may commit a partial change.
+func TestEntryLimits(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "limits.xlsx")
+	if out, code := runCLI("keep\n", "write", file, "S"); code != 0 {
+		t.Fatal(out)
+	}
+	before := mustRead(t, file)
+	name := strings.Repeat("😀", 16)
+	for _, stream := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", stream)
+		for _, tt := range []struct {
+			args []string
+			want []string
+		}{
+			{[]string{"set", file, "S!A1", strings.Repeat("a", 32768)}, []string{"32768", "32,767", "split"}},
+			{[]string{"set", file, "S!A1", "=1" + strings.Repeat(" ", 8189) + "+1"}, []string{"8193", "8192", "split"}},
+			{[]string{"sheet", "add", file, name}, []string{"32 characters", "31", "shorten"}},
+			{[]string{"sheet", "rename", file, "S", name}, []string{"32 characters", "31", "shorten"}},
+			{[]string{"sheet", "copy", file, "S", name}, []string{"32 characters", "31", "shorten"}},
+			{[]string{"note", file, "S!A1", strings.Repeat("😀", 16001)}, []string{"32002", "32,000", "shorten"}},
+			{[]string{"note", file, "S!A1", "note", "--author", strings.Repeat("😀", 128)}, []string{"author", "256", "255", "shorten"}},
+			{[]string{"link", file, "S!A1", "https://example.org/" + strings.Repeat("x", 2060)}, []string{"2080", "2079", "shorten"}},
+			{[]string{"link", file, "S!A1", "https://example.org/", "--tip", strings.Repeat("😀", 128)}, []string{"tip", "256", "255", "shorten"}},
+			{[]string{"script", file, "-e", `workbook.getWorksheet("S").getRange("A1").setHyperlink({address:"https://example.org/"+ "a".repeat(2060)})`}, []string{"2080", "2079", "shorten"}},
+		} {
+			out, code := runCLI("", tt.args...)
+			if code == 0 || len(out) > 600 {
+				t.Errorf("%s/%s: exit %d: %.350s", stream, tt.args[0], code, out)
+			}
+			for _, want := range append(tt.want, "limits.xlsx") {
+				if !strings.Contains(out, want) {
+					t.Errorf("%s/%s missing %q: %.350s", stream, tt.args[0], want, out)
+				}
+			}
+			if !bytes.Equal(before, mustRead(t, file)) {
+				t.Fatalf("%s/%s changed the file", stream, tt.args[0])
+			}
+		}
+		out, code := runCLI("a\tb\n", "write", file, "S!XFD1")
+		if code == 0 || !strings.Contains(out, "limits.xlsx") || !strings.Contains(out, "16385") || !strings.Contains(out, "split") || !bytes.Equal(before, mustRead(t, file)) {
+			t.Errorf("%s: write past the edge: %s", stream, out)
+		}
+	}
+}
