@@ -67,6 +67,7 @@ type looked struct {
 	read    []*Table
 	sources map[*Table][]*source
 	list    []*source
+	ctes    map[string][]given   // named columns of top-level common table expressions
 	literal map[string]bool      // aliases that can give a text literal
 	named   map[string][]*source // by the names of columns, and those the SQL gives them
 	columns map[string][]*source

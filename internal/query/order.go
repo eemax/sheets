@@ -174,24 +174,30 @@ func (l *looked) starTable(star, to int) *Table {
 	return nil
 }
 
-// starred is the column that an ORDER BY names by its number after SELECT * from one table.
-func (l *looked) starred(term span, items []item, order int) *source {
+// A star over a single CTE has the names projected by its first arm.
+// Do not guess the scope of a nested WITH or of a join.
+func (l *looked) starCTE(star, to int) []given {
+	if len(l.ctes) == 0 || star+2 >= to || !l.ts[star+1].is("from") || star+3 < to && l.ts[star+3].is(".") || l.joined(star+1, to) {
+		return nil
+	}
+	if from, _ := l.group(star); from != 0 {
+		return nil
+	}
+	return l.ctes[l.ts[star+2].low]
+}
+
+// starred finds the column named by number after SELECT *.
+func (l *looked) starred(term span, items []item, order int) (string, []*source) {
 	if len(items) != 1 {
-		return nil
+		return "", nil
 	}
-	t := l.starTable(items[0].value.to, order)
-	if t == nil {
-		return nil
-	}
+	cols, ok := l.gives(items, order)
 	var n int
 	fmt.Sscanf(l.ts[term.from].low, "%d", &n)
-	if t.Sections != nil {
-		n--
+	if !ok || n < 1 || n > len(cols) {
+		return "", nil
 	}
-	if of := l.sources[t]; n >= 1 && n <= len(of) {
-		return of[n-1]
-	}
-	return nil
+	return cols[n-1].sqlName, cols[n-1].of
 }
 
 // ordered has a sort put words after the numbers or the dates they stand among, also from the
@@ -227,16 +233,19 @@ func (l *looked) ordered(order int) {
 			}
 			of = l.wordy(value)
 		} else {
-			c := l.starred(term, items, order)
-			if c == nil {
+			name, sources := l.starred(term, items, order)
+			if name == "" {
 				if mixed := slices.IndexFunc(l.list, func(c *source) bool { return c.used && c.mixed() }); down && mixed >= 0 {
 					l.note("ORDER BY %s DESC puts text among numbers before them (%s holds some): name the column, and it comes after them", l.text(term), l.list[mixed].said())
 				}
 				continue
 			}
-			if c.words > 0 && c.numbers+c.moments > 0 {
-				of, key.name = []*source{c}, Quote(c.c.Name)
+			for _, c := range sources {
+				if c.words > 0 && c.numbers+c.moments > 0 {
+					of = append(of, c)
+				}
 			}
+			key.name = name
 			kind = isMixed
 		}
 		dates := slices.ContainsFunc(of, func(c *source) bool { return c.moments > 0 })
@@ -347,6 +356,10 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 			out = append(out, g)
 			continue
 		}
+		if cols := l.starCTE(it.value.to, to); len(cols) > 0 {
+			out = append(out, cols...)
+			continue
+		}
 		table := l.starTable(it.value.to, to)
 		if table == nil {
 			return out, false
@@ -392,6 +405,7 @@ func (l *looked) arms(from, to int) (out [][]given, ok bool) {
 // stand for all that comes out under them.
 func (l *looked) through(seen []bool) {
 	l.literal = map[string]bool{}
+	l.ctes = map[string][]given{}
 	for pass := range 3 { // one within another
 		for i, t := range l.ts {
 			to, paired := l.pair[i]
@@ -416,7 +430,7 @@ func (l *looked) through(seen []bool) {
 				}
 				continue
 			}
-			arms, _ := l.arms(i+1, to)
+			arms, all := l.arms(i+1, to)
 			if len(arms) == 0 {
 				continue
 			}
@@ -424,6 +438,9 @@ func (l *looked) through(seen []bool) {
 				for _, g := range arms[0] {
 					names = append(names, g.name)
 				}
+			}
+			if pass == 2 && all && as > 0 && l.ts[as].is("as") {
+				l.rememberCTE(as, listed, arms)
 			}
 			for _, arm := range arms {
 				for k, g := range arm {
@@ -445,6 +462,56 @@ func (l *looked) through(seen []bool) {
 			}
 		}
 	}
+}
+
+// Expand only unambiguous stars. The declared names take precedence
+// over those of the first SELECT and may have different spelling.
+func (l *looked) rememberCTE(as int, listed bool, arms [][]given) {
+	name := as - 1
+	var names []span
+	if listed {
+		name = l.pair[name] - 1
+		if name < 0 {
+			return
+		}
+		names = l.split(name+2, as-1)
+		if len(names) != len(arms[0]) {
+			return
+		}
+	}
+	if name < 1 || !l.ts[name].isName() || !l.ts[name-1].is("with", ",") {
+		return
+	}
+	if scope, _ := l.group(name); scope != 0 {
+		return
+	}
+	cols := slices.Clone(arms[0])
+	seen := map[string]bool{}
+	for k := range cols {
+		if listed {
+			if names[k].from != names[k].to {
+				return
+			}
+			cols[k].name = l.ts[names[k].from].low
+			cols[k].sqlName = l.text(names[k])
+		}
+		if cols[k].name == "" || seen[cols[k].name] {
+			return
+		}
+		seen[cols[k].name] = true
+		cols[k].of = slices.Clone(cols[k].of)
+		for _, other := range arms[1:] {
+			if k >= len(other) {
+				return
+			}
+			for _, c := range other[k].of {
+				if !slices.Contains(cols[k].of, c) {
+					cols[k].of = append(cols[k].of, c)
+				}
+			}
+		}
+	}
+	l.ctes[l.ts[name].low] = cols
 }
 
 // literalValues follows the names given to the columns of a VALUES
