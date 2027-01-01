@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/text/encoding/unicode"
 )
 
 func TestIntegrityOfBooks(t *testing.T) {
@@ -75,9 +76,21 @@ func TestNamespaces(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, text := range []string{`<a><b xmlns:p="u"/><p:c/></a>`, `<a><!--!--><b z:c="1"/></a>`, `<a xmlns:p="u" xmlns:q="u" p:a="1" q:a="2"/>`, `<a>ok</a>oops`, `<a><x></a>`, `<a>`, `<a/><b/>`, `<a><a a="a" a="b"/></a>`} {
+	for _, text := range []string{`<?xml version="1.0"?><?xml version="1.0"?><r/>`, `<a><b xmlns:p="u"/><p:c/></a>`, `<a><!--!--><b z:c="1"/></a>`, `<a xmlns:p="u" xmlns:q="u" p:a="1" q:a="2"/>`, `<a>ok</a>oops`, `<a><x></a>`, `<a>`, `<a/><b/>`, `<a><a a="a" a="b"/></a>`} {
 		if err := checkXML([]byte(text), nil); err == nil {
 			t.Error(text)
+		}
+	}
+}
+
+func TestEmbeddedXMLChecked(t *testing.T) {
+	for _, text := range []string{
+		`<?xml version="1.1"?><a><p:b/></a>`,
+		`<!DOCTYPE r [<!ENTITY e "x">]><r>&missing;</r>`,
+		asUTF16(t, "<r></wrong>", unicode.LittleEndian),
+	} {
+		if err := checkPayloadXML([]byte(text), nil); err == nil {
+			t.Errorf("accepted %q", text)
 		}
 	}
 }

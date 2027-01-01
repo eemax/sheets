@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -170,7 +171,11 @@ func (o *opening) integrity() error {
 		}
 		b, err := o.p.raw(f.Name)
 		if err == nil {
-			err = checkXML(b, links[relsOf(key)])
+			if !workbookXML(key) && ext != ".rels" {
+				err = checkPayloadXML(b, links[relsOf(key)])
+			} else {
+				err = checkXML(b, links[relsOf(key)])
+			}
 			if err == nil {
 				err = partLimits(b, typ)
 			}
@@ -297,12 +302,13 @@ func checkXML(b []byte, ids map[string]bool) error {
 		at := s.pos
 		err := s.next()
 		if err == errOdd {
-			return detailedXML(b, ids)
+			return detailedXML(b, ids, false)
 		}
 		if err != nil {
 			return err
 		}
-		if at != 0 && at < len(b) && b[at] == '<' && bytes.HasPrefix(b[at:], []byte("<?xml ")) {
+		if (at != 0 && at < len(b) && b[at] == '<' && bytes.HasPrefix(b[at:], []byte("<?xml "))) ||
+			at == 0 && bytes.Count(s.raw(), []byte("<?xml ")) > 1 {
 			return errors.New("misplaced XML declaration")
 		}
 		switch s.kind {
@@ -321,7 +327,31 @@ func checkXML(b []byte, ids map[string]bool) error {
 	}
 }
 
-func detailedXML(b []byte, ids map[string]bool) error {
+// Embedded applications and custom XML may use a different encoding,
+// XML 1.1 or an internal DTD. Check a decoded view only. Never read an
+// external resource or expand an entity's replacement text.
+var xml11 = regexp.MustCompile(`^(<\?xml\s+version\s*=\s*["'])1\.1(["'])`)
+var declaredEntity = regexp.MustCompile(`<!ENTITY\s+([^%\s]+)\s+`)
+
+func checkPayloadXML(b []byte, ids map[string]bool) error {
+	r, changed, err := xmlText(bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	if changed {
+		b, err = io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+	}
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	if xml11.Match(b) {
+		b = xml11.ReplaceAll(b, []byte("${1}1.0${2}"))
+	}
+	return detailedXML(b, ids, true)
+}
+
+func detailedXML(b []byte, ids map[string]bool, allowDTD bool) error {
 	d := xml.NewDecoder(bytes.NewReader(b))
 	x := xmlScope{ids: ids}
 	name := func(n xml.Name) []byte {
@@ -358,7 +388,14 @@ func detailedXML(b []byte, ids map[string]bool) error {
 				return errors.New("misplaced XML declaration")
 			}
 		case xml.Directive:
-			return errors.New("unexpected XML directive")
+			if !allowDTD || x.root || !bytes.HasPrefix(v, []byte("DOCTYPE ")) {
+				return errors.New("unexpected XML directive")
+			}
+			allowDTD = false
+			d.Entity = map[string]string{}
+			for _, entity := range declaredEntity.FindAllSubmatch(v, -1) {
+				d.Entity[string(entity[1])] = "?"
+			}
 		}
 		if err != nil {
 			return err
