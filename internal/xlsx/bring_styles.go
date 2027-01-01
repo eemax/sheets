@@ -19,7 +19,8 @@ import (
 // styleSide is a workbook's styles part, with what its colours and fonts mean.
 type styleSide struct {
 	root   *node
-	sight  *Sight // its palette, looks and own font
+	boxes  map[int]bool // cell formats with an in-cell check box
+	sight  *Sight       // its palette, looks and own font
 	theme  []byte
 	digits float64 // the width of a digit of its own font in pixels, 0 when not known
 }
@@ -53,7 +54,7 @@ func (p *pkg) styleSide() (*styleSide, error) {
 	if !ok {
 		return nil, fmt.Errorf("its styles are written in a way sheets does not read")
 	}
-	s := &styleSide{sight: &Sight{palette: p.sightPalette(theme, styles)}}
+	s := &styleSide{sight: &Sight{palette: p.sightPalette(theme, styles)}, boxes: p.checkStyles(rels)}
 	if s.root, err = readNode(b); err != nil {
 		return nil, fmt.Errorf("reading styles: %w", err)
 	}

@@ -51,6 +51,7 @@ type bringing struct {
 	losses   []*loss
 	rich     map[string]*node    // the lists that tell of these
 	apart    map[string][]string // what cells hold that is kept beside them, and where
+	boxes    objectReport        // check boxes whose format cannot come
 	said     []string
 	left     []string          // things on the sheet that do not come
 	look     *Sight            // of the other workbook, where the looks of its tables are needed
@@ -515,6 +516,13 @@ func (b *bringing) notes() []string {
 		out = append(out, l.String())
 	}
 	out = append(out, b.left...)
+	if b.boxes.count > 0 {
+		kind := "in-cell check box"
+		if b.boxes.count > 1 {
+			kind = "in-cell check boxes"
+		}
+		out = append(out, fmt.Sprintf("%d %s at %s not brought: the copy shows the cell values instead", b.boxes.count, kind, b.boxes.where(b.own)))
+	}
 	for _, kind := range slices.Sorted(maps.Keys(b.apart)) {
 		at := b.apart[kind]
 		out = append(out, fmt.Sprintf("%s on %s %s not brought: #VALUE! stands there (%s)", countOf(len(at), kind), grid.QuoteSheet(b.own), map[bool]string{true: "is", false: "are"}[len(at) == 1], firstPlaces(at)))

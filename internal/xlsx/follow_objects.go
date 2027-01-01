@@ -162,13 +162,18 @@ func (w *follower) controlAnchors(t []byte) []byte {
 var (
 	shapeIdentity = regexp.MustCompile(`<(?:[\w.-]+:)?cNvPr\b[^>]*>`)
 	simpleDrawing = regexp.MustCompile(`<(?:[\w.-]+:)?(?:pic|sp)\b`)
-	linkedDrawing = regexp.MustCompile(`(?:compatExt|spid=|creationId|cameraTool|AlternateContent|\bmacro="[^"]+|\btextlink="[^"]+)`)
+	linkedDrawing = regexp.MustCompile(`(?:compatExt|spid=|cameraTool|AlternateContent|\bmacro="[^"]+|\btextlink="[^"]+)`)
+	// Excel puts a creation ID on ordinary pictures and shapes too. It
+	// belongs to the original. Remove only an extension holding it alone.
+	creationExt     = regexp.MustCompile(`<(?:[\w.-]+:)?ext\b[^>]*>\s*<(?:[\w.-]+:)?creationId\b[^>]*(?:/>|>\s*</(?:[\w.-]+:)?creationId>)\s*</(?:[\w.-]+:)?ext>`)
+	creationTag     = regexp.MustCompile(`<(?:[\w.-]+:)?creationId\b`)
+	emptyDrawingExt = regexp.MustCompile(`<(?:[\w.-]+:)?extLst\b[^>]*>\s*</(?:[\w.-]+:)?extLst>`)
 )
 
 // A plain picture or shape on the same sheet can reuse its media and
 // relationships, but needs its own shape identity. Never duplicate a
 // control's visual half without the control or a chart without its part.
-func copyDrawings(b []byte, o *objectEdit, report *objectReport) []byte {
+func copyDrawings(b []byte, o *objectEdit, report, fixed *objectReport) []byte {
 	used := map[string]bool{}
 	next := 1
 	for _, tag := range shapeIdentity.FindAll(b, -1) {
@@ -179,13 +184,25 @@ func copyDrawings(b []byte, o *objectEdit, report *objectReport) []byte {
 	return drawnAnchor.ReplaceAllFunc(b, func(el []byte) []byte {
 		at, mode := drawingPlace(el)
 		r := at.cells()
-		if mode == anchorFixed || !o.src.Contains(r.R1, r.C1) {
+		if !o.src.Contains(r.R1, r.C1) {
+			return el
+		}
+		if mode == anchorFixed {
+			fixed.left(r)
 			return el
 		}
 		tags := shapeIdentity.FindAll(el, 2)
 		if !o.carries(r) || len(tags) != 1 || !simpleDrawing.Match(el) || linkedDrawing.Match(el) {
 			report.left(r)
 			return el
+		}
+		template := el
+		if bytes.Contains(el, []byte("creationId")) {
+			template = emptyDrawingExt.ReplaceAll(creationExt.ReplaceAll(el, nil), nil)
+			if creationTag.Match(template) { // not safe to duplicate an ID in an unfamiliar extension
+				report.left(r)
+				return el
+			}
 		}
 		id, ok := attrOf(tags[0], "id")
 		name, named := attrOf(tags[0], "name")
@@ -209,7 +226,7 @@ func copyDrawings(b []byte, o *objectEdit, report *objectReport) []byte {
 			}
 			used[num], used[strings.ToLower(title)] = true, true
 			now := setAttrOf(setAttrOf(tags[0], "id", num), "name", title)
-			clone := bytes.Replace(el, tags[0], now, 1)
+			clone := bytes.Replace(template, tags[0], now, 1)
 			out = append(out, writeAnchor(clone, at.shifted(d.R1-o.src.R1, d.C1-o.src.C1))...)
 		}
 		return out
@@ -217,21 +234,37 @@ func copyDrawings(b []byte, o *objectEdit, report *objectReport) []byte {
 }
 
 type objectReport struct {
-	first grid.Range
-	count int
+	places []grid.Range
+	count  int
 }
 
 func (p *objectReport) left(r grid.Range) {
-	if p.count == 0 {
-		p.first = r
+	if p.count < 6 { // firstPlaces shows five, and whether there were more
+		p.places = append(p.places, r)
 	}
 	p.count++
 }
 
-func (p objectReport) say(sheet string, o *objectEdit, warnings *[]string) {
+func (p *objectReport) leftCell(row, col int) {
+	p.left(grid.Range{R1: row, C1: col, R2: row, C2: col})
+}
+
+func (p objectReport) where(sheet string) string {
+	var at []string
+	for _, r := range p.places {
+		at = append(at, grid.FormatRef(sheet, r))
+	}
+	return firstPlaces(at)
+}
+
+func (p objectReport) say(sheet, kind, why string, warnings *[]string) {
 	if p.count == 0 {
 		return
 	}
+	*warnings = append(*warnings, fmt.Sprintf("%s at %s stayed in place (%d left): %s; check it in Excel", plural(p.count, kind), p.where(sheet), p.count, why))
+}
+
+func (o *objectEdit) leftWhy() string {
 	why := "it crosses the edge of the range"
 	if o.rows != nil {
 		why = "it spans more than one sorted row or crosses the edge of the range"
@@ -240,14 +273,14 @@ func (p objectReport) say(sheet string, o *objectEdit, warnings *[]string) {
 	} else if o.copy {
 		why = "sheets copies only whole, plain pictures and shapes on the same sheet, not charts, linked objects or controls"
 	}
-	*warnings = append(*warnings, fmt.Sprintf("drawing at %s stayed in place (%d left): %s; check it in Excel", grid.FormatRef(sheet, p.first), p.count, why))
+	return why
 }
 
 func (w *follower) drawObjects(b []byte, o *objectEdit, warnings *[]string) []byte {
-	var p objectReport
+	var p, fixed objectReport
 	b = plainTags(b)
 	if o.copy {
-		b = copyDrawings(b, o, &p)
+		b = copyDrawings(b, o, &p, &fixed)
 	} else {
 		b = drawnAnchor.ReplaceAllFunc(b, func(el []byte) []byte {
 			at, mode := drawingPlace(el)
@@ -256,7 +289,11 @@ func (w *follower) drawObjects(b []byte, o *objectEdit, warnings *[]string) []by
 			// the drawing still on a line insertion. A true absolute
 			// anchor has no markers and is never visited here. Excel
 			// leaves an end marker on the next row even at offset zero.
-			if mode == anchorFixed && o.rows == nil || !o.src.Contains(r.R1, r.C1) {
+			if !o.src.Contains(r.R1, r.C1) {
+				return el
+			}
+			if mode == anchorFixed && o.rows == nil {
+				fixed.left(r)
 				return el
 			}
 			if !o.carries(r) || o.rows != nil && at[1][0][0] > at[0][0][0] {
@@ -266,7 +303,8 @@ func (w *follower) drawObjects(b []byte, o *objectEdit, warnings *[]string) []by
 			return writeAnchor(el, at.shifted(o.delta(r.R1)))
 		})
 	}
-	p.say(w.home, o, warnings)
+	p.say(w.home, "drawing", o.leftWhy(), warnings)
+	fixed.say(w.home, "fixed drawing", "set not to move or size with cells", warnings)
 	return b
 }
 
@@ -276,11 +314,10 @@ func (e *Editor) changeObjects(sheet string, o objectEdit) error {
 		return nil
 	}
 	if !o.clear {
-		before := len(e.warnings)
 		if err := e.moveDrawn(sheet, o.step()); err != nil {
 			return err
 		}
-		if (o.copy || o.across) && len(e.warnings) == before {
+		if o.copy || o.across {
 			e.checkOldDrawing(sheet, w, o)
 		}
 	}
@@ -291,11 +328,14 @@ func (e *Editor) changeObjects(sheet string, o objectEdit) error {
 			if p, parts, err := e.patches.openedPkg(); err == nil {
 				if b, err := p.readSized(parts[w.home]); err == nil {
 					_, tail := outsideCells(b)
+					var sparks objectReport
 					for _, m := range sparkOne.FindAll(w.tail(usualPrefixes(startOf(b), tail)), -1) {
 						if r, ok := sparkCell(m); ok && o.src.Contains(r.R1, r.C1) {
-							e.warnings = append(e.warnings, "sparkline at "+grid.FormatRef(sheet, r)+" not copied between sheets; copy it in Excel")
-							break
+							sparks.left(r)
 						}
+					}
+					if sparks.count > 0 {
+						e.warnings = append(e.warnings, plural(sparks.count, "sparkline")+" at "+sparks.where(sheet)+" not copied between sheets; copy in Excel")
 					}
 				}
 			}
@@ -310,6 +350,7 @@ func (e *Editor) changeObjects(sheet string, o objectEdit) error {
 // shape to say what cannot be copied. Read the anchor as it now stands,
 // since earlier commands in the same script can have shifted it.
 func (e *Editor) checkOldDrawing(sheet string, w *follower, o objectEdit) {
+	var controls, buttons objectReport
 	for _, r := range e.partRels(e.parts[sheet]) {
 		if !strings.HasSuffix(r.Type, "/vmlDrawing") {
 			continue
@@ -330,12 +371,18 @@ func (e *Editor) checkOldDrawing(sheet string, w *follower, o objectEdit) {
 				col, a := strconv.Atoi(strings.TrimSpace(pos[0]))
 				row, b := strconv.Atoi(strings.TrimSpace(pos[2]))
 				if a == nil && b == nil && o.src.Contains(row+1, col+1) {
-					e.warnings = append(e.warnings, "form control at "+grid.QuoteSheet(sheet)+"!"+grid.CellName(row+1, col+1)+" stayed in place; copy it or move it between sheets in Excel")
-					return
+					if typ := vmlObject.FindSubmatch(sh); typ != nil && strings.EqualFold(string(typ[1]), "Button") {
+						buttons.leftCell(row+1, col+1)
+					} else {
+						controls.leftCell(row+1, col+1)
+					}
 				}
 			}
 		}
 	}
+	const why = "sheets does not copy form controls or move them between sheets"
+	controls.say(sheet, "form control", why, &e.warnings)
+	buttons.say(sheet, "button", why, &e.warnings)
 }
 
 func sparkCell(el []byte) (grid.Range, bool) {

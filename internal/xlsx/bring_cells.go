@@ -249,6 +249,11 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 	}
 	was, _ := strconv.Atoi(tag.get("s"))
 	style := b.styleAt(row, col, was)
+	// The style merge drops workbook-local extensions, including the
+	// connection to the check box in the source feature property bag.
+	if b.styles.src.boxes[was] && !b.styles.dst.boxes[style] {
+		b.boxes.leftCell(row, col)
+	}
 	open := func(typ string) {
 		out.WriteString(`<c r="` + grid.CellName(row, col) + `"`)
 		if ph := tag.get("ph"); ph != "" {
