@@ -139,10 +139,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   program saved in that moment is seen and put back; tests get in between with `between`.
   On macOS use `/bin/chmod +a` and `/bin/ls -le` to test inherited ACLs on a
   temporary folder. GNU tools on PATH lack these options. Test with a separate
+  TMPDIR since a rename carries the original directory's access rights.
   Remove test ACLs with `/bin/chmod -N` before cleanup. For disk images,
   confirm the mounted format with `diskutil info` (a small MS-DOS image
   may be FAT16). A 1 GB sparse MS-DOS image exercised FAT32.
-  TMPDIR since a rename carries the original directory's access rights.
 - **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
   (`leader.rows`): a second reader took other rows for them. A blank line is a row.
 - **A value that goes from one place to another** is what it was, or the command says so:
