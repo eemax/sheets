@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 		step = func(place string) {
 			if place == at {
 				syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				select {} // this thread may go on for a moment before the signal ends it
 			}
 		}
 		if at == "full" {
