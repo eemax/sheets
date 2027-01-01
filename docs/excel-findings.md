@@ -794,7 +794,7 @@ use; the web's is beside it in the recorded files.
 - **Only an English Excel was asked.** Here `="Öl"<"Zebra"` is TRUE.
   Swedish puts å, ä and ö after z. A result depending on that choice is unknown.
   A sort is given the language (`sheets sort --language sv`); its order is that of macOS,
-  which Excel on the Mac goes by, and was not asked of Excel itself.
+  which Excel on the Mac is taken to go by. Excel itself was not asked.
 - **DATE with a year from 10000 on**, and months that bring it back: #NUM! on
   desktop, a date on the web.
 - **CHAR and CODE above 127:** the Mac's own character set against Windows'

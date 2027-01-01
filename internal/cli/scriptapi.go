@@ -1115,6 +1115,19 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 		}
 		keys = append(keys, book.SortKey{Col: col, Desc: desc, Language: lang})
 	}
+	// One language is the whole sort's, as on the command line: a field that gives none goes
+	// by that of the first that does.
+	for _, key := range keys {
+		if key.Language == "" {
+			continue
+		}
+		for i := range keys {
+			if keys[i].Language == "" {
+				keys[i].Language = key.Language
+			}
+		}
+		break
+	}
 	name := ss.sheetName(rg.sheet)
 	sh := ss.sheet(rg.sheet)
 	for _, key := range keys {

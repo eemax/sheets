@@ -327,8 +327,9 @@ letters.
 
 --language has text go by an alphabet: in sv (Swedish) Å, Ä, Ö come after Z,
 in da and nb (Danish, Norwegian) Æ, Ø, Å, with aa as Å. In all three W
-follows V, Ü goes with Y and É with E, as in Excel on a Mac (on Windows it
-may mix W with V in Swedish, and keep aa an A in Norwegian). en is the order
+follows V, Ü goes with Y and É with E. That is macOS's order; Excel's own
+was not compared (on Windows it may mix W with V in Swedish, and keep aa an
+A in Norwegian). en is the order
 without it, where accents don't count but to break a tie.
 
 Whole rows of the target move, with their formats, notes and links.

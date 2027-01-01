@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -29,7 +30,7 @@ type SortKey struct {
 }
 
 // alphabets are the languages a sort knows the order of. Unicode's tables (CLDR) give it, as
-// macOS and so Excel on the Mac have it: in Swedish Å, Ä, Ö after Z, Æ as Ä and Ø as Ö; in Danish
+// macOS has it, which Excel on the Mac is taken to go by (Excel itself was not asked): in Swedish Å, Ä, Ö after Z, Æ as Ä and Ø as Ö; in Danish
 // and Norwegian Æ, Ø, Å, with Ä as Æ, Ö as Ø and aa as Å; in the three Ü as Y, É as E, and W a
 // letter after V. Windows is known to differ in two: it has had W among the V's in Swedish, and
 // takes aa for two letters in Norwegian. The library has no table for nb: nn has the same letters.
@@ -37,10 +38,16 @@ var alphabets = map[string]language.Tag{
 	"": language.Und, "en": language.English, "sv": language.Swedish, "da": language.Danish, "nb": language.MustParse("nn"),
 }
 
+// localeWords is a language, with a script (Latn) and a country if need be.
+var localeWords = regexp.MustCompile(`^[A-Za-z]{2}(?:[-_][A-Za-z]{4})?(?:[-_](?:[A-Za-z]{2}|[0-9]{3}))?$`)
+
 // SortLanguage reads a language given for a sort: sv, da, nb or en, as it is or with a
 // country (sv-SE); no and nn are nb's order too. "" stays "".
 func SortLanguage(word string) (string, error) {
-	lang, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(word)), "_", "-"), "-")
+	lang, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(word), "_", "-"), "-")
+	if word != "" && !localeWords.MatchString(word) {
+		lang = "?"
+	}
 	if lang == "no" || lang == "nn" {
 		lang = "nb"
 	}
@@ -72,12 +79,19 @@ type sortValue struct {
 type sortValues struct {
 	coll *collate.Collator
 	buf  collate.Buffer
+	same *strings.Replacer // letters the language's table does not know for one
 	// keys are the texts' met so far: a column often holds few.
 	keys map[string][]byte
 }
 
 func newSortValues(lang string) *sortValues {
-	return &sortValues{coll: collate.New(alphabets[lang], collate.IgnoreCase, collate.IgnoreWidth), keys: map[string][]byte{}}
+	o := &sortValues{coll: collate.New(alphabets[lang], collate.IgnoreCase, collate.IgnoreWidth), keys: map[string][]byte{}}
+	if lang == "da" || lang == "nb" {
+		// The tables have aa, Aa and AA as Å, and leave out aA and the wide ones. Case and
+		// width do not count, so each A may as well be an a.
+		o.same = strings.NewReplacer("A", "a", "Ａ", "a", "ａ", "a")
+	}
+	return o
 }
 
 // of is a cell's; nil is a blank.
@@ -91,7 +105,11 @@ func (o *sortValues) of(c *grid.Cell) sortValue {
 	case grid.Text:
 		k, ok := o.keys[c.Text]
 		if !ok {
-			k = append([]byte{}, o.coll.KeyFromString(&o.buf, c.Text)...)
+			text := c.Text
+			if o.same != nil {
+				text = o.same.Replace(text)
+			}
+			k = append([]byte{}, o.coll.KeyFromString(&o.buf, text)...)
 			o.buf.Reset()
 			o.keys[c.Text] = k
 		}

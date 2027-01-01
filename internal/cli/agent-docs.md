@@ -551,7 +551,8 @@ naming a table that does not exist is refused.
 - `sort` moves only the selected columns, formats and notes included.
   Check for adjoining columns left behind. Blanks sort last. Give
   `--language sv` (`da`, `nb`, `en`) for that alphabet: Å, Ä, Ö after Z. In a
-  script: `sort.apply([{key: 0, language: "sv"}])`. Formulas reading another
+  script: `sort.apply([{key: 0, language: "sv"}])`, which then counts for
+  every field that gives none. Formulas reading another
   row by position can prevent a sort.
 - `fill` goes on as Excel's fill handle does, from the first cells of the range,
   or the one or two values given: months, weekdays, quarters, `Week 1`, dates,

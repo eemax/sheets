@@ -87,9 +87,12 @@ func TestOrderInIsAPermutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if len(got) != rows {
+				t.Fatalf("%s: %d of %d rows", lang, len(got), rows)
+			}
 			slices.Sort(got)
 			for i, row := range got {
-				if row != i+2 || len(got) != rows {
+				if row != i+2 {
 					t.Fatalf("%s: %v of %d rows", lang, got, rows)
 				}
 			}

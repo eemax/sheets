@@ -15,7 +15,7 @@ exec sheets do batch.xlsx 'sort Data Name --language sv'
 exec sheets read batch.xlsx Data!A1:B8
 cmp stdout swedish.txt
 exec sheets script script.xlsx -e 'function main(workbook: ExcelScript.Workbook) { workbook.getWorksheet("Data")!.getRange("A1:B8").getSort().apply([{ key: 0, language: "sv" }], false, true); }'
-! stderr 'language'
+! stdout 'note:|warning:|language'
 exec sheets read script.xlsx Data!A1:B8
 cmp stdout swedish.txt
 ! exec sheets script script.xlsx -e 'workbook.getWorksheet("Data").getRange("A1:B8").getSort().apply([{ key: 0, language: "tlh" }], false, true)'
@@ -24,9 +24,18 @@ exec sheets sort danish.xlsx Data Name --language da
 exec sheets read danish.xlsx Data!A1:B8
 cmp stdout danish.txt
 exec sheets undo danish.xlsx
-exec sheets diff danish.xlsx before.xlsx
+exec sheets diff danish.xlsx before.xlsx --exit-code
 ! exec sheets sort danish.xlsx Data Name --language de
 stderr 'no language "de" to sort by: give sv \(Swedish\), da \(Danish\), nb \(Norwegian\) or en'
+! exec sheets sort danish.xlsx Data Name --language sv---bad
+stderr 'no language "sv---bad"'
+
+# In a script one language is the whole sort's: the key that gives none goes by it too.
+exec sheets write two.xlsx Data!A1 -i two.tsv --from tsv
+exec sheets script two.xlsx -e 'workbook.getWorksheet("Data").getRange("A1:B4").getSort().apply([{ key: 0, language: "sv" }, { key: 1 }], false, true)'
+! stdout 'note:|warning:'
+exec sheets read two.xlsx Data!B2:B4
+cmp stdout two.txt
 
 exec sheets convert names.tsv names.csv
 exec sheets sort names.csv names Name --language sv
@@ -41,6 +50,17 @@ Zed	4
 Wilma	5
 Ärla	6
 Vera	7
+-- two.tsv --
+Key	Name
+k	Åsa
+k	Zed
+k	Anna
+-- two.txt --
+Data!B2:B4
+	B
+2	Anna
+3	Zed
+4	Åsa
 -- swedish.txt --
 Data!A1:B8
 	A	B

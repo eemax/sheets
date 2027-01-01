@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -68,14 +69,51 @@ func TestSortLanguages(t *testing.T) {
 }
 
 func TestSortLanguage(t *testing.T) {
-	for word, want := range map[string]string{"": "", "sv": "sv", "SV": "sv", "sv-SE": "sv", "sv_FI": "sv", "no": "nb", "nn-NO": "nb", "nb": "nb", "da-DK": "da", "en-GB": "en"} {
+	for word, want := range map[string]string{"": "", "sv": "sv", "SV": "sv", "sv-SE": "sv", "sv_FI": "sv", "no": "nb", "nn-NO": "nb", "nb": "nb", "da-DK": "da", "en-GB": "en", "nb-Latn-NO": "nb", "en-150": "en"} {
 		if got, err := SortLanguage(word); err != nil || got != want {
 			t.Errorf("%q is %q, %v", word, got, err)
 		}
 	}
-	for _, word := range []string{"de", "svenska", "-", " ", "s", "xx-sv"} {
+	for _, word := range []string{"de", "svenska", "-", " ", "s", "xx-sv", "sv---bad", "sv-", "sv-S", "sv-Swe", "sv-SE-x", "sv SE", "sv-SE.UTF-8", "da\n"} {
 		if got, err := SortLanguage(word); err == nil {
 			t.Errorf("%q is taken for %q", word, got)
+		}
+	}
+}
+
+// Case and width do not count, in any language and for any two letters beside each other, some
+// of which a language takes for one: aa is Å in Danish and Norwegian however it is written.
+func TestSortLanguageCaseAndWidth(t *testing.T) {
+	letters := []rune("abcdefghijklmnopqrstuvwxyzåäæöøüéðþœđ'-1")
+	wide := func(r rune) rune {
+		if r > ' ' && r < 0x7f {
+			return r + 0xfee0
+		}
+		return r
+	}
+	for lang := range alphabets {
+		o := newSortValues(lang)
+		key := func(s string) string { return string(o.of(&grid.Cell{Kind: grid.Text, Text: s}).key) }
+		for _, a := range letters {
+			for _, b := range letters {
+				want := key("x" + string([]rune{a, b}) + "y")
+				A, B := unicode.ToUpper(a), unicode.ToUpper(b)
+				for _, pair := range [][]rune{{a, B}, {A, b}, {A, B}, {wide(a), b}, {a, wide(b)}, {wide(A), wide(b)}, {wide(a), wide(B)}} {
+					if key("x"+string(pair)+"y") != want {
+						t.Errorf("%q: %s goes elsewhere than %s", lang, string(pair), string([]rune{a, b}))
+					}
+				}
+			}
+		}
+	}
+	for _, lang := range []string{"da", "nb"} {
+		o := newSortValues(lang)
+		of := func(s string) sortValue { return o.of(&grid.Cell{Kind: grid.Text, Text: s}) }
+		for _, aa := range []string{"aa", "aA", "Aa", "AA", "ａａ", "Ａa", "aＡ"} {
+			z, x := of("Zed"), of(aa)
+			if compareSort(&z, &x) >= 0 {
+				t.Errorf("%s: %s is not after Z", lang, aa)
+			}
 		}
 	}
 }
