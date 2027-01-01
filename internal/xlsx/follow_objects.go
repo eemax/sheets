@@ -356,7 +356,9 @@ func (e *Editor) checkOldDrawing(sheet string, w *follower, o objectEdit) {
 			continue
 		}
 		if raw, ok := e.f.beside().Pkg.Load(r.Target); ok {
-			for _, sh := range noteShape.FindAll(w.controls(raw.([]byte)), -1) {
+			vml := w.controls(raw.([]byte))
+			for i, j := range shapeSpans(vml) {
+				sh := vml[i:j]
 				if noteType.Match(sh) {
 					continue
 				}

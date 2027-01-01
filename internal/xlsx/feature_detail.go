@@ -99,7 +99,9 @@ func (p *pkg) legacyFeatures(sheet, part string, fs []Feature) []Feature {
 			continue
 		}
 		looks := map[string]string{}
-		for _, sh := range noteShape.FindAll(canonicalVML(raw), -1) {
+		vml := canonicalVML(raw)
+		for i, j := range shapeSpans(vml) {
+			sh := vml[i:j]
 			typ := vmlObject.FindSubmatch(sh)
 			if typ == nil {
 				continue
