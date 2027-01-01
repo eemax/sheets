@@ -826,6 +826,12 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 			return res.v, res.err == nil
 		}
 		v, _ := book.Cell(sheet, r, c)
+		if v.Kind == engine.Error && v.Str == engine.ErrUnsupported {
+			// An unknown is not an Excel error to skip in COUNT. Only a
+			// picture is known to be filled, so let COUNTA see its kind.
+			raw := wb.Sheet(sheet).Get(r, c)
+			return raw, raw.Kind == grid.Picture
+		}
 		return calcToCell(v), true
 	})
 	return book, plan, nil

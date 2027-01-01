@@ -882,6 +882,7 @@ type aggScan struct {
 	low, high float64
 	n, filled int        // numbers; cells holding anything
 	err       *grid.Cell // the first error, in reading order
+	picture   bool       // filled for COUNTA, unknown otherwise
 }
 
 // extend reads on to the last row of rg; false when a value is unknown.
@@ -889,16 +890,19 @@ func (sc *aggScan) extend(rg grid.Range, value func(r, c int) (grid.Cell, bool))
 	for r := sc.r2 + 1; r <= rg.R2; r++ {
 		for c := rg.C1; c <= rg.C2; c++ {
 			v, ok := value(r, c)
-			if !ok {
+			if !ok || v.Pending {
 				return false
 			}
 			switch v.Kind {
+			case grid.Empty:
+				continue
+			case grid.Picture:
+				sc.picture = true
 			case grid.Error:
 				if sc.err == nil {
 					e := v
 					sc.err = &e
 				}
-				sc.filled++
 			case grid.Number:
 				if sc.n == 0 || v.Num < sc.low {
 					sc.low = v.Num
@@ -909,10 +913,11 @@ func (sc *aggScan) extend(rg grid.Range, value func(r, c int) (grid.Cell, bool))
 				sc.was, sc.last = sc.sum, v.Num
 				sc.sum += v.Num
 				sc.n++
-				sc.filled++
 			case grid.Text, grid.Bool:
-				sc.filled++
+			default:
+				return false
 			}
+			sc.filled++
 		}
 		sc.r2 = r
 	}
@@ -936,11 +941,15 @@ func (sc *aggScan) add(o *aggScan, fn string) {
 	sc.was, sc.last = o.was, o.last // of the one range a sum is given
 	sc.n += o.n
 	sc.filled += o.filled
+	sc.picture = sc.picture || o.picture
 }
 
 // result is the aggregate's value, as Excel gives it: errors pass COUNT
 // by and count for COUNTA; the others give the first.
 func (sc *aggScan) result(fn string) (grid.Cell, bool) {
+	if sc.picture && fn != "COUNTA" {
+		return grid.Cell{}, false // let the engine say why the result is unknown
+	}
 	if sc.err != nil && fn != "COUNT" && fn != "COUNTA" {
 		return *sc.err, true
 	}

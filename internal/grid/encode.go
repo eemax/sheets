@@ -23,6 +23,7 @@ type header struct {
 	Formats                       []Format
 	Date1904                      bool
 	PrecisionAsDisplayed, Iterate bool
+	Late                          bool
 	Styled                        int
 	Told                          []string
 	OpenQuote                     int
@@ -76,7 +77,8 @@ func (w *Workbook) MarshalBinary() ([]byte, error) {
 // WriteBinary writes what MarshalBinary gives, a piece at a time: a large
 // workbook is not held once more to be written.
 func (w *Workbook) WriteBinary(to io.Writer) error {
-	h := header{ChartSheets: w.ChartSheets, PrecisionAsDisplayed: w.PrecisionAsDisplayed, Iterate: w.Iterate, Format: w.Format, Names: w.Names, Formats: w.Formats, Date1904: w.Date1904, Styled: w.Styled, Told: w.Told, OpenQuote: w.OpenQuote}
+	h := header{ChartSheets: w.ChartSheets, PrecisionAsDisplayed: w.PrecisionAsDisplayed, Iterate: w.Iterate, Late: w.Late,
+		Format: w.Format, Names: w.Names, Formats: w.Formats, Date1904: w.Date1904, Styled: w.Styled, Told: w.Told, OpenQuote: w.OpenQuote}
 	strs := map[string]uint64{}
 	var table []string
 	index := func(s string) {
@@ -305,7 +307,7 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 		return errCorrupt
 	}
 	w.ChartSheets = h.ChartSheets
-	w.PrecisionAsDisplayed, w.Iterate = h.PrecisionAsDisplayed, h.Iterate
+	w.PrecisionAsDisplayed, w.Iterate, w.Late = h.PrecisionAsDisplayed, h.Iterate, h.Late
 	w.Format, w.Names, w.Formats, w.Date1904, w.Styled, w.Told, w.OpenQuote, w.Sheets = h.Format, h.Names, h.Formats, h.Date1904, h.Styled, h.Told, h.OpenQuote, sheets
 	return nil
 }
