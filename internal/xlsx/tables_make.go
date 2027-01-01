@@ -101,17 +101,65 @@ func (e *Editor) checkTableName(name string, own int) error {
 
 // mergesReaching are a sheet's merged cells that touch r.
 func (e *Editor) mergesReaching(sheet string, r grid.Range) ([]grid.Range, error) {
-	ms, err := e.f.GetMergeCells(sheet)
+	ws, err := e.worksheet(sheet)
 	if err != nil {
 		return nil, err
 	}
+	// GetMergeCells first checks each merge against every other merge.
+	ms := ws.FieldByName("MergeCells")
+	if ms.IsNil() {
+		return nil, nil
+	}
+	list := ms.Elem().FieldByName("Cells")
 	var out []grid.Range
-	for _, m := range ms {
-		if mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && !mr.Intersect(r).Empty() {
+	for i := range list.Len() {
+		mr, err := grid.ParseRange(list.Index(i).Elem().FieldByName("Ref").String())
+		if err != nil {
+			return nil, err
+		}
+		if !mr.Intersect(r).Empty() {
 			out = append(out, mr)
 		}
 	}
 	return out, nil
+}
+
+// Unmerge the table's cells in one pass. UnmergeCell would test every
+// pair of remaining merges after each one.
+func (e *Editor) unmergeTable(sheet string, merged []grid.Range) error {
+	ws, err := e.worksheet(sheet)
+	if err != nil {
+		return err
+	}
+	taken := make(map[grid.Range]bool, len(merged))
+	for _, r := range merged {
+		taken[r] = true
+	}
+	ms := ws.FieldByName("MergeCells")
+	list := ms.Elem().FieldByName("Cells")
+	n := 0
+	for i := range list.Len() {
+		m := list.Index(i)
+		r, err := grid.ParseRange(m.Elem().FieldByName("Ref").String())
+		if err != nil {
+			return err
+		}
+		if !taken[r] {
+			list.Index(n).Set(m)
+			n++
+		}
+	}
+	if n == 0 {
+		ms.SetZero()
+	} else {
+		list.SetLen(n)
+		ms.Elem().FieldByName("Count").SetInt(int64(n))
+	}
+	if s := e.f.on(sheet); s != nil {
+		s.mergesKnown = false
+	}
+	e.mergesChanged(sheet, merged...)
+	return nil
 }
 
 // checkTableCells refuses cells an Excel table cannot take in.
@@ -226,15 +274,13 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 	if err := e.unshareSheet(sheet); err != nil {
 		return res, err
 	}
-	for _, m := range merged {
-		if err := e.f.UnmergeCell(sheet, grid.CellName(m.R1, m.C1), grid.CellName(m.R2, m.C2)); err != nil {
+	if len(merged) > 0 {
+		if err := e.unmergeTable(sheet, merged); err != nil {
 			return res, err
 		}
-		res.Unmerged = append(res.Unmerged, m.String())
-	}
-	if len(merged) > 0 {
-		e.dropMerges()
-		e.mergesChanged(sheet, merged...)
+		for _, m := range merged {
+			res.Unmerged = append(res.Unmerged, m.String())
+		}
 	}
 	if filter != "" {
 		if err := e.filter(sheet, nil); err != nil {

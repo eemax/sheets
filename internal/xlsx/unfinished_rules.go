@@ -328,22 +328,31 @@ func (f *finisher) refused() {
 				rules = append(rules, &rule{lineRule: r, on: sqrefRanges(r.where)})
 			}
 		}
+		// One dropdown per row need not mean testing each cell against
+		// all of them. As before, take the first in file order on overlap.
+		index := newDepIndex()
+		for i, r := range rules {
+			for _, area := range r.on {
+				index.add(i, "", area)
+			}
+		}
+		index.ready()
 		for _, c := range by[name] {
-			for _, r := range rules {
-				if !slices.ContainsFunc(r.on, func(x grid.Range) bool { return x.Contains(c.Row, c.Col) }) {
-					continue
-				}
-				v := s.cell(c.Row, c.Col)
-				if v.blank() || v.formula != "" {
-					break
-				}
-				if r.takes == nil {
-					r.takes = f.taker(s, r.lineRule, r.on[0])
-				}
-				if ok, known := r.takes(c.Row, c.Col, v); known && !ok {
-					r.cells, r.vals = append(r.cells, c), append(r.vals, v)
-				}
-				break
+			first := len(rules)
+			index.readersOf(cellKey{"", c.Row, c.Col}, func(i int) { first = min(first, i) })
+			if first == len(rules) {
+				continue
+			}
+			r := rules[first]
+			v := s.cell(c.Row, c.Col)
+			if v.blank() || v.formula != "" {
+				continue
+			}
+			if r.takes == nil {
+				r.takes = f.taker(s, r.lineRule, r.on[0])
+			}
+			if ok, known := r.takes(c.Row, c.Col, v); known && !ok {
+				r.cells, r.vals = append(r.cells, c), append(r.vals, v)
 			}
 		}
 		for _, r := range rules {

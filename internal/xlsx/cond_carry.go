@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -200,17 +199,23 @@ func (e *Editor) carryConds(was *condSection, c condCarry) (func() error, error)
 
 	sec := e.condsOf(c.to)
 	ids := e.freshCondIDs()
+	// Keep the first matching element, just as a search from the start
+	// would. Joining cells changes the range, never the indexed body.
+	first := [2]map[string]int{}
+	if same {
+		for i, list := range [][][]byte{sec.blocks, sec.ext} {
+			first[i] = make(map[string]int, len(list))
+			for j := len(list) - 1; j >= 0; j-- {
+				first[i][string(ruleBody(list[j]))] = j
+			}
+		}
+	}
 	for _, p := range puts {
-		list := &sec.blocks
+		list, index := &sec.blocks, first[0]
 		if p.ext {
-			list = &sec.ext
+			list, index = &sec.ext, first[1]
 		}
-		body := ruleBody(p.el)
-		at := -1
-		if same {
-			at = slices.IndexFunc(*list, func(el []byte) bool { return bytes.Equal(ruleBody(el), body) })
-		}
-		if at >= 0 {
+		if at, found := index[string(ruleBody(p.el))]; found {
 			// Only where they touch: bars apart have a scale of their own.
 			rs := sqrefRanges(condSqref((*list)[at]))
 			if !slices.ContainsFunc(p.cells, func(x grid.Range) bool { return len(without(x, rs, true)) > 0 }) {
@@ -228,7 +233,14 @@ func (e *Editor) carryConds(was *condSection, c condCarry) (func() error, error)
 			}
 		}
 		cells := joinRanges(p.cells)
-		*list = append(*list, ids(withSqref(p.el, func(string) string { return sqrefOfRanges(cells) })))
+		el := ids(withSqref(p.el, func(string) string { return sqrefOfRanges(cells) }))
+		if same {
+			key := string(ruleBody(el))
+			if _, found := index[key]; !found {
+				index[key] = len(*list)
+			}
+		}
+		*list = append(*list, el)
 		for _, args := range p.args {
 			parted = append(parted, &partedRecord{Record: Record{Kind: "cond", Sheet: c.to, Areas: cells, Args: args}})
 		}
@@ -543,7 +555,29 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 	if err != nil {
 		return err
 	}
-	joined := false
+	// Index by everything except the ranges. Excelize gives matching
+	// prompts and error messages different pointers: intern their text,
+	// keeping an absent attribute distinct from an empty one.
+	text := map[string]*string{}
+	key := func(d excelize.DataValidation) excelize.DataValidation {
+		d.Sqref = ""
+		for _, field := range []**string{&d.Error, &d.ErrorStyle, &d.ErrorTitle, &d.Prompt, &d.PromptTitle} {
+			if p := *field; p != nil {
+				if text[*p] == nil {
+					text[*p] = p
+				}
+				*field = text[*p]
+			}
+		}
+		return d
+	}
+	byRule := make(map[excelize.DataValidation][]int, len(now))
+	for i, dv := range now {
+		k := key(*dv)
+		byRule[k] = append(byRule[k], i)
+	}
+	joined := map[int][]grid.Range{}
+	before := len(now)
 	for _, dv := range dvs {
 		areas := sqrefRanges(dv.Sqref)
 		var cells []grid.Range
@@ -561,32 +595,29 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 		c := *dv
 		c.Formula1 = escapeXML(formula.Shift(unescapeXML(dv.Formula1), dr, dc))
 		c.Formula2 = escapeXML(formula.Shift(unescapeXML(dv.Formula2), dr, dc))
-		says := func(d excelize.DataValidation) excelize.DataValidation { d.Sqref = ""; return d }
-		if i := slices.IndexFunc(now, func(o *excelize.DataValidation) bool {
-			if !reflect.DeepEqual(says(*o), says(c)) {
-				return false
-			}
-			first, err := firstRange(o.Sqref)
+		k := key(c)
+		if j := slices.IndexFunc(byRule[k], func(i int) bool {
+			first, err := firstRange(now[i].Sqref)
 			return err == nil && sameAt(dvFormulas(&c), [2]int{first.R1, first.C1}, [2]int{cells[0].R1, cells[0].C1})
-		}); i >= 0 {
-			now[i].Sqref, joined = sqrefOfRanges(joinRanges(append(sqrefRanges(now[i].Sqref), cells...))), true
+		}); j >= 0 {
+			i := byRule[k][j]
+			joined[i] = append(joined[i], cells...)
 			continue
 		}
 		c.Sqref = sqrefOfRanges(joinRanges(cells))
+		byRule[k] = append(byRule[k], len(now))
 		now = append(now, &c)
-		if !joined {
-			if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
-				return err
-			}
+	}
+	if len(joined) > 0 {
+		for i, cells := range joined {
+			now[i].Sqref = sqrefOfRanges(joinRanges(append(sqrefRanges(now[i].Sqref), cells...)))
 		}
+		if err := e.f.beside().DeleteDataValidation(sheet); err != nil {
+			return err
+		}
+		before = 0
 	}
-	if !joined {
-		return nil
-	}
-	if err := e.f.beside().DeleteDataValidation(sheet); err != nil {
-		return err
-	}
-	for _, dv := range now {
+	for _, dv := range now[before:] {
 		if err := e.f.beside().AddDataValidation(sheet, dv); err != nil {
 			return err
 		}
