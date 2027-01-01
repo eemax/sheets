@@ -73,6 +73,11 @@ func (r *report) sortedFeatures() {
 		if !ok || m == nil || !m.movedAt(row, col) {
 			continue
 		}
+		// A permutation inferred from values cannot tell us that a
+		// floating object beside the data was included in the sort.
+		if sh := r.A.wb.Sheet(f.Sheet); sh == nil || !r.usedOf(sh).Contains(row, col) {
+			continue
+		}
 		if next := m.rowOf(row, col); next > 0 {
 			if c := m.col[col]; c > 0 {
 				col = c
