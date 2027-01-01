@@ -384,3 +384,70 @@ func (p *pkg) cellFeatures(sheet, part string, rich map[int]grid.Cell, boxes map
 	})
 	return
 }
+
+// InfoFeatures gives info the kinds present without requesting a file.
+// Typed cells leave the drawings and other non-cell parts alone. A thin
+// edit has those parts already, but its rows are only in memory.
+func InfoFeatures(file string, wb *grid.Workbook) ([]Feature, Protection, error) {
+	st, _ := HeldState(file)
+	base := st
+	for base != nil {
+		base.mu.Lock()
+		q := base.quick
+		base.mu.Unlock()
+		if q == nil {
+			break
+		}
+		base = q.prev
+	}
+	var data []byte
+	var err error
+	if base == nil {
+		data, err = readFile(file)
+	} else {
+		data, _, err = base.side()
+	}
+	if err != nil {
+		return nil, Protection{}, err
+	}
+	u := Unpack(data)
+	fs, _, err := u.FeaturesWithin(0)
+	if err != nil || base == nil || base == st && !base.Unwritten() {
+		return fs, u.Protection(), err
+	}
+	o, err := openPackage(data)
+	if err != nil {
+		return nil, Protection{}, err
+	}
+	if o.rel(richValueType) != "" {
+		fs = slices.DeleteFunc(fs, func(f Feature) bool { return f.Kind == FeatureCellPicture })
+		for _, sh := range wb.Sheets {
+			for row := 1; row <= sh.Rows(); row++ {
+				work.Poll()
+				if slices.ContainsFunc(sh.Row(row), func(c grid.Cell) bool { return c.Kind == grid.Picture }) {
+					fs = append(fs, Feature{Kind: FeatureCellPicture})
+					break
+				}
+			}
+		}
+	}
+	if boxes := o.p.checkStyles(o.rels); len(boxes) > 0 && base.Unwritten() {
+		_, lays, err := st.laid()
+		if err != nil {
+			return nil, Protection{}, err
+		}
+		for _, l := range lays {
+			if l.looks == nil {
+				continue
+			}
+			for _, row := range l.looks.rows {
+				work.Poll()
+				if slices.ContainsFunc(row.cells, func(id int32) bool { return boxes[int(id)] }) {
+					fs = append(fs, Feature{Kind: FeatureControl, What: "check box"})
+					return fs, u.Protection(), nil
+				}
+			}
+		}
+	}
+	return fs, u.Protection(), nil
+}

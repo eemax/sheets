@@ -22,6 +22,11 @@ func TestHeldCellPicture(t *testing.T) {
 	for _, step := range [][]string{{"rows", "insert", "D!2"}, {"cols", "insert", "D!A"}, {"clear", "D!B3"}, {"style", "D!B4", "bold"}, {"copy", "D!B4", "D!D4", "--values"}, {"move", "D!D4", "D!F4"}, {"cols", "delete", "D!B"}} {
 		w = run(t, w, step...).After
 	}
+	before := w.state.Written()
+	info, err := w.Run(Cmd("info"))
+	if err != nil || !strings.Contains(info.Said[0].Text, "pictures in cells") || w.state.Written() != before {
+		t.Fatalf("info lost the picture or wrote the file: %v, %v", info, err)
+	}
 	if got := w.Cell(Place{"D", 4, 5}); got != original {
 		t.Errorf("held version: %+v", got)
 	}

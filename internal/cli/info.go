@@ -105,9 +105,7 @@ func (a *app) infoCmd() *cobra.Command {
 			res := infoResult{File: args[0], Format: wb.Format, Styled: wb.Styled}
 			if wb.Format == "xlsx" {
 				res.ChartSheets = wb.ChartSheets
-				if data, err := xlsx.PeekBeside(args[0]); err == nil {
-					res.Features = overview(xlsx.Unpack(data))
-				}
+				res.Features = overview(args[0], wb)
 			}
 			if wb.Size < 0 && !a.held { // a script's, which writes it at its end
 				data, _ := xlsx.ReadFile(args[0])
@@ -391,8 +389,8 @@ func listRuns(runs []string) string {
 
 // The same parts that appear in the change report warn a reader what is
 // in a workbook before choosing an edit. No need to enumerate its rules.
-func overview(u *xlsx.Unpacked) []string {
-	fs, _, err := u.FeaturesWithin(0)
+func overview(file string, wb *grid.Workbook) []string {
+	fs, locks, err := xlsx.InfoFeatures(file, wb)
 	if err != nil {
 		return []string{"could not list features: " + err.Error()}
 	}
@@ -423,7 +421,6 @@ func overview(u *xlsx.Unpacked) []string {
 			}
 		}
 	}
-	locks := u.Protection()
 	seen["workbook protection"] = locks.Structure
 	seen["sheet protection"] = len(locks.Sheets) > 0
 	var out []string
