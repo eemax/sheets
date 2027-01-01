@@ -397,7 +397,9 @@ func (s *thinSheet) format(fmts []uint16) {
 		return
 	}
 	s.restyled = false
-	s.eachRow(min(len(s.own), s.sh.Rows()), ownCellsOf|ownLooksOf, func(from, to int) {
+	// OwnRow replaces an entry in the list. Detach the list once
+	// before workers read or write it, even on disjoint rows.
+	s.eachRow(min(len(s.own), s.sh.Rows()), ownCellsOf|ownLooksOf, s.sh.OwnList, func(from, to int) {
 		for i := from; i < to; i++ {
 			if s.own[i]&(ownCellsOf|ownLooksOf) == 0 {
 				continue
@@ -428,8 +430,9 @@ func (s *thinSheet) format(fmts []uint16) {
 
 // eachRow has work go over the rows from 0 to n of which some have one of the marks what:
 // one by one where they are few, for starting work beside takes longer then, and otherwise
-// all of them, in parts.
-func (s *thinSheet) eachRow(n int, what uint8, work func(from, to int)) {
+// all of them, in parts. Only the latter needs preparation. A few cells
+// made bold should not cause a copy of the entire list of rows.
+func (s *thinSheet) eachRow(n int, what uint8, beforeSplit func(), work func(from, to int)) {
 	const few = 512
 	at := make([]int, 0, few)
 	for i, own := range s.own[:min(n, len(s.own))] {
@@ -437,6 +440,9 @@ func (s *thinSheet) eachRow(n int, what uint8, work func(from, to int)) {
 			continue
 		}
 		if len(at) == few {
+			if beforeSplit != nil {
+				beforeSplit()
+			}
 			sideBySideIn(n, 2048, work)
 			return
 		}
@@ -491,7 +497,7 @@ func (s *thinSheet) kept() []lineLook {
 	if s.loaded && (s.touched || !s.clean) {
 		each := func(work func(from, to int)) { sideBySideIn(len(rows), 4096, work) }
 		if s.clean && !s.moved { // the others are as the version before had them
-			each = func(work func(from, to int)) { s.eachRow(len(rows), changedOf, work) }
+			each = func(work func(from, to int)) { s.eachRow(len(rows), changedOf, nil, work) }
 		}
 		each(func(from, to int) {
 			lines := &lineStyles{}
