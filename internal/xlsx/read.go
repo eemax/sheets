@@ -391,7 +391,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 	}
 
-	rich, _ := p.richValuesOf(rels)
+	rich := p.richCells(rels)
 	pending := false
 	layouts = map[string]*layout{}
 	var people map[string]string // who wrote comment threads, read when needed
@@ -1061,7 +1061,7 @@ type sharedFormula struct {
 }
 
 // readRows reads a sheet's XML, or a piece of it, into rd.
-func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]grid.Cell, stale func(row, col int) bool) (bool, error) {
 	sh, lay := rd.sh, rd.lay
 	x.sheet, x.base, x.shared, x.lay = sh, rd.base, rd.shared, lay
 	row, col := 0, 0
@@ -1279,8 +1279,8 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			}
 			if vm > 0 {
 				lay.valueMeta = true
-				if code := rich[vm]; code != "" && c.Kind == grid.Error && c.Text == "#VALUE!" {
-					c.Text = code
+				if v, ok := rich[vm]; ok && c.Kind == grid.Error && c.Text == "#VALUE!" {
+					c.Kind, c.Text = v.Kind, v.Text
 				}
 			}
 			if (dynamic || vm > 0) && c.IsEmpty() && lay.extension == "" {

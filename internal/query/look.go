@@ -227,6 +227,8 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 					case cell == nil:
 					case cell.Pending:
 						s.none = append(s.none, noneAt{r, Unknown})
+					case cell.Kind == grid.Picture:
+						s.none = append(s.none, noneAt{r, cell.PictureLabel()})
 					case cell.Kind == grid.Error:
 						s.none = append(s.none, noneAt{r, cell.Text})
 					}

@@ -74,7 +74,7 @@ var restMost = 64 << 20
 
 // worksheet reads one sheet's XML into sh. It reports whether any formula
 // value is pending. No row after last is read.
-func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst *sharedTexts, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool, tell *earlySheet) (bool, error) {
+func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst *sharedTexts, xfFmt []uint16, rich map[int]grid.Cell, stale func(row, col int) bool, tell *earlySheet) (bool, error) {
 	sighted, over := lay.sight != nil, false // over: too much to hold at once
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading, date1904: p.date1904}, rd, xfFmt, rich, stale)

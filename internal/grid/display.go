@@ -84,10 +84,34 @@ func WholePercent(v float64) string {
 	return digits
 }
 
+// PictureInfo returns the content fingerprint and description of a picture.
+// A missing fingerprint means the image data could not be identified.
+func (c *Cell) PictureInfo() (id, description string) {
+	if c.Kind == Picture {
+		id, description, _ = strings.Cut(c.Text, ":")
+	}
+	return
+}
+
+func (c *Cell) PictureLabel() string {
+	id, description := c.PictureInfo()
+	if id == "" {
+		id = "unresolved"
+	} else {
+		id = id[:min(10, len(id))]
+	}
+	if description != "" {
+		description = ": " + description
+	}
+	return "[picture " + id + description + "]"
+}
+
 // Display renders a cell value as plain, unambiguous text for agents: ISO
 // dates, percentages with a % sign, other numbers without separators.
 func Display(c *Cell, f Format, date1904 bool) string {
 	switch c.Kind {
+	case Picture:
+		return c.PictureLabel()
 	case Text, Error:
 		return c.Text
 	case Bool:

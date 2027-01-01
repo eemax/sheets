@@ -22,10 +22,11 @@ const (
 	Number
 	Bool
 	Error
+	Picture
 )
 
 func (k Kind) String() string {
-	return [...]string{"empty", "text", "number", "bool", "error"}[k]
+	return [...]string{"empty", "text", "number", "bool", "error", "picture"}[k]
 }
 
 // Cell is a single cell. Dates and times are numbers carrying a date Format,
@@ -49,7 +50,7 @@ type Cell struct {
 	Unprefixed bool
 	Fmt        uint16  // index into Workbook.Formats
 	Num        float64 // Number value
-	Text       string  // Text value, or the error code for Error
+	Text       string  // text, error code, or picture digest:description
 	Formula    string  // without the leading '='; empty for constants
 }
 

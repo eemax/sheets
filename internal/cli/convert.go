@@ -147,6 +147,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 					if cell == nil || cell.IsEmpty() {
 						return grid.Cell{}, grid.Format{}, nil
 					}
+					if cell.Kind == grid.Picture {
+						return grid.Cell{}, grid.Format{}, fmt.Errorf("CSV cannot hold the picture in %s!%s; use read --format csv to get its description as text", grid.QuoteSheet(s.Name), grid.CellName(r, c))
+					}
 					if cell.Pending && cell.Formula == "" {
 						untold = append(untold, grid.CellName(r, c))
 						return grid.Cell{}, grid.Format{}, nil

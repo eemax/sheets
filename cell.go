@@ -18,19 +18,21 @@ import (
 type Kind string
 
 const (
-	Empty  Kind = ""
-	Text   Kind = "text"
-	Number Kind = "number" // dates and times too, as Excel has them
-	Bool   Kind = "bool"
-	Error  Kind = "error"
+	Empty   Kind = ""
+	Text    Kind = "text"
+	Number  Kind = "number" // dates and times too, as Excel has them
+	Bool    Kind = "bool"
+	Error   Kind = "error"
+	Picture Kind = "picture"
 )
 
 // A Cell is what one cell holds: a value, or a formula and its result.
 type Cell struct {
-	Kind   Kind
-	Text   string // a text, or an error's code (#DIV/0!)
-	Number float64
-	Bool   bool
+	Kind      Kind
+	Text      string // a text, a picture description, or an error's code (#DIV/0!)
+	PictureID string // image content fingerprint, empty when not known
+	Number    float64
+	Bool      bool
 	// Formula is as Excel shows it, "=SUM(B2:B9)"; "" where there is none.
 	Formula string
 	// Unknown: the formula's result cannot be told without Excel. Kind is Empty.
@@ -61,11 +63,14 @@ func (c Cell) Shown() string {
 }
 
 func (c Cell) grid() grid.Cell {
+	if c.Kind == Picture {
+		c.Text = c.PictureID + ":" + c.Text
+	}
 	return grid.Cell{Kind: kindOf[c.Kind], Text: c.Text, Num: c.Number, Bool: c.Bool}
 }
 
-var kinds = map[grid.Kind]Kind{grid.Empty: Empty, grid.Text: Text, grid.Number: Number, grid.Bool: Bool, grid.Error: Error}
-var kindOf = map[Kind]grid.Kind{Empty: grid.Empty, Text: grid.Text, Number: grid.Number, Bool: grid.Bool, Error: grid.Error}
+var kinds = map[grid.Kind]Kind{grid.Empty: Empty, grid.Text: Text, grid.Number: Number, grid.Bool: Bool, grid.Error: Error, grid.Picture: Picture}
+var kindOf = map[Kind]grid.Kind{Empty: grid.Empty, Text: grid.Text, Number: grid.Number, Bool: grid.Bool, Error: grid.Error, Picture: grid.Picture}
 
 // grid is the workbook's cells, shared and never changed.
 func (w *Workbook) grid() (*grid.Workbook, error) {
@@ -126,6 +131,9 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 	}
 	f := wb.FormatOf(c)
 	out = Cell{Kind: kinds[c.Kind], Text: c.Text, Number: c.Num, Bool: c.Bool, Format: f.Code, format: f, date1904: wb.Date1904}
+	if c.Kind == grid.Picture {
+		out.PictureID, out.Text = c.PictureInfo()
+	}
 	if c.Formula != "" {
 		out.Formula = "=" + formula.Unmarked(c.Formula)
 	}

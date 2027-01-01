@@ -883,6 +883,8 @@ func sameContent(a, b *grid.Cell) bool {
 // writable tells whether b can be written where a stood.
 func writable(a, b *grid.Cell) bool {
 	switch {
+	case a.Kind == grid.Picture || b.Kind == grid.Picture:
+		return false // keep the workbook's vm with the pixel data, through the full editor
 	case a.Pending && a.Formula == "":
 		return false // a day that is none, say
 	case b.Formula != "":

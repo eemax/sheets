@@ -29,7 +29,7 @@ func (o *opening) cleanMetadata(parts map[string][]byte, before []byte) error {
 // Check shared text and linked values only in the final package.
 // Opening a file (including one with debris left by another writer) and
 // undoing a save leave every byte alone. At the next save, only unreferenced
-// data goes. In particular no sheet has to be renumbered or recompressed.
+// data goes. Only a picture removal can renumber value metadata in sheets.
 func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	parts := make(map[string][]byte)
 	if err := o.cleanMetadata(parts, before); err != nil {
@@ -37,6 +37,10 @@ func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 	}
 	if err := o.cleanTexts(parts, nil); err != nil {
 		return nil, fmt.Errorf("checking for leftover text: %w", err)
+	}
+	pictures, err := o.cleanPictures(parts)
+	if err != nil {
+		return nil, fmt.Errorf("checking for leftover pictures: %w", err)
 	}
 	if len(parts) == 0 {
 		return data, nil
@@ -48,7 +52,24 @@ func (o *opening) cleanDeleted(before, data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return repackParts(data, parts, true)
+	out, err := repackParts(data, parts, true)
+	if err != nil || !pictures {
+		return out, err
+	}
+	// Only after removing the dead picture links can the ordinary
+	// reachability check tell which media still belong to a drawing.
+	now, err := openPackage(out)
+	if err != nil {
+		return nil, err
+	}
+	lost := map[string][]byte{}
+	if err = now.cleanParts(lost, data); err != nil {
+		return nil, err
+	}
+	if len(lost) == 0 {
+		return out, nil
+	}
+	return repackParts(out, lost, true)
 }
 
 // quickEdit doesn't go through the guard again on materialization.

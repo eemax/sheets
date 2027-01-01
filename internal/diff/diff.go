@@ -1632,6 +1632,9 @@ func sameValue(A side, ra, ca int, B side, rb, cb int, computed bool) int {
 	}
 	same := true
 	switch x.Kind {
+	case grid.Picture:
+		id, _ := x.PictureInfo()
+		same = id != "" && x.Text == y.Text
 	case grid.Text, grid.Error:
 		same = x.Text == y.Text
 	case grid.Bool:

@@ -51,6 +51,9 @@ func (e *Editor) payloadAt(sheet string, row, col int) (*cellPayload, error) {
 		// worked out again (see richerrors.go). Keep the other flags.
 		if p.vm != nil && *p.vm != 0 {
 			v := e.wb.Sheet(sheet).Get(row, col)
+			if v.Kind == grid.Picture {
+				return nil, fmt.Errorf("%s!%s has a formula returning a picture that sheets cannot reproduce; edit it in Excel", grid.QuoteSheet(sheet), grid.CellName(row, col))
+			}
 			if v.Kind != grid.Error || errorTypes[v.Text] == 0 {
 				return nil, fmt.Errorf("%s!%s has a formula with value metadata that sheets cannot reproduce; edit it in Excel", grid.QuoteSheet(sheet), grid.CellName(row, col))
 			}
@@ -140,7 +143,9 @@ func (e *Editor) checkRewrite(sheet string, row, col int, verb string) error {
 		return err
 	}
 	what := "cell metadata"
-	if p.runs {
+	if s := e.wb.Sheet(sheet); s != nil && s.Get(row, col).Kind == grid.Picture {
+		what = "the picture in the cell"
+	} else if p.runs {
 		what = "rich text or phonetic guides"
 	}
 	return fmt.Errorf("cannot %s %s!%s without losing %s; edit it in Excel, or use set to give the cell a plain value first", verb, grid.QuoteSheet(sheet), grid.CellName(row, col), what)

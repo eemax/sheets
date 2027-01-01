@@ -287,6 +287,8 @@ func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, wid
 		c = wb.Value(s, row, col)
 		if c.Pending {
 			t = "?"
+		} else if c.Kind == grid.Picture {
+			t = c.PictureLabel()
 		} else if exact {
 			t = delim.Text(*c, wb.FormatOf(c), delim.Dialect{Plain: true}, wb.Date1904)
 		} else {
@@ -326,6 +328,9 @@ func jsonValue(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool) an
 		return c.Num
 	case grid.Bool:
 		return c.Bool
+	case grid.Picture:
+		id, desc := c.PictureInfo()
+		return map[string]string{"picture": id, "description": desc}
 	case grid.Text, grid.Error:
 		return c.Text
 	}

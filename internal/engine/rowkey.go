@@ -22,6 +22,8 @@ func CellKey(c *grid.Cell) string {
 		v = str(c.Text)
 	case grid.Bool:
 		v = boolean(c.Bool)
+	case grid.Picture:
+		return "p" + c.Text
 	case grid.Error:
 		v = errv(c.Text)
 	}

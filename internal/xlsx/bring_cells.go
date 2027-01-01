@@ -316,6 +316,11 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 			open("")
 			out.WriteString("><v>" + strconv.FormatFloat(n, 'f', -1, 64) + "</v></c>")
 			return nil
+		case c != nil && c.Kind == grid.Picture:
+			b.richLost(richPicture, grid.CellName(row, col))
+			open("e")
+			out.WriteString("><v>#VALUE!</v></c>")
+			return nil
 		case typ == "e" && c != nil && c.Kind == grid.Error:
 			if vm := tag.get("vm"); vm != "" {
 				b.richCell(vm, grid.CellName(row, col))

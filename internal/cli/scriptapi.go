@@ -497,6 +497,8 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 		return c.Num
 	case grid.Bool:
 		return c.Bool
+	case grid.Picture:
+		r.s.fail("%s contains a picture; use getText for its description or copyFrom to keep it", grid.CellName(row, col))
 	case grid.Error:
 		return c.Text
 	case grid.Text:
@@ -559,6 +561,8 @@ func scriptText(wb *grid.Workbook, c *grid.Cell) any {
 		return ""
 	}
 	switch c.Kind {
+	case grid.Picture:
+		return c.PictureLabel()
 	case grid.Number:
 		f := wb.FormatOf(c)
 		code := f.Code
@@ -594,6 +598,8 @@ func (r *jsRange) GetValueTypes() goja.Value {
 			return "Double"
 		case c.Kind == grid.Bool:
 			return "Boolean"
+		case c.Kind == grid.Picture:
+			return "RichValue"
 		case c.Kind == grid.Error:
 			return "Error"
 		}
@@ -1743,6 +1749,11 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 			if v != nil && v.Pending {
 				missing = true
 				continue
+			}
+			if v != nil && v.Kind == grid.Picture {
+				if id, _ := v.PictureInfo(); id == "" {
+					r.s.fail("removeDuplicates: cannot compare the picture in %s; use another key column", grid.CellName(row, c))
+				}
 			}
 			fields[i] = engine.CellKey(v)
 		}

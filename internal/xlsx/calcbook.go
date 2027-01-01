@@ -167,6 +167,8 @@ func cellToCalc(c grid.Cell) engine.Value {
 		return engine.Value{Kind: engine.Text, Str: c.Text}
 	case grid.Bool:
 		return engine.Value{Kind: engine.Bool, Bool: c.Bool}
+	case grid.Picture:
+		return engine.Unknown("it reads a picture in a cell")
 	case grid.Error:
 		return engine.Value{Kind: engine.Error, Str: c.Text}
 	}

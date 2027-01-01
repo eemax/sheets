@@ -2,12 +2,11 @@ package xlsx
 
 import (
 	"bytes"
-	"encoding/xml"
+
 	"fmt"
 	"path"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -43,108 +42,27 @@ func partCase(name string) string { return strings.Replace(name, "xl/richdata/",
 // richErrors gives, by a cell's vm, the error its rich value is, from the
 // workbook's metadata, rich value and structure parts.
 func richErrors(meta, values, shapes []byte) map[int]string {
-	codes, _ := richValues(meta, values, shapes)
+	m, _ := readNode(meta)
+	v, _ := readNode(values)
+	s, _ := readNode(shapes)
+	codes, _ := richKinds(richLists(m, v, s, nil).cells(nil))
 	return codes
 }
 
-// A picture in a cell can have the same #VALUE! placeholder as a newer
-// error. Follow the same metadata to distinguish the two.
-func richValues(meta, values, shapes []byte) (codes map[int]string, pictures map[int]bool) {
-	var md struct {
-		Types []struct {
-			Name string `xml:"name,attr"`
-		} `xml:"metadataTypes>metadataType"`
-		Future []struct {
-			Name string `xml:"name,attr"`
-			Bk   []struct {
-				RVB []struct {
-					I int `xml:"i,attr"`
-				} `xml:"extLst>ext>rvb"`
-			} `xml:"bk"`
-		} `xml:"futureMetadata"`
-		Values []struct {
-			Rc []struct {
-				T int `xml:"t,attr"`
-				V int `xml:"v,attr"`
-			} `xml:"rc"`
-		} `xml:"valueMetadata>bk"`
-	}
-	var rv struct {
-		RV []struct {
-			S int      `xml:"s,attr"`
-			V []string `xml:"v"`
-		} `xml:"rv"`
-	}
-	var st struct {
-		S []struct {
-			T string `xml:"t,attr"`
-			K []struct {
-				N string `xml:"n,attr"`
-			} `xml:"k"`
-		} `xml:"s"`
-	}
-	if xml.Unmarshal(meta, &md) != nil || xml.Unmarshal(values, &rv) != nil || xml.Unmarshal(shapes, &st) != nil {
-		return nil, nil
-	}
-	name := map[string]string{}
-	for code, n := range errorTypes {
-		name[strconv.Itoa(n)] = code
-	}
-	codes = map[int]string{}
-	pictures = map[int]bool{}
-	for i, bk := range md.Values {
-		for _, rc := range bk.Rc {
-			if rc.T < 1 || rc.T > len(md.Types) || md.Types[rc.T-1].Name != richValueMeta {
-				continue
-			}
-			for _, fm := range md.Future {
-				if fm.Name != richValueMeta || rc.V < 0 || rc.V >= len(fm.Bk) {
-					continue
-				}
-				for _, b := range fm.Bk[rc.V].RVB {
-					if b.I < 0 || b.I >= len(rv.RV) {
-						continue
-					}
-					v := rv.RV[b.I]
-					if v.S < 0 || v.S >= len(st.S) {
-						continue
-					}
-					shape := st.S[v.S]
-					if shape.T == "_localImage" || shape.T == "_webimage" {
-						pictures[i+1] = true
-					}
-					if shape.T != "_error" {
-						continue
-					}
-					for k, key := range shape.K {
-						if key.N == "errorType" && k < len(v.V) && name[v.V[k]] != "" {
-							codes[i+1] = name[v.V[k]]
-						}
-					}
-				}
-			}
+func richKinds(cells map[int]grid.Cell) (map[int]string, map[int]bool) {
+	codes, pictures := map[int]string{}, map[int]bool{}
+	for i, c := range cells {
+		if c.Kind == grid.Picture {
+			pictures[i] = true
+		} else {
+			codes[i] = c.Text
 		}
 	}
 	return codes, pictures
 }
 
-// richValuesOf reads them from a workbook's parts, given its relationships.
-func (p *pkg) richValuesOf(rels []xRel) (codes map[int]string, pictures map[int]bool) {
-	var meta, values, shapes []byte
-	for _, r := range rels {
-		switch {
-		case r.Type == metadataType:
-			meta, _ = p.read(r.Target)
-		case r.Type == richValueType:
-			values, _ = p.read(r.Target)
-		case r.Type == richShapeType:
-			shapes, _ = p.read(r.Target)
-		}
-	}
-	if meta == nil || values == nil || shapes == nil {
-		return nil, nil
-	}
-	return richValues(meta, values, shapes)
+func (p *pkg) richValuesOf(rels []xRel) (map[int]string, map[int]bool) {
+	return richKinds(p.richCells(rels))
 }
 
 var (

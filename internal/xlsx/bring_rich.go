@@ -13,7 +13,10 @@ const (
 
 // richCell notes what a cell that says #VALUE! holds.
 func (b *bringing) richCell(vm, at string) {
-	kind := b.richKind(vm)
+	b.richLost(b.richKind(vm), at)
+}
+
+func (b *bringing) richLost(kind, at string) {
 	if kind == "" {
 		return
 	}

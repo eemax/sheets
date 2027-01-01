@@ -393,6 +393,9 @@ func sameValues(a, b valueOf, exact bool) bool {
 			return x.Num == y.Num // no date
 		}
 		return grid.SameButRounding(a.num, b.num)
+	case grid.Picture:
+		id, _ := x.PictureInfo()
+		return id != "" && x.Text == y.Text
 	case grid.Text, grid.Error:
 		return x.Text == y.Text
 	case grid.Bool:

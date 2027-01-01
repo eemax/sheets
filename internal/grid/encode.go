@@ -268,7 +268,7 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 			for i := 0; i < k && d.err == nil; i++ {
 				c := &s.rows[r][i]
 				f := d.uvarint()
-				if f >= flagUnprefixed<<1 || Kind(f&7) > Error {
+				if f >= flagUnprefixed<<1 || Kind(f&7) > Picture {
 					return errCorrupt
 				}
 				c.Kind = Kind(f & 7)
