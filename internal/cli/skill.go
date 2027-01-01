@@ -122,7 +122,17 @@ func installSkill(root string, files map[string]string, replace, dry bool, sum s
 		for _, name := range names {
 			text += name + " " + nowIn(root, name) + " " + fileSum(files[name]) + "\n"
 		}
-		if err := writeWhole(half, text); err != nil {
+		st, err := os.Lstat(half) // of an install that was ended
+		if os.IsNotExist(err) {
+			st, err = nil, nil
+		}
+		if err == nil {
+			err = claim.Publish(half, st, func(w io.Writer) error {
+				_, err := io.WriteString(w, text)
+				return err
+			})
+		}
+		if err != nil {
 			return fmt.Errorf("cannot install in %s: %w", root, err)
 		}
 	}
@@ -140,33 +150,14 @@ func installSkill(root string, files map[string]string, replace, dry bool, sum s
 		}
 		installed(name)
 	}
-	if err := os.Remove(half); err != nil && !os.IsNotExist(err) {
-		return err
+	if st, err := os.Lstat(half); err == nil {
+		return claim.Remove(half, st)
 	}
 	return nil
 }
 
 // installed is told of each file that is written: a test has an install end there.
 var installed = func(name string) {}
-
-// writeWhole puts a file there whole or not at all.
-func writeWhole(path, text string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
-}
 
 func (a *app) skillCmd() *cobra.Command {
 	var install, project, agents, replace bool

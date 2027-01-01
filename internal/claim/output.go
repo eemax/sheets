@@ -131,6 +131,20 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 	return err
 }
 
+// Remove takes away a file of sheets' own that is no longer needed: the one that was looked at,
+// and none that somebody put there since.
+func Remove(path string, was fs.FileInfo) error {
+	c, err := Take(path, 0)
+	if err != nil {
+		return err
+	}
+	defer c.Release()
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || !unchanged(st, was) {
+		return changed(path)
+	}
+	return os.Remove(path)
+}
+
 // Record the draft's identity before giving it a name beside the
 // workbook. Only an empty file passes through the temporary directory.
 // Never write workbook data until the file is beside the destination.
