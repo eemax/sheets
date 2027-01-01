@@ -36,6 +36,7 @@ type source struct {
 	used bool // whether the SQL may read it: others are not loaded
 
 	numbers, texts, moments int  // moments: dates and times
+	booleans                int  // of the numbers: TRUE and FALSE
 	elapsed                 int  // of the numbers: time that counts on
 	fractions               int  // of the numbers: those that are not whole
 	words                   int  // texts other than dates among dates
@@ -262,6 +263,8 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 					s.numbers++
 					if cell.Kind == grid.Number {
 						s.sought.see(v, r, true)
+					} else if cell.Kind == grid.Bool {
+						s.booleans++
 					}
 					if _, whole := v.(int64); !whole {
 						s.fractions++
@@ -730,6 +733,9 @@ func (l *looked) rewrite() {
 		}
 		if s.used && s.elapsed > 0 && l.decides[s] {
 			l.note("%s holds elapsed time, which is a number of days in what SQL calculates: %s*24 is hours", s.said(), Quote(s.c.Name))
+		}
+		if s.booleans > 0 && s.booleans < s.numbers+s.texts+s.moments && l.decides[s] {
+			l.note("%s: SQL takes TRUE as 1 and FALSE as 0; Excel's SUM over cells skips both", s.said())
 		}
 	}
 }

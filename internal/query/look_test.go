@@ -339,6 +339,39 @@ func TestNotesOfWords(t *testing.T) {
 	}
 }
 
+func TestMixedBooleans(t *testing.T) {
+	wb := book()
+	s := wb.Sheets[0]
+	s.Set(2, 4, grid.Cell{Kind: grid.Bool, Bool: true})
+	s.Set(4, 4, grid.Cell{Kind: grid.Bool})
+	for _, q := range []string{
+		"SELECT SUM(score), AVG(score) FROM T",
+		"SELECT SUM(x), AVG(x) FROM (SELECT score AS x FROM T)",
+	} {
+		r := ask(t, wb, q)
+		if got := fmt.Sprint(r.Rows); got != "[[6 2]]" {
+			t.Errorf("%s: %s", q, got)
+		}
+		notes := strings.Join(r.Notes, "; ")
+		if !strings.Contains(notes, "holds text") || strings.Count(notes, "TRUE as 1 and FALSE as 0") != 1 {
+			t.Errorf("%s: %s", q, notes)
+		}
+	}
+	s.Set(3, 4, grid.Cell{Kind: grid.Number, Num: 3})
+	if notes := ask(t, wb, "SELECT SUM(score) FROM T").Notes; len(notes) != 1 {
+		t.Errorf("numbers and booleans: %v", notes)
+	}
+	if notes := ask(t, wb, "SELECT score FROM T").Notes; len(notes) != 0 {
+		t.Errorf("no calculation: %v", notes)
+	}
+	for row := 2; row <= 5; row++ {
+		s.Set(row, 4, grid.Cell{Kind: grid.Bool, Bool: row%2 == 0})
+	}
+	if notes := ask(t, wb, "SELECT SUM(score) FROM T").Notes; len(notes) != 0 {
+		t.Errorf("booleans alone: %v", notes)
+	}
+}
+
 // The sum of elapsed time is elapsed time, in the unit of its column; what is counted or
 // multiplied is none.
 func TestElapsedOfAResult(t *testing.T) {
