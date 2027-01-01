@@ -302,5 +302,8 @@ func movedText(m book.MovedCells) (moved, beside string) {
 
 // unmergedText names the merged cells an act on a table took apart.
 func unmergedText(cells []string) string {
+	if len(cells) > 4 {
+		return fmt.Sprintf("unmerged %d ranges to make the table: %s", len(cells), listFew(cells))
+	}
 	return "unmerged, as a table's cells are not merged: " + strings.Join(cells, ", ")
 }

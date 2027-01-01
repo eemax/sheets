@@ -206,7 +206,7 @@ func leftOver(f, g xlsx.Feature, home string, shift shiftFunc) *changedFeature {
 	}
 	return &changedFeature{Kind: g.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.Where, What: g.What,
 		Before: "over " + strings.ToUpper(placeKey(f.Where)),
-		After:  "not over the same cells: rows or columns added or removed put them at " + strings.ToUpper(places[0])}
+		After:  "its cells are now at " + now}
 }
 
 // drawnAlike tells how alike a drawing of the new version (g) is to one of the

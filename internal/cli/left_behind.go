@@ -80,6 +80,14 @@ func (s *session) leftBehind(before, after []xlsx.Feature) []string {
 			if err != nil || !have[at{f.Kind, strings.ToLower(on), f.Where, f.What}] {
 				continue
 			}
+			if f.Kind == xlsx.FeatureSparkline {
+				// In an overlapping move a different sparkline can now
+				// occupy the old cell. Look for this one at its destination.
+				to := s.shiftRef(f.Sheet, f.Where)
+				if to != f.Where && have[at{f.Kind, strings.ToLower(s.sheetOf(f.Sheet, f.Where)), unqualified(to), f.What}] {
+					continue
+				}
+			}
 			for _, op := range s.ops {
 				if op.Move && strings.EqualFold(op.Sheet, f.Sheet) && op.Src.Contains(r.R1, r.C1) && op.Src.Contains(r.R2, r.C2) {
 					what := strings.ReplaceAll(f.Kind, "_", " ") + " " + grid.QuoteSheet(on) + "!" + f.Where

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"github.com/eemax/sheets/internal/formula"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -42,11 +44,13 @@ func (s *session) sortedFeatures(fs []xlsx.Feature) {
 		sheet := f.Sheet
 		p := cellPos{strings.ToLower(sheet), r, c}
 		sorted := false
+		dr := 0
 		for _, step := range s.went {
 			if step.Sorted {
 				if strings.EqualFold(step.Sheet, sheet) && step.Src.Contains(p.row, p.col) {
 					off := p.row - step.Src.R1
 					if off < len(step.Rows) && step.Rows[off] != off {
+						dr += step.Rows[off] - off
 						p.row = step.Src.R1 + step.Rows[off]
 						sorted = true
 					}
@@ -59,6 +63,7 @@ func (s *session) sortedFeatures(fs []xlsx.Feature) {
 			}
 		}
 		if sorted && ok {
+			sortedSeries(&fs[i], dr)
 			fs[i].SortedTo = grid.CellName(p.row, p.col)
 		}
 	}
@@ -82,7 +87,20 @@ func (r *report) sortedFeatures() {
 			if c := m.col[col]; c > 0 {
 				col = c
 			}
+			sortedSeries(&r.fa[i], next-row)
 			r.fa[i].SortedTo = grid.CellName(next, col)
 		}
+	}
+}
+
+// A sparkline carries a relative data range on sort, like a formula copied
+// down. Only the permutation contributes here. Line edits use shiftRef.
+func sortedSeries(f *xlsx.Feature, dr int) {
+	if f.Kind != xlsx.FeatureSparkline || dr == 0 {
+		return
+	}
+	f.Series = slices.Clone(f.Series)
+	for i, ref := range f.Series {
+		f.Series[i] = formula.Shift(ref, dr, 0)
 	}
 }
