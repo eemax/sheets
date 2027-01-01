@@ -26,6 +26,15 @@ exec sheets set b.xlsx D!B1 Price
 exec sheets read b.xlsx Out!A1:D1 --formulas
 stdout 'SUM\(Goods\[\[#Data\],\[Price\]\]\)'
 exec sheets check b.xlsx
+
+# Each bracket can also stand alone, escaped, in a formula as typed.
+exec sheets set b.xlsx D!B1 'Price['
+exec sheets set b.xlsx Out!A2 '=SUM(Goods[Price''[])+D1'
+exec sheets set b.xlsx D!B1 'Price]'
+exec sheets set b.xlsx Out!B2 '=SUM(Goods[[#Data],[Price'']]])+D1'
+exec sheets read b.xlsx Out!A2:B2 --format csv
+stdout '^171,171$'
+exec sheets check b.xlsx
 -- sums --
 170
 170

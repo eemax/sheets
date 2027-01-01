@@ -80,11 +80,14 @@ func isNameChar(c byte) bool {
 	return isNameStart(c) || c >= '0' && c <= '9' || c == '.'
 }
 
-// closingBracket finds the ] closing the [ at i, past nested brackets.
+// closingBracket finds the ] closing the [ at i, past nested brackets
+// and literal brackets in column names.
 func closingBracket(s string, i int) int {
 	depth := 0
 	for j := i; j < len(s); j++ {
 		switch s[j] {
+		case '\'':
+			j++
 		case '[':
 			depth++
 		case ']':
