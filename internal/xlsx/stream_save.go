@@ -253,7 +253,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 	}
 
 	homes := map[string]string{}
-	if len(s.ops) > 0 {
+	if len(s.ops) > 0 || s.sorted != nil {
 		homes = s.p.partHomes(s.parts)
 	}
 
@@ -322,6 +322,9 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			}
 			if s.filtered.on(sheet) {
 				job.filtered = s.filtered
+			}
+			if s.sorted != nil && s.sorted.sheet == sheet {
+				job.follow = s.follower(sheet)
 			}
 			if rewrite {
 				job.follow = s.follower(sheet)
@@ -426,6 +429,8 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			change = func([]byte) []byte { return pl.tables[lower] }
 		case strings.HasPrefix(name, "xl/charts/chart") && strings.HasSuffix(name, ".xml"):
 			change = func(b []byte) []byte { return freshCaches(b, s.rangeRewrites(), &res.touched) }
+		case s.sorted != nil && strings.EqualFold(name, s.sorted.drawing):
+			change = func([]byte) []byte { return s.sorted.drawn }
 		case attached[name] != nil:
 			change = attached[name]
 		case !hasCustom && name == "[Content_Types].xml":
@@ -433,7 +438,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 		case !hasCustom && name == "_rels/.rels":
 			change = addCustomRel
 		}
-		if len(s.ops) > 0 && followsPart(name) {
+		if len(s.ops) > 0 && followsPart(name) || s.sorted != nil && strings.HasSuffix(lower, ".vml") && homes[lower] == s.sorted.sheet {
 			and, w := change, s.follower(homes[lower])
 			change = func(b []byte) []byte {
 				if lower == liveData {
@@ -1335,6 +1340,9 @@ func (s *StreamEditor) filterGone(sheet string, r grid.Range) bool {
 // as they are now.
 func (s *StreamEditor) follower(sheet string) *follower {
 	w := &follower{home: sheet}
+	if o := s.sorted; o != nil && o.sheet == sheet {
+		w.add((&objectEdit{src: o.r, rows: o.to}).step())
+	}
 	for _, op := range s.ops {
 		w.add(followStep{refs: op.ranges, cells: func(f string) string { return op.moved(f, "") }, lines: op.kind != 'x'})
 	}

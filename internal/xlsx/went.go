@@ -53,6 +53,9 @@ func (e *Editor) recordOp(op LineOp) {
 }
 
 func (e *Editor) recordSort(sheet string, r grid.Range, to []int) {
+	if err := e.changeObjects(sheet, objectEdit{src: r, rows: to}); err != nil {
+		e.warnings = append(e.warnings, "drawings did not follow sorted rows in "+grid.FormatRef(sheet, r)+": "+err.Error())
+	}
 	e.went = append(e.went, wentSorted(e.wb.Sheet(sheet), sheet, r, to))
 }
 

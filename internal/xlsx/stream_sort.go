@@ -32,6 +32,8 @@ type rowsSorted struct {
 	// part is the sheet's part with the rows in their new order, was as the
 	// file has it.
 	part, was []byte
+	drawing   string
+	drawn     []byte
 }
 
 // in tells whether a cell is among those sorted.
@@ -175,6 +177,16 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 		return none, cmp.Or(err, errUpgrade)
 	}
 	s.computed = &res
+	if part := s.p.sheetParts(s.parts[sheet]).drawing; part != "" {
+		b, err := s.p.read(part)
+		if err != nil {
+			*s = before
+			return none, err
+		}
+		w := s.follower(sheet)
+		s.sorted.drawing = part
+		s.sorted.drawn = w.drawObjects(b, w.steps[0].objects, &s.warnings)
+	}
 	return p.res, nil
 }
 

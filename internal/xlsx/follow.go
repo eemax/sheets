@@ -35,6 +35,9 @@ type followStep struct {
 	lines bool
 	// moved: cells were cut and pasted; renamed: a sheet was renamed.
 	moved, renamed bool
+	// objects is local to one sheet. It moves anchors, not references
+	// to the cells under them (a cut has a separate reference step).
+	objects *objectEdit
 }
 
 // follower brings what a sheet's parts say up to the edits made.
@@ -317,7 +320,11 @@ func (w *follower) tail(t []byte) []byte {
 	if !any {
 		return t
 	}
-	t = sparkGroup.ReplaceAllFunc(t, w.sparklines)
+	t = sparkGroup.ReplaceAllFunc(t, w.sparkEdits)
+	t = w.controlAnchors(t)
+	if w.objectsOnly() {
+		return cleanLists(t)
+	}
 	for cols, re := range breakLists {
 		t = re.ReplaceAllFunc(t, func(list []byte) []byte { return w.breaks(list, cols) })
 	}
@@ -386,19 +393,10 @@ func (w *follower) tail(t []byte) []byte {
 		}
 		return tag
 	})
-	t = cellsAnchor.ReplaceAllFunc(t, func(a []byte) []byte {
-		open := openTag.Find(a)
-		on := func(name string) bool { v, _ := attrOf(open, name); return v == "1" || v == "true" }
-		mode := anchorFixed
-		if on("moveWithCells") {
-			mode = anchorMoves
-			if on("sizeWithCells") {
-				mode = anchorSizes
-			}
-		}
-		out, _ := w.anchor(a, mode)
-		return out
-	})
+	return cleanLists(t)
+}
+
+func cleanLists(t []byte) []byte {
 	for _, re := range emptyLists {
 		t = re.ReplaceAll(t, nil)
 	}
@@ -513,52 +511,53 @@ func (w *follower) sides(from, to [2]int, cols bool, mode anchorMode) (f, t [2]i
 		return f, [2]int{to[0] + f[0] - from[0], to[1]}, true
 	}
 	t[0], t[1], out = w.corner(to[0], to[1], cols)
-	return f, t, in || out || f[0] != t[0]
+	return f, t, in || out && t[1] != 0 || f[0] != t[0]
 }
 
-// anchor moves the corners an element says (from, to); false when both were
-// in rows or columns deleted, which take an object that sizes with its cells
-// along.
-func (w *follower) anchor(el []byte, mode anchorMode) ([]byte, bool) {
-	var at [2][2][2]int // from, to; row, column; number, offset
-	corners := cornerEl.FindAllSubmatch(el, -1)
-	if len(corners) == 0 {
-		return el, true
+func cornerIndex(name string) (dir, part int) {
+	if strings.HasPrefix(name, "col") {
+		dir = 1
 	}
-	read := func(name string) (corner, dir, part int) {
-		dir = map[bool]int{true: 1, false: 0}[strings.HasPrefix(name, "col")]
-		part = map[bool]int{true: 1, false: 0}[strings.HasSuffix(name, "Off")]
-		return 0, dir, part
+	if strings.HasSuffix(name, "Off") {
+		part = 1
 	}
+	return
+}
+
+func readAnchor(el []byte, mode anchorMode) (anchorPosition, anchorMode) {
+	var at anchorPosition
 	two := false
-	for _, c := range corners {
+	for _, c := range cornerEl.FindAllSubmatch(el, 2) {
 		k := 0
 		if string(c[1]) == "to" {
 			k, two = 1, true
 		}
 		for _, m := range cornerNumber.FindAllSubmatch(c[0], -1) {
-			_, dir, part := read(string(m[2]))
+			dir, part := cornerIndex(string(m[2]))
 			at[k][dir][part], _ = strconv.Atoi(string(m[3]))
 		}
 	}
 	if !two {
-		mode = anchorMoves // it says its size, not its last cell
+		mode = anchorMoves
 	}
-	stays := true
-	now := at
-	for dir := range 2 {
-		f, t, ok := w.sides(at[0][dir], at[1][dir], dir == 1, mode)
-		now[0][dir], now[1][dir] = f, t
-		stays = stays && ok
+	return at, mode
+}
+
+func drawingPlace(el []byte) (anchorPosition, anchorMode) {
+	mode := anchorSizes
+	switch v, _ := tagAttr(openTag.Find(el), "editAs"); v {
+	case "oneCell":
+		mode = anchorMoves
+	case "absolute":
+		mode = anchorFixed
 	}
-	if now == at {
-		return el, stays
-	}
-	i := -1
+	return readAnchor(el, mode)
+}
+
+func writeAnchor(el []byte, now anchorPosition) []byte {
 	done := map[string]bool{}
 	return cornerEl.ReplaceAllFunc(el, func(c []byte) []byte {
-		i++
-		which := string(corners[i][1])
+		which := string(cornerEl.FindSubmatch(c)[1])
 		if done[which] {
 			return c
 		}
@@ -566,10 +565,19 @@ func (w *follower) anchor(el []byte, mode anchorMode) ([]byte, bool) {
 		k := map[string]int{"from": 0, "to": 1}[which]
 		return cornerNumber.ReplaceAllFunc(c, func(m []byte) []byte {
 			g := cornerNumber.FindSubmatch(m)
-			_, dir, part := read(string(g[2]))
+			dir, part := cornerIndex(string(g[2]))
 			return []byte(string(g[1]) + strconv.Itoa(max(0, now[k][dir][part])) + string(g[4]))
 		})
-	}), stays
+	})
+}
+
+func (w *follower) anchor(el []byte, mode anchorMode) ([]byte, bool) {
+	at, mode := readAnchor(el, mode)
+	now, stays := w.position(at, mode)
+	if now == at {
+		return el, stays
+	}
+	return writeAnchor(el, now), stays
 }
 
 // anchors moves the objects of a drawing with the cells they lie over.
@@ -579,19 +587,16 @@ func (w *follower) anchors(b []byte) []byte {
 	}
 	gone := false
 	b = drawnAnchor.ReplaceAllFunc(b, func(el []byte) []byte {
-		mode := anchorSizes
-		switch v, _ := attrOf(openTag.Find(el), "editAs"); v {
-		case "oneCell":
-			mode = anchorMoves
-		case "absolute":
-			mode = anchorFixed
-		}
-		out, stays := w.anchor(el, mode)
+		at, mode := drawingPlace(el)
+		now, stays := w.position(at, mode)
 		if !stays {
 			gone = true
 			return nil
 		}
-		return out
+		if now == at {
+			return el
+		}
+		return writeAnchor(el, now)
 	})
 	if gone {
 		b = alternate.ReplaceAll(b, nil)
@@ -601,7 +606,7 @@ func (w *follower) anchors(b []byte) []byte {
 
 func (w *follower) linesMoved() bool {
 	for _, s := range w.steps {
-		if s.lines {
+		if s.lines || s.objects != nil {
 			return true
 		}
 	}
@@ -611,11 +616,13 @@ func (w *follower) linesMoved() bool {
 // controls moves the form controls of a sheet's old drawing (VML), and the
 // cells they are linked to; its notes are moved with the notes.
 func (w *follower) controls(b []byte) []byte {
-	return noteShape.ReplaceAllFunc(b, func(sh []byte) []byte {
+	return noteShape.ReplaceAllFunc(canonicalVML(b), func(sh []byte) []byte {
 		if noteType.Match(sh) {
 			return sh
 		}
-		sh = controlVML.ReplaceAllFunc(sh, func(m []byte) []byte { return rewriteGroup(controlVML, m, w.formula) })
+		if !w.objectsOnly() {
+			sh = controlVML.ReplaceAllFunc(sh, func(m []byte) []byte { return rewriteGroup(controlVML, m, w.formula) })
+		}
 		// Unlike elsewhere, these say what the control does not do.
 		off := func(name string) bool {
 			m := regexp.MustCompile(`(?i)<x:` + name + `\s*(?:/>|>\s*(\w*)\s*<)`).FindSubmatch(sh)
@@ -643,10 +650,11 @@ func (w *follower) controls(b []byte) []byte {
 				v[i] = n
 			}
 			was := v
-			for _, k := range []int{0, 2} { // column, row
-				f, t, ok := w.sides([2]int{v[k], v[k+1]}, [2]int{v[k+4], v[k+5]}, k == 0, mode)
-				v[k], v[k+1], v[k+4], v[k+5] = f[0], f[1], t[0], t[1]
-				gone = gone || !ok
+			at := anchorPosition{{{v[2], v[3]}, {v[0], v[1]}}, {{v[6], v[7]}, {v[4], v[5]}}}
+			now, ok := w.position(at, mode)
+			gone = gone || !ok
+			for i, corner := range now {
+				v[4*i], v[4*i+1], v[4*i+2], v[4*i+3] = corner[1][0], corner[1][1], corner[0][0], corner[0][1]
 			}
 			if v == was {
 				return a
@@ -749,6 +757,12 @@ func followsPart(name string) bool {
 // moves them as it goes, with those it adds).
 func (w *follower) part(name string, b []byte, drawn bool) []byte {
 	if w == nil || len(w.steps) == 0 {
+		return b
+	}
+	if w.objectsOnly() {
+		if _, re := elsewhere(name); re == controlVML {
+			return w.controls(b)
+		}
 		return b
 	}
 	b = plainTags(b)
@@ -1138,7 +1152,14 @@ func (e *Editor) moveDrawn(sheet string, s followStep) error {
 		e.f.beside().Drawings.Delete(part) // read again when it is next drawn on
 	}
 	if b, ok := e.f.beside().Pkg.Load(part); ok {
-		e.f.beside().Pkg.Store(part, (&follower{home: sheet, steps: []followStep{s}}).anchors(b.([]byte)))
+		w := &follower{home: sheet, steps: []followStep{s}}
+		drawn := b.([]byte)
+		if s.objects != nil {
+			drawn = w.drawObjects(drawn, s.objects, &e.warnings)
+		} else {
+			drawn = w.anchors(plainTags(drawn))
+		}
+		e.f.beside().Pkg.Store(part, drawn)
 	}
 	return nil
 }

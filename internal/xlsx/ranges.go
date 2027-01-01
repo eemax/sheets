@@ -821,6 +821,11 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			}
 		}
 		res.Notes = append(res.Notes, n...)
+		if w.Contents && w.Notes && w.Links {
+			if err := e.changeObjects(sheet, objectEdit{src: r, clear: true}); err != nil {
+				return res, err
+			}
+		}
 	}
 	return res, nil
 }
@@ -1422,6 +1427,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		all = all.Union(d)
 	}
 	res.To = grid.FormatRef(to, all)
+	if what.contents && what.formats && !o.noNotes {
+		if err := e.changeObjects(from, objectEdit{src: src, dst: targets, copy: true, across: !strings.EqualFold(from, to)}); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
 }
 
@@ -1817,6 +1827,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	}
 	moved := func(f string) string { return formula.MoveRefs(f, "", "", m) }
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, moved)
+	if err := e.changeObjects(from, objectEdit{src: src, dst: []grid.Range{dst}, across: !same}); err != nil {
+		return res, err
+	}
 	e.follow(followStep{refs: moved, cells: moved, moved: true})
 	for home, sec := range e.patches.conds {
 		sec.each(func(el []byte) []byte { return movedRule(el, home, m) })
