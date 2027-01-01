@@ -31,6 +31,9 @@ type Busy struct{ why string }
 
 func (b *Busy) Error() string { return b.why }
 
+// NewBusy is one for a file that is no workbook: sheets itself, as it is updated.
+func NewBusy(why string) *Busy { return &Busy{why} }
+
 // A Claim is one command's hold on a file.
 type Claim struct {
 	path     string // as Real gives it

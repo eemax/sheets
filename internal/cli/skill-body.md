@@ -4,6 +4,8 @@ Use `sheets` to inspect and edit .xlsx, .xlsm, CSV and TSV files.
 Check the change report even on success. Watch for missing history
 (`undo_warning`). Install if missing with
 `go install github.com/eemax/sheets/cmd/sheets@latest`.
+A `note:` on stderr may name a newer version: pass it on to the person, and
+update (`sheets update`) only when they say so.
 
 ## Look first
 

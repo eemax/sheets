@@ -17,7 +17,7 @@ import (
 // readingForms are the ways to ask a file B something: what only reads never waits for it.
 // TestReadingNeverWaits wants one of each command that never saves and of each flag by which
 // one that does lists or shows.
-var readingForms = []string{"info B", "peek B", "read B", "find B x", "lint B", "diff B C", "diff B", "render B S -o P", "agent-docs", "functions", "skill",
+var readingForms = []string{"info B", "peek B", "read B", "find B x", "lint B", "diff B C", "diff B", "render B S -o P", "agent-docs", "functions", "skill", "version", "update --check",
 	"query B 'SELECT 1'", "check B", "fmt B --check", "fmt --list-presets", "undo B --list", "name B --list", "note B --list", "note B S --list", "link B --list", "filter B S",
 	"chart list B", "cond B S --list", "validate B S --list", "style B --list", "style B S!A1 --show", "view B", "view B S", "do B 'read S' info 'note --list'", "do B 'chart list' 'view S'"}
 
@@ -130,7 +130,7 @@ func TestFaultReportsSave(t *testing.T) {
 		var err bytes.Buffer
 		code := Main(args, strings.NewReader(""), brokenReport{}, &err)
 		_, statErr := os.Stat(file)
-		if code != 1 || !strings.Contains(err.String(), "report failed") || strings.Contains(err.String(), "was saved") != (statErr == nil) {
+		if code != 1 || !strings.Contains(err.String(), "a panic with a string") || strings.Contains(err.String(), "report failed") || strings.Contains(err.String(), "was saved") != (statErr == nil) {
 			t.Fatalf("%v: %d %s, stat %v", args, code, err.String(), statErr)
 		}
 	}

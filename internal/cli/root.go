@@ -20,6 +20,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/undo"
+	"github.com/eemax/sheets/internal/update"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
@@ -34,6 +35,7 @@ var Version = ""
 var errSilent = errors.New("")
 
 type app struct {
+	args            []string // as given, for the report of a fault
 	skippedFormulas int // reported once per batch
 	stdin           io.Reader
 	stdout          io.Writer
@@ -88,7 +90,14 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // Process runs the standalone command. On a script that won't stop,
 // scriptTimeout prints the error with report and exits the process.
 func Process(scriptTimeout func(report func())) int {
-	return runMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, scriptTimeout)
+	args := os.Args[1:]
+	if slices.Equal(args, []string{"update", "--look"}) { // what a command left to be done (update.Start)
+		update.Look()
+		return 0
+	}
+	code := runMain(args, os.Stdin, os.Stdout, os.Stderr, scriptTimeout)
+	afterwards(args, code, os.Stderr)
+	return code
 }
 
 func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTimeout func(report func())) (code int) {
@@ -104,7 +113,11 @@ func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTim
 					fmt.Fprintf(stderr, "%s was saved before the failure\n", h.Path())
 				}
 			}
-			fmt.Fprintln(stderr, "error:", err)
+			if f := faultOf(err); f != nil {
+				sayFault(stderr, slices.Contains(args, "--json"), args, f)
+			} else {
+				fmt.Fprintln(stderr, "error:", err)
+			}
 			code = 1
 		}
 	}()
@@ -131,6 +144,7 @@ func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, scriptTim
 
 // run runs a command. finish says what became of the file, after the save.
 func run(a *app, args []string) error {
+	a.args = args
 	stdout, stderr := a.stdout, a.stderr
 	root := a.root()
 	a.json = requestedJSON(root, args)
@@ -261,6 +275,10 @@ func (a *app) leftOutOf(wb *grid.Workbook, s *grid.Sheet, r grid.Range, blocks [
 }
 
 func (a *app) printError(err error) {
+	if f := faultOf(err); f != nil {
+		sayFault(a.stderr, a.json, a.args, f)
+		return
+	}
 	if a.json {
 		enc := json.NewEncoder(a.stderr)
 		enc.Encode(map[string]string{"error": err.Error()})
@@ -309,7 +327,7 @@ it), and 'sheets skill --install' to install the skill.`,
 	}
 	root.AddCommand(a.infoCmd(), a.peekCmd(), a.readCmd(), a.findCmd(), a.queryCmd(), a.lintCmd(), a.checkCmd(), a.diffCmd(), a.chartCmd(), a.renderCmd(), a.writeCmd(), a.setCmd(), a.fmtCmd(), a.styleCmd(), a.condCmd(), a.validateCmd(), a.viewCmd(),
 		a.clearCmd(), a.copyCmd(), a.moveCmd(), a.fillCmd(), a.sortCmd(), a.filterCmd(), a.replaceCmd(), a.noteCmd(), a.linkCmd(), a.nameCmd(), a.convertCmd(), a.doCmd(), a.scriptCmd(),
-		a.linesCmd(false), a.linesCmd(true), a.tableCmd(), a.sheetCmd(), a.undoCmd(), a.docsCmd(), a.functionsCmd(), a.skillCmd())
+		a.linesCmd(false), a.linesCmd(true), a.tableCmd(), a.sheetCmd(), a.undoCmd(), a.docsCmd(), a.functionsCmd(), a.skillCmd(), a.updateCmd(), a.versionCmd())
 	root.CompletionOptions.HiddenDefaultCmd = true
 	return root
 }

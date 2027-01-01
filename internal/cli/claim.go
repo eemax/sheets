@@ -52,7 +52,7 @@ var deferred = map[string]bool{"do": true, "script": true, "write": true}
 // first, with its flags read. TestEveryCommandClaims has every command stand here.
 var writes = map[string]func(cmd *cobra.Command, args []string) bool{
 	"info": never, "peek": never, "read": never, "find": never, "lint": never, "diff": never, "render": never,
-	"agent-docs": never, "functions": never, "skill": never,
+	"agent-docs": never, "functions": never, "skill": never, "update": never, "version": never,
 	"query":    with("into"),
 	"check":    with("fix"),
 	"fmt":      unless("check", "list-presets"),

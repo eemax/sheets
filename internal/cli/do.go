@@ -53,7 +53,7 @@ var notInBatch = map[string]string{
 	"diff": "it compares two files", "render": "run it after the batch",
 	"convert":    "it writes another file; run it after the batch",
 	"agent-docs": "it is not about the file", "functions": "it is not about the file", "skill": "it is not about the file",
-	"help": "it is not about the file", "completion": "it is not about the file",
+	"help": "it is not about the file", "completion": "it is not about the file", "update": "it is not about the file", "version": "it is not about the file",
 }
 
 func (a *app) doCmd() *cobra.Command {

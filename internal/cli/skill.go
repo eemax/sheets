@@ -28,7 +28,7 @@ const skillFront = `---
 name: sheets
 description: Use this skill whenever a task involves an Excel workbook (.xlsx, .xlsm) or a CSV or TSV file - finding out what a spreadsheet holds, answering questions from its data, adding or changing rows, values or formulas, inserting or deleting rows, columns or sheets, sorting, copying, moving or find-and-replace, notes and hyperlinks, charts, making a sheet look professional or styling it as asked (number formats, highlights, dropdowns, frozen headers), converting between CSV and Excel, or checking a workbook for errors before handing it over. Use it even when the user only names the file or calls it the report or the budget, and use it instead of writing openpyxl or pandas code. It runs the sheets command-line tool, whose output is sized for the context window. Not for Google Sheets, Apple Numbers or legacy .xls files.
 license: MIT
-compatibility: Needs the sheets command-line tool on the PATH (go install github.com/eemax/sheets/cmd/sheets@latest). Works on local files, without network access.
+compatibility: Needs the sheets command-line tool on the PATH (go install github.com/eemax/sheets/cmd/sheets@latest). Works on local files. Once a day it reads one small file from github.com to learn of a new version (SHEETS_UPDATE=off stops that).
 metadata:
   author: eemax
   repository: https://github.com/eemax/sheets
@@ -170,7 +170,7 @@ After updating sheets, install again with --replace to update the skill.`,
 				return fmt.Errorf("--dir names the skills directory itself; leave out --project and --agents")
 			}
 			root := filepath.Join(dir, skillName)
-			files := skillFiles()
+			files := marked(skillFiles(), version())
 			if err := installSkill(root, files, replace, a.dryRun); err != nil {
 				return err
 			}

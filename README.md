@@ -67,7 +67,18 @@ See [evals/results](evals/results).
 ```bash
 go install github.com/eemax/sheets/cmd/sheets@latest
 sheets skill --install    # teach Claude Code to use it (~/.claude/skills/sheets)
+sheets update             # later: the latest release, and the skill with it
 ```
+
+**The daily look for a new version.** At most once a day, after a command, sheets
+reads one small file of its latest release from github.com, in the background: no
+command waits for it. It sends no account, no identifier and nothing about you,
+the machine or a workbook; GitHub sees the network address, as with any request.
+If there is a newer version, one line on stderr says so, at most once a day.
+`SHEETS_UPDATE=off` or, for good, `sheets update --off` ends both, and CI never
+has them. `sheets update --check` looks at once and changes nothing. What is
+kept, how an update is made and what its checksum proves:
+[docs/updates.md](docs/updates.md).
 
 ### The agent skill
 
@@ -88,7 +99,8 @@ up.
 | `sheets skill --install --dir DIR` | `DIR/sheets` |
 
 The skill comes from the binary, so installing it again after updating
-`sheets` keeps the two in step. Its frontmatter uses only the fields of the
+`sheets` keeps the two in step (`sheets update` does, unless you edited it).
+Its frontmatter uses only the fields of the
 specification, so it also loads where other fields are refused (claude.ai
 uploads). A test checks it against the specification and keeps
 `skills/sheets` the same as what `sheets skill` writes; after changing the
@@ -126,7 +138,7 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `cond <file> <target> <condition>` | Conditional formats: comparisons, top/bottom, averages, duplicates, text, formulas, colour scales, data bars, icons; `--list`, `--clear` |
 | `validate <file> <target> <rule>` | Data validation: dropdown lists, number, date and length limits, formulas; `--prompt`, `--error`, `--warn`, `--list`, `--clear` |
 | `view <file> [sheet]` | Freeze panes, tab colour, gridlines, zoom, hidden rows and columns, filter buttons, active sheet |
-| `sort <file> <target> <col>[:desc]...` | Sorts a table's rows as Excel does; refuses a sort that would change what a formula means |
+| `sort <file> <target> <col>[:desc]...` | Sorts a table's rows as Excel does, `--language sv\|da\|nb` by that alphabet; refuses a sort that would change what a formula means |
 | `filter <file> [target] ['Column condition'...]` | Hides the rows that do not meet the conditions, as Excel's filter buttons; without any says what is filtered; `--clear`, `--off`, `--replace`, `--reapply` |
 | `fill <file> <range> [start [next]]` | Goes on with a series as Excel's fill handle does: months, weekdays, dates, numbers; `--step`, `--count`, `--until`, `--right` |
 | `copy <file> <from> <to>`, `move` | Copy (formulas shift; `--values`, `--format`) or cut and paste (references follow) |
@@ -492,8 +504,35 @@ differences stay plain numbers.
   table on under its header), column profiles, and formula patterns
   (`=D{r}-E{r}`).
 
+## Reporting a fault
+
+When something in sheets itself goes wrong, it says so and prints a few lines to
+paste into an [issue](https://github.com/eemax/sheets/issues/new): the version, the
+system, the command with its flags but none of their values, and the place in the
+code. They hold no path, value, formula, sheet or column name. Nothing is sent.
+For a wrong result or a damaged file there are no such lines: say what you ran
+and what Excel shows.
+
+A small made-up file that shows it helps most, and never send a real one:
+
+```bash
+printf 'Name\tUnits\nAnn\t5\nBo\t=B2*2\n' | sheets write small.xlsx Data!A1
+sheets sort small.xlsx Data Units    # the command that goes wrong
+```
+
+Start with the kinds of cell your file has where it goes wrong (a date, a merged
+cell, a table, a filter), and take away what is not needed for it to happen. If it
+takes your own file, make a copy, replace its names and numbers, and check that it
+still goes wrong.
+
 ## Limitations
 
+- Strict workbooks (saved as "Strict Open XML") are read, not edited: save them as
+  a regular .xlsx in Excel first.
+- Undo restores a version only with proof that it is the one. Entries of an early
+  sheets that hold no checksum may have none, and stay listed as not restorable.
+- Saving has not been tried on network disks (SMB, NFS). On a FAT32 disk one save
+  was seen to hang in the system's call that swaps two files; it did not happen again.
 - .xlsx, .xlsm, .csv and .tsv. Legacy .xls and .ods are not read.
 - `fmt` leaves merged cells alone. Excel tables (Insert › Table) keep their
   own style; `fmt` only sets their number formats and widths.

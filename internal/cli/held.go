@@ -91,6 +91,8 @@ var notHeld = map[string]string{
 	"undo":       "a workbook a program holds has no undo list: the program keeps the workbook as it was",
 	"skill":      "it is not about a workbook",
 	"completion": "it is not about a workbook",
+	"update":     "it is not about a workbook",
+	"version":    "it is not about a workbook",
 }
 
 // bookless are those that are given without the workbook, whatever they are run on.

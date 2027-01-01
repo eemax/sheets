@@ -404,6 +404,19 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
   (`internal/cli`) write the workbooks, each with its commands at its head.
 - **The repo is public:** the oracle's tenant ids stay outside it.
+- **A new version** (`internal/update`, [docs/updates.md](docs/updates.md)): of a server's answer a
+  version, a date and a kind are taken, never a word to show. Only `cli.Process` looks or tells, and
+  only for a version like `v0.1.2`. No setting changes the server: tests set `update.Base`, or
+  run the program with `SHEETS_TEST_VERSION` and `SHEETS_TEST_BASE` (`cmd/sheets/update_test.go`), which
+  only the test binary knows. `xlsxtest.OwnCache` turns the look off and leaves no way to the
+  network. To try a build by hand: `-ldflags "-X …/internal/cli.Version=v0.1.1 -X
+  …/internal/update.Built=release -X …/internal/update.Base=http://127.0.0.1:PORT"`. Every release
+  carries `latest.txt` (`go run ./scripts/release`), or nobody hears of it.
+- **What is said of a fault** (`internal/cli/fault_report.go`) is pasted in public: it names only
+  what the program knows by itself. The panic's own words are not shown, since they may hold a cell:
+  to see them in a test, set `fault.Loud`.
+- **The order of a language** is in `alphabets` (`internal/xlsx/sort.go`), and goes with each
+  `SortKey`, so what sorts or keeps an order is given it there.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with
   `go run ./cmd/sheets skill --install --replace --dir skills`, and a test fails

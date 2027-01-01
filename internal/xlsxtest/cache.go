@@ -17,5 +17,9 @@ func OwnCache(run func() int) int {
 	}
 	defer os.RemoveAll(dir)
 	os.Setenv("SHEETS_CACHE_DIR", dir)
+	os.Setenv("SHEETS_UPDATE", "off") // no test asks the network, or is told of a new version
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		os.Setenv(name, "http://127.0.0.1:1") // nobody is there; a server of a test's own is asked directly
+	}
 	return run()
 }

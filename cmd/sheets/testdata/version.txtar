@@ -1,0 +1,18 @@
+# The version, by its own command too; neither is about a workbook.
+exec sheets --version
+cp stdout want.txt
+exec sheets version
+cmp stdout want.txt
+exec sheets version --json
+stdout '^\{"version":"[^"]+","os":"[a-z0-9]+","arch":"[a-z0-9]+"\}$'
+! exec sheets version 5
+! exec sheets do b.xlsx version
+stderr 'not about the file'
+! exec sheets update --look --json
+stderr 'use --check'
+! exec sheets update --on --off
+stderr 'give one of'
+exec sheets update --off --dry-run
+stdout 'off: '
+exec sheets help update
+stdout 'SHEETS_UPDATE=off'

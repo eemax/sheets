@@ -19,6 +19,7 @@ import (
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/undo"
+	releases "github.com/eemax/sheets/internal/update"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
@@ -36,7 +37,10 @@ func TestScriptsHeld(t *testing.T) {
 
 // heldMain is main, comparing.
 func heldMain() {
-	fault.Loud(true) // else a panic would pass for a refusal
+	fault.Loud(true)                                    // else a panic would pass for a refusal
+	if v := os.Getenv("SHEETS_TEST_VERSION"); v != "" { // a release, whose server the test is (update_test.go)
+		cli.Version, releases.Built, releases.Base = v, "release", os.Getenv("SHEETS_TEST_BASE")
+	}
 	if os.Getenv("SHEETS_HELD") == "" || os.Getenv("SHEETS_STREAM") != "always" {
 		main()
 		return
@@ -87,7 +91,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 		}
 	}
 	switch args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })] {
-	case "undo", "skill", "completion", "help":
+	case "undo", "skill", "completion", "help", "update", "version":
 		return nil
 	case "diff":
 		if len(args) < 3 || at != 1 || strings.HasPrefix(args[2], "-") {

@@ -23,7 +23,8 @@ from here when there is time; the reasons still apply unless noted.
 - **Prebuilt binaries.** Deferred by the owner (2026-10-24): releases for
   macOS, Linux and Windows (amd64 and arm64), a Homebrew tap, and `npx` or
   `uvx` shims. A static Linux build already works (about 21 MB, no cgo).
-  Until then installing needs a Go toolchain.
+  Until then installing needs a Go toolchain. `scripts/release` can build them, and
+  `sheets update` can install them ([updates.md](updates.md)): what is left is to decide.
   - **The cost, from the 2026-11-18 review:** "reach for it first" is not
     possible while installing needs Go. A `uvx` or pip wheel would put
     sheets beside Python, where the position wants it.
@@ -185,9 +186,22 @@ from here when there is time; the reasons still apply unless noted.
 - **Two sheets whose names differ only in a dotted or dotless I** (`İzmir` and `izmir`) are two to
   Excel and to sheets, but results are kept by the small-lettered name, where they are
   one: a formula's result on one may be taken for the other's. No workbook seen has it.
-- Read Strict or relocated books, save in Excel before editing. The guard
-  checks new package faults, not every schema rule. Old undo copies need
-  a matching checksum from the preceding save.
+- **Strict workbooks can be read, not edited,** nor can relocated ones: save them in Excel
+  first. The guard checks new package faults, not every schema rule.
+- **Old undo entries without proof cannot be restored.** They need a matching checksum from
+  the preceding save, and stay listed without one.
+- **No save was tried on SMB or NFS.** One save on FAT32 was seen hanging in the system's
+  call that swaps two files, and it never happened again.
+- **Spans of a row written past its end.** With `SHEETS_STREAM=never`, `set`, `write`, `move` or
+  `copy` beyond a row's last cell leaves its `spans` as it was (`1:5`, with a cell in H), which the
+  streaming editor drops. It is a hint for readers; after column edits both drop it.
+- **Languages of a sort** are Swedish, Danish, Norwegian and English. W after V in Swedish,
+  and aa as Å in Norwegian, are as on the Mac; Excel on Windows was not asked, and is known to
+  have had them otherwise. The library behind it has tables for more languages: one is added
+  once Excel's order in it is known.
+- **The new version's line** reaches nobody who runs only `script`, and a day without
+  a network at the moment of the look waits for the next. `sheets update` replaces nothing on
+  Windows, where a running program cannot be replaced at once.
 - **A small file that unpacks to dozens of megabytes of XML** in a chart or its styles (100 KB can)
   is read whole at every edit, which takes half a minute. Nothing breaks. A bound would
   have to stand in each place that parses a part, and no real workbook seen comes near.
