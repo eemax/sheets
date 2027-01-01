@@ -9,6 +9,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/work"
 )
 
@@ -58,10 +59,18 @@ func (o *opening) integrity() error {
 	}
 	defaults, overrides := map[string]string{}, map[string]string{}
 	for _, d := range manifest.Defaults {
-		defaults[strings.ToLower("."+d.Ext)] = d.Type
+		ext := strings.ToLower("." + d.Ext)
+		if d.Ext == "" || d.Type == "" || defaults[ext] != "" {
+			return fmt.Errorf("missing or repeated content type for extension %q", d.Ext)
+		}
+		defaults[ext] = d.Type
 	}
 	for _, v := range manifest.Overrides {
-		overrides[strings.TrimPrefix(strings.ToLower(v.Name), "/")] = v.Type
+		part := strings.TrimPrefix(strings.ToLower(v.Name), "/")
+		if part == "" || v.Type == "" || overrides[part] != "" {
+			return fmt.Errorf("missing or repeated content type for %q", v.Name)
+		}
+		overrides[part] = v.Type
 	}
 	links := map[string]map[string]bool{}
 	root := false
@@ -77,6 +86,12 @@ func (o *opening) integrity() error {
 			continue
 		}
 		dir := path.Dir(path.Dir(f.Name))
+		if key != "_rels/.rels" {
+			source := path.Join(dir, strings.TrimSuffix(path.Base(key), ".rels"))
+			if !o.p.hasTarget(source) {
+				return fmt.Errorf("%s: missing relationship source %s", f.Name, source)
+			}
+		}
 		rels, err := o.p.rels(f.Name, dir)
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Name, err)
@@ -89,6 +104,12 @@ func (o *opening) integrity() error {
 			}
 			ids[r.ID] = true
 			if r.TargetMode == "External" {
+				if strings.HasSuffix(r.Type, "/hyperlink") && grid.Units(r.Target) > 2079 {
+					return fmt.Errorf("%s: link %s has %d characters, above 2079. Shorten it or use plain text", f.Name, r.ID, grid.Units(r.Target))
+				}
+				continue
+			}
+			if strings.HasSuffix(r.Type, "/hyperlink") && strings.HasPrefix(path.Base(r.Target), "#") {
 				continue
 			}
 			if !o.p.hasTarget(r.Target) {
@@ -116,12 +137,18 @@ func (o *opening) integrity() error {
 		if typ == "" && key != "[content_types].xml" {
 			return fmt.Errorf("%s has no content type", f.Name)
 		}
+		if strings.EqualFold(f.Name, o.wbPath) && !strings.Contains(typ, ".main+xml") {
+			return fmt.Errorf("%s has no workbook content type", f.Name)
+		}
 		if ext != ".xml" && ext != ".rels" && ext != ".vml" && !strings.HasSuffix(typ, "+xml") && typ != "application/xml" {
 			continue
 		}
 		b, err := o.p.raw(f.Name)
 		if err == nil {
 			err = checkXML(b, links[relsOf(key)])
+			if err == nil {
+				err = partLimits(b, typ)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Name, err)
@@ -167,6 +194,9 @@ func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
 	}
 	x.names = append(x.names, name)
 	for _, a := range attrs {
+		if (string(a.prefix) == "xmlns" || len(a.prefix) == 0 && string(a.name) == "xmlns") && string(a.value) == "http://www.w3.org/2000/xmlns/" {
+			return errors.New("reserved XML namespace")
+		}
 		if string(a.prefix) == "xmlns" {
 			if len(a.value) == 0 || string(a.name) == "xmlns" || (string(a.name) == "xml") != (string(a.value) == xmlURI) {
 				return fmt.Errorf("invalid namespace for %s", a.name)
@@ -174,8 +204,8 @@ func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
 			x.bindings = append(x.bindings, binding{len(x.names), string(a.name), string(a.value)})
 		}
 	}
-	if prefix, _, ok := bytes.Cut(name, []byte(":")); ok {
-		if _, err := x.resolve(prefix); err != nil {
+	if i := bytes.IndexByte(name, ':'); i >= 0 {
+		if _, err := x.resolve(name[:i]); err != nil {
 			return err
 		}
 	}
@@ -206,6 +236,7 @@ func (x *xmlScope) start(name []byte, attrs []scanAttr) error {
 	}
 	return nil
 }
+
 func (x *xmlScope) end(name []byte) error {
 	n := len(x.names)
 	if n == 0 || !bytes.Equal(x.names[n-1], name) {
@@ -217,6 +248,7 @@ func (x *xmlScope) end(name []byte) error {
 	x.names = x.names[:n-1]
 	return nil
 }
+
 func (x *xmlScope) finish() error {
 	if !x.root || len(x.names) != 0 {
 		return errors.New("incomplete XML")
@@ -245,7 +277,7 @@ func checkXML(b []byte, ids map[string]bool) error {
 		if err != nil {
 			return err
 		}
-		if at != 0 && bytes.HasPrefix(b[at:], []byte("<?xml ")) {
+		if at != 0 && at < len(b) && b[at] == '<' && bytes.HasPrefix(b[at:], []byte("<?xml ")) {
 			return errors.New("misplaced XML declaration")
 		}
 		switch s.kind {
@@ -316,6 +348,74 @@ func verifySave(data []byte) error {
 	}
 	if err != nil {
 		return fmt.Errorf("the workbook this would save cannot be read back: %w. Nothing was saved%s", err, repairCopy)
+	}
+	return nil
+}
+
+// These limits apply to whole lists or whole strings, including text
+// split over several runs. They cannot be checked on each run or cell
+// separately. The readers of typed values check them before serialization.
+func partLimits(b []byte, typ string) error {
+	switch {
+	case strings.HasSuffix(typ, ".styles+xml"):
+		plain, _ := unprefix(b)
+		if n := countIn(plain, "cellXfs", "xf"); n > maxCellStyles {
+			return styleLimit(n, maxCellStyles)
+		}
+	case strings.HasSuffix(typ, ".worksheet+xml"):
+		_, tail := outsideCells(b)
+		if !bytes.Contains(tail, []byte("hyperlink")) {
+			return nil
+		}
+		n := 0
+		for _, tag := range sheetLinkEl.FindAll(tail, -1) {
+			n++
+			if len(tag) > 255 {
+				at, _ := tagAttr(tag, "ref")
+				if tip, _ := tagAttr(tag, "tooltip"); grid.Units(tip) > 255 {
+					return fmt.Errorf("link at %s has a %d character tip, above 255. Shorten the tip or use a note", at, grid.Units(tip))
+				}
+			}
+		}
+		if n > maxLinks {
+			return fmt.Errorf("%d links exceed the limit of %d. Split the sheet", n, maxLinks)
+		}
+	case strings.HasSuffix(typ, ".sharedStrings+xml"), strings.HasSuffix(typ, ".comments+xml"):
+		if len(b) <= maxCellText {
+			return nil
+		}
+		var units, index int
+		var in, phonetic bool
+		var problem error
+		err := walkSaved(b, func(s *scanner, _, _ int) {
+			if problem != nil {
+				return
+			}
+			switch s.kind {
+			case startToken, endToken:
+				switch string(s.name) {
+				case "si", "comment":
+					if s.kind == startToken {
+						units = 0
+						index++
+					} else if units > maxCellText {
+						problem = fmt.Errorf("%s %d has %d characters, above 32,767. Split or shorten the text", map[string]string{"si": "shared string", "comment": "note"}[string(s.name)], index, units)
+					}
+				case "rPh":
+					phonetic = s.kind == startToken
+				case "t":
+					in = s.kind == startToken && !phonetic
+				}
+			case textToken:
+				if in {
+					units += grid.Units(grid.UnescapedText(string(s.text)))
+				}
+			}
+		})
+		if err != nil {
+			return err
+		}
+		return problem
 	}
 	return nil
 }

@@ -235,3 +235,23 @@ func TestUnsupportedLayouts(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedLimits(t *testing.T) {
+	const ns = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+	for _, tc := range []struct{ typ, prefix, suffix string }{
+		{"sharedStrings", "<sst><si>", "</si></sst>"},
+		{"comments", "<comments><commentList><comment><text>", "</text></comment></commentList></comments>"},
+	} {
+		// Count the two runs together, but not the pronunciation guide.
+		for _, n := range []int{32767, 32768} {
+			b := tc.prefix + "<r><t>" + strings.Repeat("x", n-2) + "</t></r><r><t>🐋</t></r><rPh><t>guide</t></rPh>" + tc.suffix
+			if err := partLimits([]byte(b), ns+tc.typ+"+xml"); (err == nil) != (n == 32767) {
+				t.Errorf("%s %d: %v", tc.typ, n, err)
+			}
+		}
+	}
+	b := []byte(`<worksheet><sheetData/><hyperlinks><hyperlink ref="A1" tooltip="` + strings.Repeat("x", 256) + `"/></hyperlinks></worksheet>`)
+	if err := partLimits(b, ns+"worksheet+xml"); err == nil {
+		t.Error("long link tip accepted")
+	}
+}
