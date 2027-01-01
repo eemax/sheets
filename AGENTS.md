@@ -139,6 +139,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   program saved in that moment is seen and put back; tests get in between with `between`.
   On macOS use `/bin/chmod +a` and `/bin/ls -le` to test inherited ACLs on a
   temporary folder. GNU tools on PATH lack these options. Test with a separate
+  Remove test ACLs with `/bin/chmod -N` before cleanup. For disk images,
+  confirm the mounted format with `diskutil info` (a small MS-DOS image
+  may be FAT16). A 1 GB sparse MS-DOS image exercised FAT32.
   TMPDIR since a rename carries the original directory's access rights.
 - **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
   (`leader.rows`): a second reader took other rows for them. A blank line is a row.
@@ -194,6 +197,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   Worktrees share the rotation. Failed or interrupted seeds retry in the same
   checkout, including for Portal archives. Removed checkouts release their seeds.
   Replay a specific run with `SHEETS_RACE_SEED=n scripts/check.sh full` using its printed seed.
+  For a standalone plain sweep use `go test -timeout 40m ./...`. The Go
+  default of ten minutes can expire on a busy machine.
   A 30-minute package timeout covers the entire job. The test named in the panic
   may have run only seconds. Use the elapsed times from `go test -json` to put
   expensive groups in `SWEEPS` in `scripts/check.py`. The remaining tests run
