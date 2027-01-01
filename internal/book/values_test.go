@@ -232,7 +232,7 @@ func TestOddTextRefusedByWorkbook(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ text, says string }{
 		"long":    {strings.Repeat("x", 32768), "!B3 is longer than"},
-		"control": {"p\x07q", "!B3 has a control character"},
+		"control": {"p\x07q", ""},
 		"fits":    {strings.Repeat("x", 32767), ""},
 		"escape":  {"_x0007_ \t é 😀", ""},
 	} {

@@ -40,7 +40,6 @@ func TestImportLimits(t *testing.T) {
 	}{
 		{"a,b\n1," + strings.Repeat("x", 32760) + "0123456789END", []string{"src!B2", "32773", "32,767", "split"}},
 		{"a,b\n1," + strings.Repeat("😀", 16384), []string{"src!B2", "32768", "32,767", "split"}},
-		{"a,b\n1,bad\a", []string{"src!B2", "control character"}},
 		{strings.Repeat("x,", 16384) + "end", []string{"16385", "16384", "split"}},
 	} {
 		src := filepath.Join(dir, "src.csv")
@@ -135,6 +134,29 @@ func TestEntryLimits(t *testing.T) {
 		out, code := runCLI("a\tb\n", "write", file, "S!XFD1")
 		if code == 0 || !strings.Contains(out, "limits.xlsx") || !strings.Contains(out, "16385") || !strings.Contains(out, "split") || !bytes.Equal(before, mustRead(t, file)) {
 			t.Errorf("%s: write past the edge: %s", stream, out)
+		}
+	}
+}
+
+func TestConvertControlText(t *testing.T) {
+	d := t.TempDir()
+	src, dst := filepath.Join(d, "text.csv"), filepath.Join(d, "book.xlsx")
+	value := strings.Repeat("a", 32767-len("_x0001_\a&")) + "_x0001_\a&"
+	if err := os.WriteFile(src, []byte("a,b\n1,"+value), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"convert", src, dst}, {"sheet", "copy", dst, "text", "New", "--from", src}} {
+		if out, code := runCLI("", args...); code != 0 {
+			t.Fatal(out)
+		}
+		wb, err := xlsx.Read(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range wb.Sheets {
+			if got := s.Get(2, 2).Text; got != value {
+				t.Fatalf("%s: got %d bytes, want %d", s.Name, len(got), len(value))
+			}
 		}
 	}
 }

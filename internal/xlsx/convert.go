@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/fault"
@@ -86,14 +85,14 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 		styles[c.Fmt] = id
 		return id, nil
 	}
-	failed := map[string]map[string]string{} // by part, the cells that hold an error
+	patches := map[string]map[string]string{} // by part, replacement XML after the opening cell attributes
 	for i, s := range wb.Sheets {
 		used := s.Used()
 		if used.R2 > grid.MaxRows || used.C2 > grid.MaxCols {
 			return nil, fmt.Errorf("%s has %d rows and %d columns, and an Excel sheet holds %d and %d at most: split it over sheets first",
 				grid.QuoteSheet(s.Name), used.R2, used.C2, grid.MaxRows, grid.MaxCols)
 		}
-		var errs map[string]string
+		var replace map[string]string
 		if i == 0 {
 			if err := f.SetSheetName(f.GetSheetName(0), s.Name); err != nil {
 				return nil, fmt.Errorf("sheet name %q: %w", s.Name, err)
@@ -132,10 +131,10 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 				case grid.Bool:
 					v = cell.Bool
 				case grid.Error:
-					if errs == nil {
-						errs = map[string]string{}
+					if replace == nil {
+						replace = map[string]string{}
 					}
-					v, errs[grid.CellName(r, c)] = cell.Text, cell.Text
+					v, replace[grid.CellName(r, c)] = cell.Text, ` t="e"><v>`+string(xmlEscape(cell.Text))+`</v></c>`
 				default:
 					// SetRow cuts long strings and replaces characters XML
 					// cannot hold. Check before it sees them, whether the
@@ -143,10 +142,19 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 					if err := checkText(cell.Text); err != nil {
 						return nil, fmt.Errorf("%s!%s is longer than Excel allows: %w", grid.QuoteSheet(s.Name), grid.CellName(r, c), err)
 					}
-					if !utf8.ValidString(cell.Text) || strings.IndexFunc(cell.Text, func(r rune) bool { return !inXML(r) }) >= 0 {
-						return nil, fmt.Errorf("%s!%s has a control character that would change in a workbook: remove it or keep the data in CSV", grid.QuoteSheet(s.Name), grid.CellName(r, c))
+					if !utf8.ValidString(cell.Text) {
+						return nil, fmt.Errorf("%s!%s has invalid UTF-8: convert the input to UTF-8", grid.QuoteSheet(s.Name), grid.CellName(r, c))
 					}
 					v = cell.Text
+					// SetRow would escape a literal _xHHHH_ again or
+					// truncate the expanded text. Substitute after streaming.
+					if escaped := grid.EscapedText(cell.Text); escaped != cell.Text {
+						if replace == nil {
+							replace = map[string]string{}
+						}
+						replace[grid.CellName(r, c)] = ` t="inlineStr"><is><t xml:space="preserve">` + string(xmlEscape(escaped)) + `</t></is></c>`
+						v = "text"
+					}
 				}
 				cells[c-1] = excelize.Cell{StyleID: id, Value: v}
 				row[c-1] = &cells[c-1]
@@ -158,8 +166,8 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 		if err := sw.Flush(); err != nil {
 			return nil, err
 		}
-		if errs != nil {
-			failed[fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)] = errs
+		if replace != nil {
+			patches[fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)] = replace
 		}
 	}
 	if wb.Date1904 {
@@ -168,8 +176,8 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if len(failed) > 0 {
-		return withErrors(f, failed)
+	if len(patches) > 0 {
+		return withSpecialValues(f, patches)
 	}
 	buf, err := f.WriteToBuffer()
 	if err != nil {
@@ -178,18 +186,17 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// withErrors writes a workbook with the errors that stand as texts in cells of its parts:
-// excelize writes none.
-func withErrors(f *excelize.File, failed map[string]map[string]string) ([]byte, error) {
+// withSpecialValues writes a workbook with errors and escaped text restored.
+func withSpecialValues(f *excelize.File, patches map[string]map[string]string) ([]byte, error) {
 	list, err := writeWorkbook(f)
 	if err != nil {
 		return nil, err
 	}
 	for i, zp := range list {
-		if errs := failed[zp.name]; errs != nil {
-			list[i].data = rewriteCells(zp.data, func(ref string) bool { return errs[ref] != "" }, func(m []byte, ref string) []byte {
+		if replace := patches[zp.name]; replace != nil {
+			list[i].data = rewriteCells(zp.data, func(ref string) bool { return replace[ref] != "" }, func(m []byte, ref string) []byte {
 				head := typeAttr.ReplaceAll(m[:bytes.IndexByte(m, '>')], nil)
-				return fmt.Appendf(nil, `%s t="e"><v>%s</v></c>`, head, errs[ref])
+				return append(head[:len(head):len(head)], replace[ref]...)
 			})
 		}
 	}
