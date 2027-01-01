@@ -157,3 +157,37 @@ func TestView(t *testing.T) {
 		t.Errorf("seen %q, not %q", got, want)
 	}
 }
+
+// The same look crosses the table edge. Only its part inside the table
+// follows the key, even for blanks and before the sorted file is written.
+func TestHeldSortBlankLooks(t *testing.T) {
+	w, err := New("orders.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = run(t, w, "set", "S!A1", "Key", "S!B1", "Qty", "S!A2", "z", "S!A3", "a").After
+	w = run(t, w, "table", "add", "S!A1:B3", "Orders").After
+	w = run(t, w, "style", "S!B2:C2", "format=0.00").After
+	w = run(t, w, "style", "S!B3:C3", "format=0.000").After
+	sorted := run(t, w, "sort", "Orders", "Key").After
+	v, err := sorted.View("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sorted.Cell(Place{"S", 2, 1}).String(); got != "a" {
+		t.Fatalf("A2 = %q after sort", got)
+	}
+	for row, want := range [][2]string{{"0.000", "0.00"}, {"0.00", "0.000"}} {
+		got := [2]string{v.Look(row+2, 2).NumberFormat, v.Look(row+2, 3).NumberFormat}
+		if got != want {
+			t.Errorf("row %d: formats inside and beside the table %v, want %v", row+2, got, want)
+		}
+	}
+	b, err := sorted.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sameView(sorted, mustOpen(t, b)); err != nil {
+		t.Error(err)
+	}
+}
