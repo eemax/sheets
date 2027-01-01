@@ -85,7 +85,7 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 		return nil, err
 	}
 	r.noTime(s.res.clocked)
-	since := madeSince{dims: map[string]grid.Range{}, unsure: unsureText(s.res.unsure)}
+	since := madeSince{dims: map[string]grid.Range{}, unsure: s.res.stampNote()}
 	for _, op := range s.ops {
 		s.extent[strings.ToLower(op.sheet)] = s.extent[strings.ToLower(op.sheet)]
 	}

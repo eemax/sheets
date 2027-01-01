@@ -367,7 +367,8 @@ func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, pref
 		return err
 	}
 	defer ed.Close()
-	ed.allow(budget)
+	// An explicit check asks for another attempt, even with the usual limit.
+	ed.allow(cmp.Or(budget, recalcBudget))
 	if prefix {
 		for _, s := range before.Sheets {
 			s.Each(s.Used(), func(r, c int, cell *grid.Cell) {

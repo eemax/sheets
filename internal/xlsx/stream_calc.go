@@ -55,6 +55,7 @@ func (s *StreamEditor) sheetOrder(name string) int {
 
 func (s *StreamEditor) calcState() calcState {
 	st := s.calcStateNow()
+	st.late = s.wb.Late || s.st != nil && s.st.late
 	st.timing = batchTime(s.path)
 	if s.besideSpills() {
 		st.spills = func(f *formulaAt) bool { return s.spillsAt(f, st.rs) }
@@ -83,10 +84,10 @@ func (s *StreamEditor) calcStateNow() calcState {
 		s.known = nil // formulas moved: all of them are looked at
 	}
 	if s.known != nil {
-		return calcState{late: s.st != nil && s.st.late, budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook(nil), within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
+		return calcState{budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook(nil), within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
 	all := s.formulasNow()
-	st := calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: all, rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
+	st := calcState{budget: s.budget, was: s.st.told(), formulas: all, rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook(all), multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
 	st.rereadTables(s.wb)
 	return st

@@ -694,7 +694,7 @@ func (e *Editor) recalc() error {
 			return err
 		}
 	}
-	e.patches.results, e.dropped, e.patches.touched, e.patches.unsure = res.results, res.dropped, res.touched, unsureText(res.unsure)
+	e.patches.results, e.dropped, e.patches.touched, e.patches.unsure = res.results, res.dropped, res.touched, res.stampNote()
 	e.patches.blanks = nil
 	for _, f := range e.resFormulas {
 		e.patches.keepBlank(f)
@@ -754,7 +754,7 @@ func (e *Editor) results() (calcResult, error) {
 		st.models = e.tableModels(st.rs)
 	}
 	st.ahead = func() { _, _ = e.stateNow() }
-	st.late = lateAt(e.path)
+	st.late = lateAt(e.path) || e.wb != nil && e.wb.Late
 	st.timing = batchTime(e.path)
 	res, err := computeResults(st)
 	e.clocked = e.clocked || res.clocked
@@ -987,6 +987,10 @@ func computeResults(st calcState) (calcResult, error) {
 		return reads.values(i, f)
 	}
 	must := map[*formulaAt]bool{}
+	// A fix sets a budget even when it asks for the usual time. A plain
+	// edit leaves the previous attempt's missing results for that fix.
+	leave := st.late && st.budget == 0 && !moreTime()
+	missing := 0
 	if st.known != nil {
 		// Of all formulas, those this reaches or has to compute alone.
 		all = &formulas{}
@@ -997,19 +1001,7 @@ func computeResults(st calcState) (calcResult, error) {
 				must[f] = true
 			}
 		}
-		var left []cellKey
-		if st.late && !moreTime() {
-			// Those without a result were left out for good (see late): the save before took
-			// out what they had stored, and says nothing of them again.
-			out.late = true
-		} else {
-			left = st.known.pending()
-		}
-		for _, k := range left {
-			if f := st.known.at(k); f != nil && all.get(k) == nil {
-				all.add(f)
-			}
-		}
+		missing = st.known.addPending(all, leave)
 	} else if st.changed.Len() > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited || slices.ContainsFunc(st.models, func(m tableModel) bool { return m.stale }) {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		for id, f := range list {
@@ -1119,10 +1111,18 @@ func computeResults(st calcState) (calcResult, error) {
 		switch {
 		case must[f]:
 			first = append(first, f)
+		case leave && f.pending && f.staleRes == nil:
+			// No result to remove. A stale result, on the other hand,
+			// must be judged before renewing the stamp.
+			if len(must) > 0 && st.spills != nil && st.spills(f) {
+				return out, errUpgrade // a reached formula might read its spill
+			}
+			missing++
 		case f.pending:
 			then = append(then, f)
 		}
 	}
+	out.late = missing > 0
 	order := func(fs []*formulaAt) {
 		sort.Slice(fs, func(i, j int) bool {
 			a, b := fs[i], fs[j]
@@ -1139,9 +1139,7 @@ func computeResults(st calcState) (calcResult, error) {
 		if slices.ContainsFunc(first, st.spills) {
 			return out, errUpgrade
 		}
-		// One without a result, whose cells nobody knows, is left so for want of time where
-		// the edit has nothing else worked out that could read them.
-		if (len(first) > 0 || !st.late || moreTime()) && slices.ContainsFunc(then, st.spills) {
+		if slices.ContainsFunc(then, st.spills) {
 			return out, errUpgrade
 		}
 	}
@@ -1197,16 +1195,20 @@ func computeResults(st calcState) (calcResult, error) {
 		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
 		j.blocked = st.blocked
 		j.dynamic = st.dynamic
-		if st.late && !moreTime() {
-			j.leave = func(f *formulaAt) bool { return f.pending && !must[f] }
+		if leave {
+			j.leave = func(f *formulaAt) bool { return f.pending && f.staleRes == nil && !must[f] }
 		}
 		j.work.Begin(len(computing))
 	}
 	reads = nil // the graph has it: a large workbook's is much to keep while computing
 
 	var unsupported, unprefixed []string
-	left := 0
-	store := out.store
+	store := func(f *formulaAt, v grid.Cell) {
+		if v.Kind == grid.Empty {
+			missing++
+		}
+		out.store(f, v)
+	}
 	var linked, kept []string
 	for i, f := range append(first, then...) {
 		ref := grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col})
@@ -1320,7 +1322,7 @@ func computeResults(st calcState) (calcResult, error) {
 			// No stored result rather than a wrong or stale one.
 			store(f, grid.Cell{})
 			out.dropped[key] = why
-			out.late = out.late || strings.HasPrefix(why, engine.OutOfTime)
+			out.late = out.late || outOfTime(why)
 			if !(why == arrayNotFilled && st.deferArrays) {
 				if rc, keep := effectOf(f, written, st.carried[key], i < len(first), grid.Cell{}, false, why); keep {
 					out.effects = append(out.effects, rc)
@@ -1330,8 +1332,7 @@ func computeResults(st calcState) (calcResult, error) {
 			case i >= len(first) || written:
 			case why == arrayNotFilled && st.deferArrays:
 				// The full editor computes it (see Auto.full).
-			case strings.HasPrefix(why, engine.OutOfTime):
-				left++
+			case outOfTime(why): // counted together below
 			case f.unprefixed:
 				unprefixed = append(unprefixed, ref)
 			case why == iterateNote && len(j.members) > 0: // said once for the cycle
@@ -1404,9 +1405,12 @@ func computeResults(st calcState) (calcResult, error) {
 	if len(kept) > 0 {
 		out.warnings = append(out.warnings, keptWarning(kept))
 	}
-	if left > 0 {
-		out.warnings = append(out.warnings, fmt.Sprintf("stopped computing formula results after %s; %s that this change reaches %s no stored result until Excel computes them",
-			budget, countOf(left, "formula"), map[bool]string{true: "has", false: "have"}[left == 1]))
+	if out.late {
+		why := "a previous calculation ran out of time"
+		if out.clocked {
+			why = fmt.Sprintf("stopped computing formula results after %s", budget)
+		}
+		out.warnings = append(out.warnings, fmt.Sprintf("%s; %s still without a stored result; retry with sheets check --fix", why, countOf(missing, "formula")))
 	}
 	return out, nil
 }

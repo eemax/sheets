@@ -574,6 +574,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		pending = true
 	}
 	if pending {
+		wb.Late = stamped.late()
 		wb.Resolver = &calc{wb: wb}
 	}
 	if !p.rowless {

@@ -180,22 +180,31 @@ func (k *knownFormulas) make(at cellKey) *formulaAt {
 	return f
 }
 
-// pending are the formulas without a result, which every save works out as
-// far as it can.
-func (k *knownFormulas) pending() []cellKey {
+// addPending adds the formulas without a trusted result that the edit
+// did not reach. Count, but do not build, the ones left for a later fix.
+func (k *knownFormulas) addPending(all *formulas, leave bool) (missing int) {
 	if k.s.wb.Resolver == nil {
-		return nil
+		return 0
 	}
-	var out []cellKey
 	for _, sh := range k.s.wb.Sheets {
 		lower := strings.ToLower(sh.Name)
 		sh.Each(sh.Used(), func(r, c int, x *grid.Cell) {
-			if x.Formula != "" && k.s.wb.AsRead(sh, r, c, x).Pending {
-				out = append(out, cellKey{lower, r, c})
+			if x.Formula == "" {
+				return
+			}
+			cell := k.s.wb.AsRead(sh, r, c, x)
+			at := cellKey{lower, r, c}
+			if !cell.Pending || k.s.changed.has(at) || all.get(at) != nil {
+				return
+			}
+			if leave && cell.Kind == grid.Empty {
+				missing++
+			} else {
+				all.add(k.at(at))
 			}
 		})
 	}
-	return out
+	return missing
 }
 
 // sharedBook is the style book of the states a workbook goes through without
@@ -342,7 +351,7 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 		}
 	}
 	wb := *s.wb
-	wb.Path, wb.Size, wb.Resolver = "", 0, nil
+	wb.Path, wb.Size, wb.Resolver, wb.Late = "", 0, nil, s.res.late
 	wb.Sheets = make([]*grid.Sheet, len(s.wb.Sheets))
 	if formats != nil {
 		wb.Formats = formats
@@ -518,7 +527,7 @@ func (q *quickEdit) write() ([]byte, error) {
 		return nil, err
 	}
 	s.wb = q.wb
-	res := calcResult{results: map[string]map[string]grid.Cell{}}
+	res := calcResult{results: map[string]map[string]grid.Cell{}, late: q.wb.Late}
 	pl := &savePlan{looks: map[string]*newLooks{}, styles: q.part}
 	for _, st := range slices.Backward(steps) {
 		for k, edits := range st.edits {

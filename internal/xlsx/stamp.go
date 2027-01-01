@@ -50,6 +50,22 @@ type stamp struct {
 	early       bool // one of the first ("v1 ")
 }
 
+// A matching stamp can also tell the next edit to leave missing results
+// alone. Keep this word with the list so edits that only renew the stamp
+// carry it along. It names no cell, so older readers ignore it. Leave "*"
+// alone: no result there can be trusted without a fresh calculation.
+func (r *calcResult) stampNote() string {
+	note := unsureText(r.unsure)
+	if r.late && note != "*" {
+		return strings.TrimSpace("late " + note)
+	}
+	return note
+}
+
+func (s *stamp) late() bool {
+	return s != nil && (s.unsure == "late" || strings.HasPrefix(s.unsure, "late "))
+}
+
 // unsureRef is one range of unsureText: Sheet1!C4:C200, 'My data'!B2.
 var unsureRef = regexp.MustCompile(`('(?:[^']|\'\')*'|[^\s!']+)!([A-Z]+[0-9]+(?::[A-Z]+[0-9]+)?)`)
 

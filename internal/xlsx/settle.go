@@ -12,7 +12,7 @@ func (st *State) Settled(path string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.late && !moreTime() || !anyPending(wb) {
+	if wb.Late && !moreTime() || !anyPending(wb) {
 		return st, nil
 	}
 	b := Hold(path, st)
@@ -34,7 +34,7 @@ func (st *State) Settled(path string) (*State, error) {
 		return nil, err
 	}
 	now := b.State()
-	if now.late == st.late {
+	if now.late == wb.Late {
 		if after, err := now.Grid(); err == nil && !anyGained(wb, after) {
 			return st, nil
 		}

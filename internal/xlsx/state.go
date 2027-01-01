@@ -462,7 +462,7 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, map[string]*layout, error
 			}
 		}
 		if st.grid != nil {
-			st.grid.Late = st.late
+			st.grid.Late = st.late || st.grid.Late
 		}
 		if st.gridErr = err; err != nil {
 			st.broken.Store(true)
