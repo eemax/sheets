@@ -964,6 +964,9 @@ var sqliteNoise = regexp.MustCompile(`^SQL logic error: | \(\d+\)$`)
 // ErrNoTables: the SQL asks for a table where there is none at all.
 var ErrNoTables = errors.New("no tables (blocks with a header row)")
 
+// ErrMissingTable: there are tables, but not the one the SQL asks for.
+var ErrMissingTable = errors.New("no such table")
+
 // explain adds the available tables or columns to SQL errors about them.
 func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
 	msg := unwrapped(sqliteNoise.ReplaceAllString(err.Error(), ""))
@@ -984,7 +987,7 @@ func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
 		return fmt.Errorf("the result has more columns than the %d SQL takes: name those that are wanted", mostColumns)
 	case strings.Contains(msg, "too many attached"):
 		return errors.New("a query reads the workbooks it is given: it opens no other database, and writes none")
-	case strings.Contains(msg, "no such table"):
+	case strings.HasPrefix(msg, "no such table: "):
 		var names []string
 		for _, t := range tables {
 			names = append(names, t.Said())
@@ -992,7 +995,7 @@ func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
 		if len(names) == 0 {
 			return fmt.Errorf("%s; the workbook has %w", msg, ErrNoTables)
 		}
-		return fmt.Errorf("%s (tables: %s)", msg, strings.Join(names, ", "))
+		return fmt.Errorf("%w: %s (tables: %s)", ErrMissingTable, strings.TrimPrefix(msg, "no such table: "), strings.Join(names, ", "))
 	case strings.Contains(msg, "no such column"):
 		var parts []string
 		for _, t := range read {

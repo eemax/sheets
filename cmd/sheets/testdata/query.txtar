@@ -116,6 +116,16 @@ stderr 'cannot go by "main"'
 stderr 'gone.xlsx: no such file'
 ! exec sheets query orders.xlsx --with prices.xlsx 'SELECT * FROM prices.Orders'
 stderr 'no such table: prices.Orders \(tables: orders.Orders, orders.Sums, prices.List\)'
+
+# A sheet of data alone is not a table. --table works on the first workbook.
+exec sheets set bare.xlsx S!A1 1 S!A2 2
+! exec sheets query orders.xlsx --with data=bare.xlsx 'SELECT * FROM data.S'
+stderr 'no such table: data.S .*header row.*--table name=Sheet!A1:D20.*first workbook'
+! exec sheets query bare.xlsx --with orders.xlsx 'SELECT * FROM S'
+stderr 'header row.*--table name=Sheet!A1:D20.*first workbook'
+exec sheets query bare.xlsx --with orders.xlsx --table nums=S!A1:A2 'SELECT * FROM nums'
+stdout '^2$'
+
 stdin batch.txt
 exec sheets do orders.xlsx
 stdout '^Bag	9$'

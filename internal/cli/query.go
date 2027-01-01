@@ -128,6 +128,9 @@ Nothing is written to the others.
 				n = 0 // another program's: whole
 			}
 			res, err := query.Run(tables, args[1], n, own)
+			if len(with) > 0 && (errors.Is(err, query.ErrMissingTable) || errors.Is(err, query.ErrNoTables)) {
+				return fmt.Errorf("%w; tables need a header row. Add headings or use --table name=Sheet!A1:D20 on the first workbook (A1:D1 are the headings)", err)
+			}
 			if errors.Is(err, query.ErrNoTables) {
 				return fmt.Errorf("%w; define one with --table name=Sheet!A1:D20", err)
 			}
