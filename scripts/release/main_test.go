@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
@@ -79,6 +80,8 @@ func TestReleaseIsInstalled(t *testing.T) {
 		t.Skip("sheets does not replace itself there")
 	}
 	anySource(t)
+	defer func(was int) { level = was }(level)
+	level = gzip.BestSpeed
 	dist := filepath.Join(t.TempDir(), "dist")
 	if err := run([]string{"--version", "v0.1.2", "--kind", "ordinary", "--previous", "none", "--build", runtime.GOOS + "/" + runtime.GOARCH, "--out", dist}, io.Discard); err != nil {
 		t.Fatal(err)

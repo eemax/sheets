@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bufio"
 	"compress/gzip"
 	"crypto/sha256"
 	"flag"
@@ -124,6 +125,8 @@ var source = func(v update.Version) error {
 	return nil
 }
 
+var level = gzip.BestCompression // a test has less time
+
 // build makes the program for a system, packed, and gives the checksum of that.
 func build(to, goos, goarch string, v update.Version) (string, error) {
 	plain := to + ".tmp"
@@ -145,9 +148,13 @@ func build(to, goos, goarch string, v update.Version) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	z, _ := gzip.NewWriterLevel(io.MultiWriter(f, h), gzip.BestCompression)
+	whole := bufio.NewWriterSize(io.MultiWriter(f, h), 1<<20) // gzip gives it in pieces of some 200 bytes
+	z, _ := gzip.NewWriterLevel(whole, level)
 	_, err = io.Copy(z, in)
 	if e := z.Close(); err == nil {
+		err = e
+	}
+	if e := whole.Flush(); err == nil {
 		err = e
 	}
 	if e := f.Close(); err == nil {

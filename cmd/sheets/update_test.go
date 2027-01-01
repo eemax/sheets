@@ -252,16 +252,16 @@ func TestHangingServer(t *testing.T) {
 
 func TestUpdateItself(t *testing.T) {
 	t.Parallel()
-	var program []byte
+	var program atomic.Pointer[[]byte] // the server reads it
 	x := install(t, func(w http.ResponseWriter, r *http.Request) {
 		name := releases.Program(mustVersion("v0.1.2"), runtime.GOOS, runtime.GOARCH)
 		switch filepath.Base(r.URL.Path) {
 		case releases.FileName:
 			fmt.Fprint(w, "v0.1.2 2027-01-05 damage\n")
 		case releases.Sums:
-			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(program), name)
+			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(*program.Load()), name)
 		case name:
-			w.Write(program)
+			w.Write(*program.Load())
 		default:
 			http.NotFound(w, r)
 		}
@@ -276,7 +276,8 @@ func TestUpdateItself(t *testing.T) {
 	gz := gzip.NewWriter(&z)
 	fmt.Fprintf(gz, "#!/bin/sh\nSHEETS_TEST_VERSION=v0.1.2 exec '%s' \"$@\"\n", engine)
 	gz.Close()
-	program = z.Bytes()
+	made := z.Bytes()
+	program.Store(&made)
 
 	x.run(x.bin, "skill", "--install")
 	x.run(x.bin, "skill", "--install", "--agents")
@@ -417,18 +418,20 @@ func TestUpdateAndSkills(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("it does not replace itself there")
 	}
-	var program []byte
-	edit := func() {}
+	var program atomic.Pointer[[]byte] // the server reads it
+	var edit atomic.Pointer[func()]
 	x := install(t, func(w http.ResponseWriter, r *http.Request) {
 		name := releases.Program(mustVersion("v0.1.2"), runtime.GOOS, runtime.GOARCH)
 		switch filepath.Base(r.URL.Path) {
 		case releases.FileName:
 			fmt.Fprint(w, nextFile)
 		case releases.Sums:
-			edit()
-			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(program), name)
+			if do := edit.Load(); do != nil {
+				(*do)()
+			}
+			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(*program.Load()), name)
 		case name:
-			w.Write(program)
+			w.Write(*program.Load())
 		}
 	})
 	engine := filepath.Join(x.home, "lib", "sheets")
@@ -437,7 +440,8 @@ func TestUpdateAndSkills(t *testing.T) {
 	gz := gzip.NewWriter(&z)
 	fmt.Fprintf(gz, "#!/bin/sh\nSHEETS_TEST_VERSION=v0.1.2 exec '%s' \"$@\"\n", engine)
 	gz.Close()
-	program = z.Bytes()
+	made := z.Bytes()
+	program.Store(&made)
 	mine, newer := filepath.Join(x.home, ".claude/skills/sheets/SKILL.md"), filepath.Join(x.home, ".agents/skills/sheets/SKILL.md")
 	x.run(x.bin, "skill", "--install")
 	x.env = []string{"SHEETS_TEST_VERSION=v0.1.3"}
@@ -447,10 +451,11 @@ func TestUpdateAndSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit = func() {
+	add := func() {
 		b, _ := os.ReadFile(mine)
 		os.WriteFile(mine, append(b, "\nMy own line.\n"...), 0o644)
 	}
+	edit.Store(&add)
 	g := x.run(x.bin, "update")
 	for _, want := range []string{"updated sheets from v0.1.1 to v0.1.2 (", ".claude/skills/sheets was edited and is left as it is; to replace it: ", ".agents/skills/sheets is of v0.1.3, which is newer, and is left as it is\n"} {
 		if !strings.Contains(g.out, want) {
