@@ -64,7 +64,7 @@ out. The new rotation only chooses cases within a sweep.
 ## Adding tests
 
 - The queue starts one job per available core with up to two Go threads
-  per job. In the three longest packages, `SWEEPS` gives the expensive tests
+  per job. In the four longest packages, `SWEEPS` gives the expensive tests
   separate processes. Three jobs each for cli and xlsx cover the rest
   by top-level name (A–E, F–P and everything else). New tests are
   included automatically. Inside a package use

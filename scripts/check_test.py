@@ -14,7 +14,7 @@ import check
 
 class Jobs(unittest.TestCase):
     def test_partition(self):
-        for package in ("./internal/cli", "./internal/xlsx"):
+        for package in ("./internal/cli", "./internal/xlsx", "./cmd/sheets"):
             jobs = [args for args, _ in check.ordinary(check.SWEEPS) if args[-1] == package]
             timed = check.TIMED[package].split()
             names = ["Test" + letter + "New" for letter in "AEFPQZ_"]

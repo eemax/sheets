@@ -141,6 +141,10 @@ SWEEPS = {
         "TestBringEverySheet",
         "TestThinAsks",
     ],
+    "./cmd/sheets": [
+        "TestScriptsBothEditors",
+        "TestScriptsHeld",
+    ],
 }
 
 
