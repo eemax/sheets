@@ -757,7 +757,11 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, sou
 	}
 	out, clean, err = guardParts(name, before, after, known, sound, say, true)
 	if err == nil {
-		err = verifySave(out)
+		err = verifyChange(before, out, func(note string) {
+			if say != nil {
+				say(name, note)
+			}
+		})
 	}
 	if err != nil {
 		return nil, false, err

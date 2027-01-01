@@ -198,7 +198,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 // openExcelize opens a package with excelize, its conditional formats
 // held aside (see linefix.go).
 func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
-	if err := Damage(e.wb); err != nil {
+	if err := editLimit(e.wb); err != nil {
 		return nil, err
 	}
 	if err := checkCellExtensions(e.wb, e.layouts); err != nil {

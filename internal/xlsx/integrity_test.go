@@ -64,7 +64,7 @@ func TestPackageBeforeReplacement(t *testing.T) {
 			if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, original) {
 				t.Fatalf("file changed: %v", err)
 			}
-			if res, err := CheckResults(file, bad, CheckOptions{}); err == nil && res.FixError == "" {
+			if res, err := CheckResults(file, bad, CheckOptions{}); err == nil && res.FixError == "" && len(res.PackageProblems) == 0 {
 				t.Errorf("check: %s", res.FixError)
 			}
 		})
@@ -264,6 +264,10 @@ func TestUnsupportedLayouts(t *testing.T) {
 		if err := w.Close(); err != nil {
 			t.Fatal(err)
 		}
+		wb, err := ReadBytes(dst.Bytes())
+		if err != nil || Damage(wb) != nil || len(wb.Sheets) == 0 {
+			t.Fatalf("read: %v, %+v", err, wb)
+		}
 		for _, full := range []bool{true, false} {
 			var err error
 			if full {
@@ -321,4 +325,89 @@ func TestFilterNamespacesInNewTable(t *testing.T) {
 		t.Fatal(part)
 	}
 	must(t, checkXML([]byte(part), nil))
+}
+
+// An inherited package problem must neither veto an unrelated edit nor
+// hide a new problem, even a second problem in the same part.
+func TestInheritedPackageProblems(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	must(t, f.SetCellValue("Sheet1", "A1", "hello"))
+	must(t, f.AddComment("Sheet1", excelize.Comment{Cell: "A1", Author: "writer", Text: "hello"}))
+	must(t, f.SetCellHyperLink("Sheet1", "A1", "https://example.org", "External"))
+	buf, err := f.WriteToBuffer()
+	must(t, err)
+	src := buf.Bytes()
+	const rel = "xl/worksheets/_rels/sheet1.xml.rels"
+	const vml = "xl/drawings/vmlDrawing1.vml"
+	for _, tc := range []struct{ name, part, old, new string }{
+		{"app", "docProps/app.xml", "", ""},
+		{"core", "docProps/core.xml", "", ""},
+		{"NULL", rel, "</Relationships>", `<Relationship Id="img" Type="` + docRelNS + `/image" Target="../NULL"/></Relationships>`},
+		{"printer", rel, "</Relationships>", `<Relationship Id="print" Type="` + docRelNS + `/printerSettings" Target="../printerSettings/printerSettings1.bin"/></Relationships>`},
+		{"default", typesFile, "</Types>", `<Default Extension="xml" ContentType="application/xml"/></Types>`},
+		{"override", typesFile, "</Types>", `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`},
+		{"png", "xl/media/missing.png", "", "image"},
+		{"stray", ".DS_Store", "", "stray"},
+		{"trash", "[trash]/0000.dat", "", "trash"},
+		{"payload", "customXml/item1.xml", "", "plain text"},
+		{"payload-rel", "customXml/item1.xml", "", `<x xmlns:r="` + docRelNS + `" r:id="alien"/>`},
+		{"link", rel, "https://example.org", "https://example.org/" + strings.Repeat("a", 2100)},
+		{"br", vml, "</div>", "<br></div>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b []byte
+			switch {
+			case tc.old != "":
+				b = patchZip(t, src, tc.part, func(x string) string {
+					if !strings.Contains(x, tc.old) {
+						t.Fatalf("fixture lacks %s", tc.old)
+					}
+					return strings.Replace(x, tc.old, tc.new, 1)
+				})
+			case tc.new == "":
+				b, err = repackParts(src, map[string][]byte{strings.ToLower(tc.part): nil}, true)
+				must(t, err)
+			default:
+				file := filepath.Join(t.TempDir(), "book.xlsx")
+				must(t, os.WriteFile(file, src, 0600))
+				addPart(t, file, tc.part, tc.new)
+				b, err = os.ReadFile(file)
+				must(t, err)
+			}
+			if tc.name == "br" {
+				must(t, verifySave(b))
+			} else if verifySave(b) == nil {
+				t.Fatal("missing problem in fixture")
+			}
+			for _, full := range []bool{false, true} {
+				a, err := OpenAuto("book.xlsx", b)
+				must(t, err)
+				defer a.Close()
+				if full {
+					_, err = a.full()
+					must(t, err)
+				}
+				must(t, a.Set("Sheet1", 9, 4, input.Parse("77", false)))
+				out, err := a.Render()
+				must(t, err)
+				saved, note, err := Guard(b, out)
+				must(t, err)
+				if verifySave(saved) != nil && note == "" {
+					t.Error("no warning")
+				}
+				wb, err := ReadBytes(saved)
+				must(t, err)
+				if wb.Sheets[0].At(9, 4).Num != 77 {
+					t.Error("edit lost")
+				}
+				bad := patchZip(t, saved, rel, func(x string) string {
+					return strings.Replace(x, "</Relationships>", `<Relationship Id="new" Type="`+docRelNS+`/image" Target="../absent.png"/></Relationships>`, 1)
+				})
+				if _, _, err = Guard(b, bad); err == nil || !strings.Contains(err.Error(), "absent.png") {
+					t.Errorf("new damage: %v", err)
+				}
+			}
+		})
+	}
 }

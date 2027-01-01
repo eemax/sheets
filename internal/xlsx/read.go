@@ -95,7 +95,7 @@ func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[str
 		return nil, nil, err
 	}
 	// The cache holds cells and layouts, not the evidence of broken XML.
-	if Damage(wb) != nil {
+	if editLimit(wb) != nil {
 		return wb, func() map[string]*layout { return lays }, nil
 	}
 	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
@@ -354,7 +354,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	}
 	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}, Respelled: !asExcel(book)}
 	if why := unsupportedLayout(wbPath, wbx.XMLName.Space, rels); why != "" {
-		wb.PartDamage = append(wb.PartDamage, why)
+		wb.EditLimit = why
 	}
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"

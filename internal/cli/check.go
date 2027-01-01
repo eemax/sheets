@@ -383,6 +383,9 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		own = append(own, checkFinding{Rule: "broken-rows", Severity: lint.Error, Sheet: sheet,
 			Message: xlsx.BrokenRows(sheet)})
 	}
+	for _, problem := range cr.PackageProblems {
+		own = append(own, checkFinding{Rule: "broken-part", Severity: lint.Error, Message: problem})
+	}
 	for _, problem := range wb.PartDamage {
 		own = append(own, checkFinding{Rule: "broken-part", Severity: lint.Error, Message: problem})
 	}

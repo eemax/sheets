@@ -185,7 +185,7 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	if s.wb, s.laid, err = readLaid(s.data, true); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := Damage(s.wb); err != nil {
+	if err := editLimit(s.wb); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.wb.Path = path

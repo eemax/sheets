@@ -44,6 +44,18 @@ const typesFile = "[Content_Types].xml"
 // every internal relationship needs its target and each r:id needs a relationship.
 // Never take a caller's uncompressed buffer for proof of what the ZIP contains.
 func (o *opening) integrity() error {
+	var first error
+	o.inspectPackage(func(err error) {
+		if first == nil {
+			first = err
+		}
+	})
+	return first
+}
+
+// Keep going past a broken link or part. Otherwise an old problem could
+// mask a second one introduced by the edit.
+func (o *opening) inspectPackage(report func(error)) {
 	var manifest struct {
 		XMLName  xml.Name `xml:"Types"`
 		Defaults []struct {
@@ -56,20 +68,21 @@ func (o *opening) integrity() error {
 		} `xml:"Override"`
 	}
 	if err := o.p.decode(typesFile, &manifest); err != nil {
-		return fmt.Errorf("%s: %w", typesFile, err)
+		report(fmt.Errorf("%s: %w", typesFile, err))
+		return
 	}
 	defaults, overrides := map[string]string{}, map[string]string{}
 	for _, d := range manifest.Defaults {
 		ext := strings.ToLower("." + d.Ext)
 		if d.Ext == "" || d.Type == "" || defaults[ext] != "" {
-			return fmt.Errorf("missing or repeated content type for extension %q", d.Ext)
+			report(fmt.Errorf("missing or repeated content type for extension %q", d.Ext))
 		}
 		defaults[ext] = d.Type
 	}
 	for _, v := range manifest.Overrides {
 		part := strings.TrimPrefix(strings.ToLower(v.Name), "/")
 		if part == "" || v.Type == "" || overrides[part] != "" {
-			return fmt.Errorf("missing or repeated content type for %q", v.Name)
+			report(fmt.Errorf("missing or repeated content type for %q", v.Name))
 		}
 		overrides[part] = v.Type
 	}
@@ -87,7 +100,7 @@ func (o *opening) integrity() error {
 			continue
 		}
 		if o.p.files[key] != f {
-			return fmt.Errorf("duplicate part %s", f.Name)
+			report(fmt.Errorf("duplicate part %s", f.Name))
 		}
 		if !strings.HasSuffix(key, ".rels") {
 			continue
@@ -96,23 +109,23 @@ func (o *opening) integrity() error {
 		if key != "_rels/.rels" {
 			source := path.Join(dir, strings.TrimSuffix(path.Base(key), ".rels"))
 			if !o.p.hasTarget(source) {
-				return fmt.Errorf("%s: missing relationship source %s", f.Name, source)
+				report(fmt.Errorf("%s: missing relationship source %s", f.Name, source))
 			}
 		}
 		rels, err := o.p.rels(f.Name, dir)
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			report(fmt.Errorf("%s: %w", f.Name, err))
 		}
 		ids := map[string]bool{}
 		links[key] = ids
 		for _, r := range rels {
 			if r.ID == "" || ids[r.ID] || r.Type == "" || r.Target == "" {
-				return fmt.Errorf("%s: incomplete or repeated relationship %q", f.Name, r.ID)
+				report(fmt.Errorf("%s: incomplete or repeated relationship %q", f.Name, r.ID))
 			}
 			ids[r.ID] = true
 			if r.TargetMode == "External" {
 				if strings.HasSuffix(r.Type, "/hyperlink") && grid.Units(r.Target) > 2079 {
-					return fmt.Errorf("%s: link %s has %d characters, above 2079. Shorten it or use plain text", f.Name, r.ID, grid.Units(r.Target))
+					report(fmt.Errorf("%s: link %s has %d characters, above 2079. Shorten it or use plain text", f.Name, r.ID, grid.Units(r.Target)))
 				}
 				continue
 			}
@@ -120,7 +133,7 @@ func (o *opening) integrity() error {
 				continue
 			}
 			if !o.p.hasTarget(r.Target) {
-				return fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target)
+				report(fmt.Errorf("%s: relationship %s points to missing part %q", f.Name, r.ID, r.Target))
 			}
 			// The default for .xml alone does not tell Excel which
 			// workbook parts to open. Check their type by relationship.
@@ -130,7 +143,7 @@ func (o *opening) integrity() error {
 				case "worksheet", "chartsheet", "styles", "sharedStrings", "comments", "table", "drawing", "chart", "theme":
 					target := strings.ToLower(r.Target)
 					if o.p.files[target] != nil && !strings.HasSuffix(contentType(target), "."+kind+"+xml") {
-						return fmt.Errorf("%s has no %s content type", r.Target, kind)
+						report(fmt.Errorf("%s has no %s content type", r.Target, kind))
 					}
 				}
 			}
@@ -140,7 +153,7 @@ func (o *opening) integrity() error {
 		}
 	}
 	if !root {
-		return errors.New("missing workbook relationship in _rels/.rels")
+		report(errors.New("missing workbook relationship in _rels/.rels"))
 	}
 	for _, f := range o.zr.File {
 		work.Poll()
@@ -151,10 +164,10 @@ func (o *opening) integrity() error {
 		ext := path.Ext(key)
 		typ := contentType(key)
 		if typ == "" && key != "[content_types].xml" {
-			return fmt.Errorf("%s has no content type", f.Name)
+			report(fmt.Errorf("%s has no content type", f.Name))
 		}
 		if strings.EqualFold(f.Name, o.wbPath) && !strings.Contains(typ, ".main+xml") {
-			return fmt.Errorf("%s has no workbook content type", f.Name)
+			report(fmt.Errorf("%s has no workbook content type", f.Name))
 		}
 		if ext != ".xml" && ext != ".rels" && ext != ".vml" && !strings.HasSuffix(typ, "+xml") && typ != "application/xml" {
 			// Reaching EOF verifies the compressed data and CRC of media
@@ -165,7 +178,7 @@ func (o *opening) integrity() error {
 				r.Close()
 			}
 			if err != nil {
-				return fmt.Errorf("%s: %w", f.Name, err)
+				report(fmt.Errorf("%s: %w", f.Name, err))
 			}
 			continue
 		}
@@ -174,6 +187,10 @@ func (o *opening) integrity() error {
 			if !workbookXML(key) && ext != ".rels" {
 				err = checkPayloadXML(b, links[relsOf(key)])
 			} else {
+				// Excel also writes HTML line breaks inside VML text boxes.
+				if ext == ".vml" && bytes.Contains(b, []byte("<br>")) && !bytes.Contains(b, []byte("</br>")) {
+					b = bytes.ReplaceAll(b, []byte("<br>"), []byte("<br/>"))
+				}
 				err = checkXML(b, links[relsOf(key)])
 			}
 			if err == nil {
@@ -181,10 +198,9 @@ func (o *opening) integrity() error {
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			report(fmt.Errorf("%s: %w", f.Name, err))
 		}
 	}
-	return nil
 }
 
 const xmlURI = "http://www.w3.org/XML/1998/namespace"
@@ -404,9 +420,36 @@ func detailedXML(b []byte, ids map[string]bool, allowDTD bool) error {
 }
 
 func verifySave(data []byte) error {
-	o, err := openPackage(data)
+	return verifyChange(nil, data, nil)
+}
+
+// Only open the input again if the output has problems. Each occurrence
+// needs its own match, including the part, relationship and missing target.
+func verifyChange(before, data []byte, warn func(string)) error {
+	out, err := openPackage(data)
 	if err == nil {
-		err = o.integrity()
+		var problems []error
+		out.inspectPackage(func(e error) { problems = append(problems, e) })
+		if len(problems) == 0 {
+			return nil
+		}
+		had := map[string]int{}
+		if len(before) > 0 {
+			if old, e := openPackage(before); e == nil {
+				old.inspectPackage(func(e error) { had[e.Error()]++ })
+			}
+		}
+		for _, problem := range problems {
+			key := problem.Error()
+			if had[key] == 0 {
+				err = problem
+				break
+			}
+			had[key]--
+		}
+		if err == nil && warn != nil {
+			warn("Workbook already had this issue: " + problems[0].Error() + ". Run sheets check for details")
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("the workbook this would save cannot be read back: %w. Nothing was saved%s", err, repairCopy)

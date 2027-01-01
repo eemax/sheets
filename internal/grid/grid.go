@@ -612,6 +612,7 @@ type Workbook struct {
 	// Torn are the sheets whose rows are not well formed (one that does not end, a cell in
 	// none). They are read as far as they go; an edit of the sheet is refused.
 	Torn       []string
+	EditLimit  string   // layout can be read but cannot be edited safely
 	PartDamage []string // what failed validation in the package
 	// Told is what its reading found wrong with the file, for people: a quote that is never
 	// closed, text that is not there.

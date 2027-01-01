@@ -217,7 +217,7 @@ func formatBytes(path string, data []byte, opts FormatOptions) (*formatter, *For
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := Damage(wb); err != nil {
+	if err := editLimit(wb); err != nil {
 		return nil, nil, err
 	}
 	for _, name := range opts.Sheets {

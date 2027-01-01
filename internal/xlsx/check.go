@@ -37,6 +37,7 @@ type CheckOptions struct {
 
 // CheckResult is what a check finds, and what fixing does.
 type CheckResult struct {
+	PackageProblems []string // nonfatal package issues seen on input
 	// Late: the fix left out formulas there was no time for.
 	Late bool
 	// Formulas counts formula cells, by the state of their stored result:
@@ -142,14 +143,6 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if Damage(before) == nil {
-		if problem := p.integrity(); problem != nil {
-			// A cached workbook can still be in use by another command.
-			copy := *before
-			copy.PartDamage = []string{problem.Error() + repairCopy}
-			before = &copy
-		}
-	}
 	st := p.p.stamped()
 	res, err := checkResults(path, data, before, opts)
 	if err != nil {
@@ -167,6 +160,9 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if r := p.wrongType(path); r != nil {
 		res.Refused = append([]Refusal{*r}, res.Refused...)
 		res.Left = append([]Refusal{*r}, res.Left...)
+	}
+	if Damage(before) == nil {
+		p.inspectPackage(func(problem error) { res.PackageProblems = append(res.PackageProblems, problem.Error()) })
 	}
 	return res, nil
 }
@@ -229,6 +225,16 @@ func Damage(wb *grid.Workbook) error {
 	return nil
 }
 
+func editLimit(wb *grid.Workbook) error {
+	if err := Damage(wb); err != nil {
+		return err
+	}
+	if wb.EditLimit != "" {
+		return errors.New(wb.EditLimit)
+	}
+	return nil
+}
+
 // readForEdit checks the original sheet parts where no editor reads
 // them itself, or where an editor sees them only after rewriting.
 func readForEdit(data []byte) (*grid.Workbook, error) {
@@ -236,7 +242,7 @@ func readForEdit(data []byte) (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wb, Damage(wb)
+	return wb, editLimit(wb)
 }
 
 func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOptions) (*CheckResult, error) {
@@ -266,7 +272,7 @@ func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOpt
 		})
 	}
 	// No results can be vouched for or restored from a partial reading.
-	if err := Damage(before); err != nil {
+	if err := editLimit(before); err != nil {
 		res.FixError = err.Error()
 		return res, nil
 	}

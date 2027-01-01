@@ -83,7 +83,7 @@ func cleanWritten(before, data []byte, err error) ([]byte, error) {
 	}
 	out, err := o.cleanDeleted(before, data)
 	if err == nil {
-		err = verifySave(out)
+		err = verifyChange(before, out, nil)
 	}
 	return out, err
 }
