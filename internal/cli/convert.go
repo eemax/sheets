@@ -93,6 +93,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 					return fmt.Errorf("%s is already a %s workbook. To duplicate it, keep the same extension", from, source)
 				}
 				res.Warnings = append(append(res.Warnings, keptIn(wb)...), a.formulaTexts(wb, from, to)...)
+				if notice := delim.NameNotice(from); notice != "" {
+					a.fileNotes(from, []string{notice})
+				}
 				for _, s := range wb.Sheets {
 					u := s.Used()
 					res.Sheet, res.Rows, res.Cols = s.Name, u.R2, u.C2
@@ -104,7 +107,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 					}
 				}
 				if out, err = xlsx.FromWorkbookAs(wb, to); err != nil {
-					return err
+					return fmt.Errorf("%s: %w", from, err)
 				}
 			default:
 				s := wb.FirstVisible()

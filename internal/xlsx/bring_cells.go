@@ -271,6 +271,11 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 		return nil
 	}
 	c := b.sheet.At(row, col)
+	if c != nil && c.Kind == grid.Text {
+		if err := checkText(c.Text); err != nil {
+			return fmt.Errorf("%s: %w", grid.CellName(row, col), err)
+		}
+	}
 	f := formulaEl.Find(inner)
 	if c != nil && c.Formula != "" {
 		if what, ok := b.stays[[2]int{row, col}]; ok {

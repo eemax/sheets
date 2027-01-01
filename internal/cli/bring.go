@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -72,8 +73,16 @@ func (a *app) otherBook(from string) (o xlsx.Other, err error) {
 			return o, err
 		}
 		a.wrong(from, wb)
+		if notice := delim.NameNotice(from); notice != "" {
+			a.fileNotes(from, []string{notice})
+		}
+		for _, s := range wb.Sheets {
+			if warning := enterNumbers(s, s.Used()); warning != "" {
+				a.fileNotes(from, []string{warning})
+			}
+		}
 		if o.Data, err = xlsx.ValuePackage(wb); err != nil {
-			return o, err
+			return o, fmt.Errorf("%s: %w", from, err)
 		}
 		o.Values = true
 	}

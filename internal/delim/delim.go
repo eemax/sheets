@@ -739,6 +739,20 @@ var plainDecimals = func() (fs [16]grid.Format) {
 // without the extension, cut to 31 characters, without characters a sheet
 // name cannot hold.
 func SheetName(path string) string {
+	name, _ := sheetName(path)
+	return name
+}
+
+// NameNotice says when a file's name was too long to give its sheet.
+func NameNotice(path string) string {
+	name, n := sheetName(path)
+	if n > 31 {
+		return fmt.Sprintf("the name has %d characters, and a sheet name holds 31: shortened to %s; rename the file for another name", n, grid.QuoteSheet(name))
+	}
+	return ""
+}
+
+func sheetName(path string) (string, int) {
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	base = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`[]:*?/\`, r) {
@@ -747,13 +761,23 @@ func SheetName(path string) string {
 		return r
 	}, base)
 	base = strings.Trim(base, "'")
-	if r := []rune(base); len(r) > 31 {
-		base = string(r[:31])
+	// A supplementary character takes two places. Do not cut it in
+	// half or leave an apostrophe at the new end of the name.
+	end, n := len(base), 0
+	for i, r := range base {
+		n++
+		if r > 0xffff {
+			n++
+		}
+		if n > 31 && end == len(base) {
+			end = i
+		}
 	}
+	base = strings.TrimRight(base[:end], "'")
 	if base == "" {
 		base = "Sheet1"
 	}
-	return base
+	return base, n
 }
 
 // Text writes a value as a field: the way sheets reads it back to the same

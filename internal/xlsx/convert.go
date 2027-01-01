@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
@@ -86,6 +88,11 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 	}
 	failed := map[string]map[string]string{} // by part, the cells that hold an error
 	for i, s := range wb.Sheets {
+		used := s.Used()
+		if used.R2 > grid.MaxRows || used.C2 > grid.MaxCols {
+			return nil, fmt.Errorf("%s has %d rows and %d columns, and an Excel sheet holds %d and %d at most: split it over sheets first",
+				grid.QuoteSheet(s.Name), used.R2, used.C2, grid.MaxRows, grid.MaxCols)
+		}
 		var errs map[string]string
 		if i == 0 {
 			if err := f.SetSheetName(f.GetSheetName(0), s.Name); err != nil {
@@ -98,7 +105,6 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		used := s.Used()
 		// One row, filled again and again: the writer keeps nothing of it.
 		var row []any
 		var cells []excelize.Cell
@@ -131,6 +137,15 @@ func valuePackage(wb *grid.Workbook, name string) ([]byte, error) {
 					}
 					v, errs[grid.CellName(r, c)] = cell.Text, cell.Text
 				default:
+					// SetRow cuts long strings and replaces characters XML
+					// cannot hold. Check before it sees them, whether the
+					// workbook is for convert, sheet copy or a CSV edit.
+					if err := checkText(cell.Text); err != nil {
+						return nil, fmt.Errorf("%s!%s is longer than Excel allows: %w", grid.QuoteSheet(s.Name), grid.CellName(r, c), err)
+					}
+					if !utf8.ValidString(cell.Text) || strings.IndexFunc(cell.Text, func(r rune) bool { return !inXML(r) }) >= 0 {
+						return nil, fmt.Errorf("%s!%s has a control character that would change in a workbook: remove it or keep the data in CSV", grid.QuoteSheet(s.Name), grid.CellName(r, c))
+					}
 					v = cell.Text
 				}
 				cells[c-1] = excelize.Cell{StyleID: id, Value: v}

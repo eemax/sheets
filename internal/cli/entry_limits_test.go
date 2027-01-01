@@ -1,0 +1,94 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// A refusal has to come before the writer can shorten anything, not from
+// looking at what it wrote. The latter would pass for a valid workbook.
+func TestImportLimits(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "out.xlsx")
+	if out, code := runCLI("original\n", "write", dst, "Keep"); code != 0 {
+		t.Fatal(out)
+	}
+	before := mustRead(t, dst)
+	try := func(from string, wants []string, args ...string) {
+		t.Helper()
+		out, code := runCLI("", args...)
+		if code == 0 || len(out) > 650 {
+			t.Fatalf("%s: exit %d: %.500s", args[0], code, out)
+		}
+		for _, want := range append(wants, filepath.Base(from)) {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q: %s", want, out)
+			}
+		}
+		if !bytes.Equal(before, mustRead(t, dst)) {
+			t.Fatal("changed the destination")
+		}
+	}
+	for _, tt := range []struct {
+		data string
+		want []string
+	}{
+		{"a,b\n1," + strings.Repeat("x", 32760) + "0123456789END", []string{"src!B2", "32773", "32,767", "split"}},
+		{"a,b\n1," + strings.Repeat("😀", 16384), []string{"src!B2", "32768", "32,767", "split"}},
+		{"a,b\n1,bad\a", []string{"src!B2", "control character"}},
+		{strings.Repeat("x,", 16384) + "end", []string{"16385", "16384", "split"}},
+	} {
+		src := filepath.Join(dir, "src.csv")
+		if err := os.WriteFile(src, []byte(tt.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		try(src, tt.want, "convert", src, dst, "--replace", "--json")
+		try(src, tt.want, "sheet", "copy", dst, "src", "New", "--from", src)
+	}
+	// A shared string, not an inline string, from another producer.
+	src := filepath.Join(dir, "src.xlsx")
+	fresh := filepath.Join(dir, "fresh.xlsx")
+	if out, code := runCLI("sample\n", "write", src, "Source"); code != 0 {
+		t.Fatal(out)
+	}
+	eachPart(t, src, func(name string, b []byte) []byte {
+		if name == "xl/sharedStrings.xml" || name == "xl/worksheets/sheet1.xml" {
+			b = bytes.ReplaceAll(b, []byte("sample"), bytes.Repeat([]byte("A"), 32768))
+		}
+		return b
+	})
+	try(src, []string{"A1", "32768", "32,767"}, "sheet", "copy", dst, "Source", "--from", src)
+
+	// The last unit fits, including a supplementary character. CSV to
+	// CSV, meanwhile, is not limited to what fits in a workbook.
+	long := strings.Repeat("😀", 16) + ".tsv"
+	data := strings.Repeat("😀", 16383) + "z"
+	from := filepath.Join(dir, long)
+	if err := os.WriteFile(from, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("😀", 15)
+	for _, args := range [][]string{{"convert", from, fresh}, {"sheet", "copy", dst, name, "--from", from, "--json"}} {
+		if out, code := runCLI("", args...); code != 0 || !strings.Contains(out, "32 characters") || !strings.Contains(out, "shortened") {
+			t.Fatalf("%s: exit %d: %s", args[0], code, out)
+		}
+	}
+	for _, file := range []string{dst, fresh} {
+		wb, err := xlsx.Read(file)
+		if err != nil || wb.Sheet(name) == nil || wb.Sheet(name).Get(1, 1).Text != data {
+			t.Fatalf("did not keep the text in %s: %v", file, err)
+		}
+	}
+	csv := filepath.Join(dir, "also.tsv")
+	if err := os.WriteFile(from, []byte(data+"!"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runCLI("", "convert", from, csv); code != 0 || string(mustRead(t, csv)) != data+"!" {
+		t.Fatal(out)
+	}
+}
