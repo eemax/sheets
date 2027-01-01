@@ -413,7 +413,7 @@ func (e *Editor) DeleteName(name, sheet string) (NameChange, error) {
 		return NameChange{}, err
 	}
 	var notes []string
-	if text := e.namedAsText(n.name); len(text) > 0 {
+	if text := e.namedAsText(n.name, false); len(text) > 0 {
 		notes = append(notes, fmt.Sprintf("INDIRECT still names %s as text, and gives #REF! without it: %s", n.name, firstFew(text)))
 	}
 	ds := &e.f.beside().WorkBook.DefinedNames.DefinedName
@@ -555,7 +555,7 @@ func (e *Editor) unfollowed(name, sheet string) []string {
 	for _, u := range e.linksTo(name, sheet) {
 		links = append(links, u.Where)
 	}
-	if text := e.namedAsText(name); len(text) > 0 {
+	if text := e.namedAsText(name, false); len(text) > 0 {
 		out = append(out, fmt.Sprintf("INDIRECT still names %s as text, which no rename follows: %s", name, firstFew(text)))
 	}
 	if len(links) > 0 {
@@ -565,25 +565,30 @@ func (e *Editor) unfollowed(name, sheet string) []string {
 }
 
 // namedAsText lists where INDIRECT has a name in quotes: in cells, rules,
-// charts and other names.
-func (e *Editor) namedAsText(name string) []string {
+// charts and other names. A table can also begin a structured reference
+// inside the quotes: INDIRECT("Sales[Units]").
+func (e *Editor) namedAsText(name string, table bool) []string {
 	var text []string
-	quoted := `"` + strings.ToLower(name) + `"`
+	start := `"` + strings.ToLower(name)
+	reads := func(f string) bool {
+		lower := strings.ToLower(f)
+		return (strings.Contains(lower, start+`"`) || table && strings.Contains(lower, start+"[")) && hasFn(f, "INDIRECT")
+	}
 	for _, s := range e.wb.Sheets {
 		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
-			if cell.Formula != "" && strings.Contains(strings.ToLower(cell.Formula), quoted) && hasFn(cell.Formula, "INDIRECT") {
+			if cell.Formula != "" && reads(cell.Formula) {
 				text = append(text, grid.FormatRef(s.Name, grid.Range{R1: r, C1: c, R2: r, C2: c}))
 			}
 		})
 	}
 	e.eachOther(func(kind, where, _, f string) {
 		at := "the " + kind + " " + where
-		if kind != "table" && strings.Contains(strings.ToLower(f), quoted) && hasFn(f, "INDIRECT") && !slices.Contains(text, at) {
+		if kind != "table" && reads(f) && !slices.Contains(text, at) {
 			text = append(text, at)
 		}
 	})
 	for _, n := range e.namesList() {
-		if strings.Contains(strings.ToLower(n.text), quoted) && hasFn(n.text, "INDIRECT") {
+		if reads(n.text) {
 			text = append(text, "the name "+n.name)
 		}
 	}

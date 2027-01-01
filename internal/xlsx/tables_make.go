@@ -1058,7 +1058,7 @@ func (e *Editor) RenameTable(table, to string) (TableChange, error) {
 			uses++
 		}
 	}
-	if text := e.namedAsText(t.name); len(text) > 0 {
+	if text := e.namedAsText(t.name, true); len(text) > 0 {
 		res.note("INDIRECT still names %s as text, which no rename follows: %s", t.name, firstFew(text))
 	}
 	src, _, err := e.settle(i)
@@ -1159,7 +1159,7 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 			e.regrown[keyOf(f.sheet, f.row, f.col)] = true
 		}
 	}
-	if text := e.namedAsText(t.name); len(text) > 0 {
+	if text := e.namedAsText(t.name, true); len(text) > 0 {
 		res.note("INDIRECT still names %s as text, and gives #REF! now: %s", t.name, firstFew(text))
 	}
 	var left []string

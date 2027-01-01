@@ -57,10 +57,23 @@ exec sheets set r.xlsx Out!A1 '=IFERROR(SUM(INDIRECT("Goods[Qty]")),0)' Out!B1 '
 exec sheets read r.xlsx Out!A1:B1 --format csv
 stdout '^7,8$'
 exec sheets table rename r.xlsx Goods Stock
+stdout 'INDIRECT still names Goods as text.*Out!A1'
 exec sheets read r.xlsx Out!A1:B1 --format csv
 stdout '^0,1$'
 exec sheets check r.xlsx
 exec sheets table rename r.xlsx Stock Goods
 exec sheets read r.xlsx Out!A1:B1 --format csv
 stdout '^7,8$'
+exec sheets check r.xlsx
+
+# A script can do more than one shape change in one save. The direct
+# reference follows the rename, the text does not.
+exec sheets set r.xlsx Out!C1 '=COLUMNS(Goods)' Out!D1 '=COUNTA(Goods[#Headers])' Out!E1 '=ROWS(Goods[#All])'
+exec sheets script r.xlsx -e 'const t=workbook.getTable("Goods");t.resize("A1:C5");t.setName("Stock")'
+exec sheets read r.xlsx Out!A1:E1 --format csv
+stdout '^0,1,3,3,5$'
+exec sheets check r.xlsx
+exec sheets do r.xlsx 'table rename Stock Goods' 'table resize Goods A1:B3'
+exec sheets read r.xlsx Out!A1:E1 --format csv
+stdout '^7,8,2,2,3$'
 exec sheets check r.xlsx

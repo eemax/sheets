@@ -9,10 +9,16 @@ exec sheets read b.xlsx D!C2:C3 --format csv
 cmp stdout sums
 exec sheets check b.xlsx
 exec sheets set b.xlsx D!B1 '#All'
+exec sheets name b.xlsx 'Goods[[#Data],[''#All]]' Prices
+exec sheets set b.xlsx Out!E1 '=SUM(Prices)' Out!F1 '=IFERROR(SUM(INDIRECT("Goods[[#Data],[''#All]]")),0)'
+exec sheets read b.xlsx Out!E1:F1 --format csv
+stdout '^170,170$'
 exec sheets read b.xlsx Out!A1:D1 --format csv
 stdout '^170,170,173,1$'
 exec sheets check b.xlsx
 exec sheets set b.xlsx D!B1 's''s [@#]'
+exec sheets read b.xlsx Out!E1:F1 --format csv
+stdout '^170,0$'
 exec sheets read b.xlsx Out!A1:D1 --format csv
 stdout '^170,170,173,1$'
 exec sheets check b.xlsx
