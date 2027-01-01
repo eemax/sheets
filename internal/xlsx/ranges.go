@@ -548,6 +548,10 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		}
 	}
 	if what.links {
+		if what.batch != nil {
+			what.batch.put(sheet, row, col, h.link)
+			return nil
+		}
 		return e.putLink(sheet, cell, h.link)
 	}
 	return nil
@@ -573,6 +577,7 @@ func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 // number format when formats are not pasted (Excel's "values and number
 // formats"): a date pasted as a value stays a date.
 type pasteWhat struct {
+	batch                                                         *linkBatch
 	contents, formats, notes, links, numFmt, borders, look, rules bool
 	columns                                                       bool // paste column defaults rather than repeating them down the sheet
 }
@@ -748,6 +753,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	}
 	var changed CellSet
 	what := pasteWhat{contents: w.Contents, formats: w.Formats && !columns, notes: w.Notes, links: w.Links}
+	if what.links {
+		what.batch = e.collectLinks(sheet)
+	}
 	if w.Contents {
 		if err := e.unshareSheet(sheet); err != nil {
 			return res, err
@@ -794,6 +802,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 		}
 	}
 	if err := e.wipe(sheet, r, nil, what); err != nil {
+		return res, err
+	}
+	if err := what.batch.apply(e); err != nil {
 		return res, err
 	}
 	if columns {
@@ -1167,6 +1178,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		e.given = append(e.given, Given{Sheet: from, Range: src, Copied: true})
 	}
 	what.columns = what.formats && columns
+	if what.links {
+		what.batch = e.collectLinks(from, to)
+	}
 	if what.contents && !o.Values {
 		if err := e.checkSpills(from, src, "copy"); err != nil {
 			return res, err
@@ -1391,6 +1405,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 				return res, err
 			}
 		}
+	}
+	if err := what.batch.apply(e); err != nil {
+		return res, err
 	}
 	if err := e.restoreLinkSpans(to, copiedSpans); err != nil {
 		return res, err
@@ -1634,6 +1651,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	res := RangeResult{From: grid.FormatRef(from, src)}
 	what := pasteAll
 	what.columns = pasteColumns(given, at)
+	what.batch = e.collectLinks(from, to)
 	if what.columns && at.OpenDown() {
 		at.R2 = src.R2
 	}
@@ -1921,6 +1939,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	}
 	for i, span := range spans {
 		spans[i] = shifted(span, m.DR, m.DC)
+	}
+	if err := what.batch.apply(e); err != nil {
+		return res, err
 	}
 	if err := e.restoreLinkSpans(to, spans); err != nil {
 		return res, err

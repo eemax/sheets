@@ -263,7 +263,7 @@ func (g *sorting) values() ([][]sortValue, error) {
 			order := newSortValues()
 			for n := from; n < to; n++ {
 				c := g.s.At(r.R1+n, k.Col)
-				if asked[n] = c != nil && c.Pending; !asked[n] {
+				if asked[n] = c != nil && (c.Pending || c.Kind == grid.Picture); !asked[n] {
 					vals[i][n] = order.of(c)
 				}
 			}
@@ -283,6 +283,9 @@ func (g *sorting) values() ([][]sortValue, error) {
 			// One at a time: working out a result may give others theirs.
 			row := r.R1 + n
 			c := g.wb.Value(g.s, row, k.Col)
+			if c != nil && c.Kind == grid.Picture {
+				return nil, fmt.Errorf("cannot sort by the picture in %s; use another key column", grid.CellName(row, k.Col))
+			}
 			if c != nil && c.Pending && c.Formula == "" { // no value, and no formula to work out
 				unknown = append(unknown, grid.CellName(row, k.Col))
 				continue
@@ -398,6 +401,8 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 
 // sortCells puts the cells of r in their new order one by one.
 func (e *Editor) sortCells(sheet string, r grid.Range, perm, to []int) error {
+	what := pasteAll
+	what.batch = e.collectLinks(sheet)
 	b, err := e.take(sheet, r)
 	if err != nil {
 		return err
@@ -407,10 +412,10 @@ func (e *Editor) sortCells(sheet string, r grid.Range, perm, to []int) error {
 	for k, h := range b.cells.all() {
 		moved.put([2]int{to[k[0]], k[1]}, h)
 	}
-	if err := e.wipe(sheet, r, moved, pasteAll); err != nil {
+	if err := e.wipe(sheet, r, moved, what); err != nil {
 		return err
 	}
-	quick, err := e.blockPut(sheet, pasteAll)
+	quick, err := e.blockPut(sheet, what)
 	if err != nil {
 		return err
 	}
@@ -425,12 +430,12 @@ func (e *Editor) sortCells(sheet string, r grid.Range, perm, to []int) error {
 		} else if done {
 			continue
 		}
-		if err := e.put(sheet, row, r.C1+k[1], h, text, pasteAll); err != nil {
+		if err := e.put(sheet, row, r.C1+k[1], h, text, what); err != nil {
 			return err
 		}
 		e.carry(keyOf(sheet, row, r.C1+k[1]), h, text)
 	}
-	return nil
+	return what.batch.apply(e)
 }
 
 // mergesOn lists a sheet's merged cells as they are now.

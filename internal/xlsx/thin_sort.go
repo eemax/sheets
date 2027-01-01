@@ -266,17 +266,18 @@ func (e *Editor) sortRows(sheet string, r grid.Range, perm, to []int) (bool, err
 			e.carry(cellKey{key, c.row, c.col}, c.was, c.text)
 		}
 	}
+	batch := e.collectLinks(sheet)
 	for row, col := range reached.All() {
 		h := goes[[2]int{row, col}]
 		if h == nil {
 			h = &taken{}
 		}
-		if err := e.put(sheet, row, col, h, "", pasteWhat{notes: true, links: true}); err != nil {
+		if err := e.put(sheet, row, col, h, "", pasteWhat{notes: true, links: true, batch: batch}); err != nil {
 			return true, err
 		}
 	}
 	if !reached.Any() { // as put does for each cell: it leaves its mark in the sheet
 		return true, e.f.beside().SetCellHyperLink(sheet, grid.CellName(r.R1, r.C1), "", "None")
 	}
-	return true, nil
+	return true, batch.apply(e)
 }
