@@ -493,7 +493,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 	// The stamp vouches for the results stored (see stamp.go).
 	stamp, unsure := fingerprintSums(sums), ""
 	if s.res != nil {
-		unsure = unsureText(s.res.unsure)
+		unsure = s.res.stampNote()
 	}
 	if hasCustom {
 		b, err := s.p.read(customPart)
