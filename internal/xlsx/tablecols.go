@@ -722,6 +722,20 @@ func (e *Editor) dropColumnRefs(t tableNow, from, to int) error {
 	if err != nil {
 		return err
 	}
+	// Once a name says #REF!, rereadTables can no longer see the
+	// column it read. Reach its readers now, before the lines move.
+	lost := map[string]bool{}
+	for _, n := range e.namesList() {
+		if text := drop(n.text, false); text != n.text {
+			lost[strings.ToLower(n.name)] = true
+			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
+		}
+	}
+	var named func(string) bool
+	if len(lost) > 0 {
+		named = tableReaders(lost, e.wb.Names)
+		defer e.namesChanged()
+	}
 	for _, f := range all {
 		inside := strings.EqualFold(f.sheet, t.sheet) && t.ref.Contains(f.row, f.col)
 		if text := drop(f.text, inside); text != f.text {
@@ -733,12 +747,8 @@ func (e *Editor) dropColumnRefs(t tableNow, from, to int) error {
 				e.regrown = map[cellKey]bool{}
 			}
 			e.regrown[keyOf(f.sheet, f.row, f.col)] = true
-		}
-	}
-	for _, n := range e.namesList() {
-		if text := drop(n.text, false); text != n.text {
-			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
-			defer e.namesChanged()
+		} else if named != nil && slices.ContainsFunc(formula.DepsOf(f.text).Names, named) {
+			e.mustRecompute(f.sheet, f.row, f.col)
 		}
 	}
 	for i := range e.patches.tables {

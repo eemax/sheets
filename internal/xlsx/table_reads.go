@@ -7,6 +7,7 @@ import (
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // rereadTables reaches the readers of a table itself, before references are
@@ -26,11 +27,15 @@ func (st *calcState) rereadTables(wb *grid.Workbook) {
 		}
 	}
 	changed := map[string]bool{}
+	var shared []tableOverlap
 	for _, t := range st.rs.tables {
 		old, had := before[t.name]
 		delete(before, t.name)
 		if !had || old.sheet != t.sheet || old.ref != t.ref || old.headers != t.headers || old.totals != t.totals || !slices.Equal(old.columns, t.columns) {
 			changed[strings.ToLower(t.name)] = true
+			if had && old.sheet == t.sheet && st.rs.renames == nil {
+				shared = append(shared, tableOverlap{old.formulaTable(), t.formulaTable(), tableBody(old).Intersect(tableBody(t))})
+			}
 		}
 	}
 	for name := range before {
@@ -40,10 +45,62 @@ func (st *calcState) rereadTables(wb *grid.Workbook) {
 		return
 	}
 
-	// A defined name can stand for a table, or another such name. Use
-	// the definitions as written, not the expanded ones in the resolver.
+	named := tableReaders(changed, wb.Names)
+	must := maps.Clone(st.recompute)
+	if must == nil {
+		must = map[cellKey]bool{}
+	}
+	var old *resolver
+	// A calculated column usually repeats the very same text. Prove
+	// once that it reads the same cells throughout the shared rows.
+	type column struct {
+		sheet, text string
+		rows        grid.Range
+	}
+	kept := map[int]column{}
+	for i, f := range st.formulas.list {
+		if i&255 == 0 {
+			work.Poll()
+		}
+		if c := kept[f.col]; c.sheet == f.sheet && c.text == f.text && c.rows.Contains(f.row, f.col) {
+			continue
+		}
+		d := formula.DepsOf(f.text)
+		// INDIRECT has no fixed target, even on a rename with no writes.
+		byName := slices.ContainsFunc(d.Names, named) || d.Volatile && hasFn(f.text, "INDIRECT")
+		direct := slices.ContainsFunc(d.Tables, named) || slices.Contains(d.Tables, "") && tableHereOn(st.rs.tables, f, named)
+		if !byName && !direct {
+			continue
+		}
+		if !byName && !d.Volatile && !d.External {
+			if rows, ok := sameTableRows(shared, f); ok {
+				kept[f.col] = column{f.sheet, f.text, rows}
+				continue
+			}
+		}
+		// A closed workbook's table cannot be recalculated. Keep
+		// Excel's result if the local slices it reads still have
+		// the same shape. Cell writes and lineImpact independently
+		// invalidate it when their contents or positions matter.
+		if st.rs.linkedTable(f.text, f.sheet) {
+			if old == nil {
+				old = wbResolver(wb)
+			}
+			if sameLinkedSlices(wb, old, st.rs, f) {
+				continue
+			}
+		}
+		must[keyOf(f.sheet, f.row, f.col)] = true
+	}
+	st.recompute = must
+}
+
+// tableReaders adds to changed the names that read one of its tables
+// or names, however deep. Use the definitions as written, not the
+// expanded ones in the resolver.
+func tableReaders(changed map[string]bool, names []grid.DefinedName) func(string) bool {
 	users := map[string][]string{}
-	for _, n := range wb.Names {
+	for _, n := range names {
 		d := formula.DepsOf(n.Ref)
 		if d.Volatile && hasFn(n.Ref, "INDIRECT") {
 			changed[strings.ToLower(n.Name)] = true
@@ -63,36 +120,41 @@ func (st *calcState) rereadTables(wb *grid.Workbook) {
 		}
 		queue = queue[1:]
 	}
+	return func(name string) bool { return changed[strings.ToLower(name)] }
+}
 
-	// INDIRECT has no fixed target. Include it (also through names) even
-	// when this was a rename and there are no ordinary writes to follow.
-	named := func(name string) bool { return changed[strings.ToLower(name)] }
-	must := maps.Clone(st.recompute)
-	if must == nil {
-		must = map[cellKey]bool{}
+type tableOverlap struct {
+	before, after formula.Table
+	rows          grid.Range
+}
+
+func tableBody(t tableNow) grid.Range {
+	r := t.ref
+	r.R1 += t.headers
+	r.R2 -= t.totals
+	return r
+}
+
+// Within both bodies, [@Qty] varies with the row in exactly the same
+// way before and after. Other slices (including whole columns) are fixed
+// across rows. Compare the expansions with just this table: a reference
+// to a second table, or one we cannot resolve, needs the ordinary walk.
+func sameTableRows(shared []tableOverlap, f *formulaAt) (grid.Range, bool) {
+	if !strings.Contains(f.text, "[@") && !strings.Contains(f.text, "[#") {
+		return grid.Range{}, false // neither [@Qty] nor [[#This Row],[Qty]]
 	}
-	var old *resolver
-	for _, f := range st.formulas.list {
-		d := formula.DepsOf(f.text)
-		if slices.ContainsFunc(d.Tables, named) || slices.ContainsFunc(d.Names, named) ||
-			slices.Contains(d.Tables, "") && tableHereOn(st.rs.tables, f, named) ||
-			d.Volatile && hasFn(f.text, "INDIRECT") {
-			// A closed workbook's table cannot be recalculated. Keep
-			// Excel's result if the local slices it reads still have
-			// the same shape. Cell writes and lineImpact independently
-			// invalidate it when their contents or positions matter.
-			if st.rs.linkedTable(f.text, f.sheet) {
-				if old == nil {
-					old = wbResolver(wb)
-				}
-				if sameLinkedSlices(wb, old, st.rs, f) {
-					continue
-				}
-			}
-			must[keyOf(f.sheet, f.row, f.col)] = true
+	for _, t := range shared {
+		if t.after.Sheet != f.sheet || !t.rows.Contains(f.row, f.col) {
+			continue
 		}
+		a, ok := formula.ExpandTables(f.text, f.sheet, f.row, f.col, []formula.Table{t.before}, false)
+		if !ok {
+			break
+		}
+		b, ok := formula.ExpandTables(f.text, f.sheet, f.row, f.col, []formula.Table{t.after}, false)
+		return t.rows, ok && a == b
 	}
-	st.recompute = must
+	return grid.Range{}, false
 }
 
 func tableHereOn(tables []tableNow, f *formulaAt, named func(string) bool) bool {
