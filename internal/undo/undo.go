@@ -30,9 +30,14 @@ type Entry struct {
 	Path    string    `json:"path"`
 	Command string    `json:"command"`
 	Time    time.Time `json:"time"`
+	Before  string    `json:"before"`  // sha256 of the kept bytes, or absent
 	After   string    `json:"after"`   // sha256 of what sheets wrote
 	Existed bool      `json:"existed"` // false when the change created the file
 }
+
+// An empty file has a digest too. Give creation a mark of its own, so
+// losing the existed field cannot turn an edit into a removal.
+const absent = "absent"
 
 func digest(b []byte) string {
 	h := sha256.Sum256(b)
@@ -85,6 +90,10 @@ func record(dir, abs string, before, after []byte, command string) error {
 	}
 	now := time.Now()
 	e := Entry{Seq: next(dir, entries, now), Path: abs, Command: command, Time: now.UTC(), After: digest(after), Existed: before != nil}
+	e.Before = absent
+	if e.Existed {
+		e.Before = digest(before)
+	}
 	meta, _ := json.Marshal(e)
 	// The folder is made last and gets its first file at once: empty, it may be taken away.
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -120,7 +129,7 @@ func next(dir string, entries []Entry, now time.Time) int {
 	}
 	files, _ := os.ReadDir(dir)
 	for _, f := range files {
-		if n, ok := seqOf(f.Name(), undoneExt); ok {
+		if n, ok := seqOf(f.Name(), undoneExt(f.Name())); ok {
 			seq = max(seq, n+1)
 		}
 	}
@@ -149,17 +158,18 @@ func list(dir string) ([]Entry, error) {
 	}
 	var out []Entry
 	for _, f := range files {
-		if !strings.HasSuffix(f.Name(), ".json") {
+		seq, ok := seqOf(f.Name(), ".json")
+		if !ok {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
-		if err != nil {
-			continue
-		}
 		var e Entry
-		if json.Unmarshal(b, &e) == nil {
-			out = append(out, e)
+		if err != nil || json.Unmarshal(b, &e) != nil || e.Seq != seq {
+			// Do not step past a broken record to an older change, even
+			// with --force. A new edit can still record a later one.
+			e = Entry{Seq: seq, Command: "(damaged undo record)"}
 		}
+		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out, nil
@@ -180,9 +190,33 @@ var ErrNothing = errors.New("nothing to undo: no earlier version is left (" + ke
 // kept says which versions there can be.
 var kept = fmt.Sprintf("the last %d changes to a file can be undone, for %d days", Keep, MaxAge/(24*time.Hour))
 
+// original gives undo and diff only the very bytes recorded. Reading a
+// workbook successfully would not prove that (especially for CSV), and
+// even a file sheets cannot open may be what an export replaced.
+func (e Entry) original(dir, real string) ([]byte, error) {
+	if e.Path != real || !e.Existed && e.Before != absent {
+		return nil, fmt.Errorf("cannot verify the undo record for %s: check %s", real, filepath.Join(dir, name(e.Seq, ".json")))
+	}
+	if !e.Existed {
+		return nil, nil
+	}
+	saved := filepath.Join(dir, name(e.Seq, ".xlsx"))
+	if e.Before == "" {
+		return nil, fmt.Errorf("cannot verify the undo copy for %s: no checksum was recorded; inspect %s separately", real, saved)
+	}
+	b, err := os.ReadFile(saved)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the undo copy for %s: %w", real, err)
+	}
+	if digest(b) != e.Before {
+		return nil, fmt.Errorf("damaged undo copy for %s: %s does not match its checksum; use another backup", real, saved)
+	}
+	return b, nil
+}
+
 // Undo restores path to its state before the last recorded change. Unless
-// force is set it refuses when the file changed since sheets wrote it. A
-// change that created the file is undone by moving the file into the
+// force is set it refuses when the file changed since sheets wrote it.
+// An outside change and a file whose creation is undone are kept in the
 // journal; moved names where.
 func Undo(path string, force bool) (e Entry, moved string, err error) {
 	dir, real, err := dirFor(path)
@@ -197,46 +231,96 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 		return e, "", ErrNothing
 	}
 	e = entries[len(entries)-1]
-	cur, err := claim.Read(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		if !force {
-			return e, "", fmt.Errorf("%s no longer exists; pass --force to restore it anyway", path)
-		}
-	case err != nil:
+	before, err := e.original(dir, real)
+	if err != nil {
 		return e, "", err
-	case digest(cur) != e.After && !force:
-		return e, "", fmt.Errorf("%s changed since sheets wrote it (edited elsewhere?); pass --force to restore the earlier version anyway", path)
+	}
+	// For a replacement, decide on the bytes Save itself saw. Nothing
+	// may be overwritten until any outside work is safely out of the way.
+	prepare := func(cur []byte) ([]byte, error) {
+		if cur == nil && !force {
+			return nil, fmt.Errorf("%s no longer exists; pass --force to restore it anyway", path)
+		}
+		changed := cur != nil && digest(cur) != e.After
+		if changed && !force {
+			return nil, fmt.Errorf("%s changed since sheets wrote it (edited elsewhere?); pass --force to restore the earlier version anyway", path)
+		}
+		if cur != nil && (changed || !e.Existed) {
+			moved = filepath.Join(dir, strconv.Itoa(next(dir, entries, time.Now()))+undoneExt(path))
+			if err := keep(moved, cur); err != nil {
+				return nil, fmt.Errorf("cannot keep the current version of %s; nothing changed: %w", path, err)
+			}
+		}
+		return before, nil
 	}
 	if e.Existed {
-		before, err := os.ReadFile(filepath.Join(dir, name(e.Seq, ".xlsx")))
-		if err != nil {
+		if err := claim.Save(path, prepare, nil); err != nil {
 			return e, "", err
 		}
-		if err := claim.Save(path, func([]byte) ([]byte, error) { return before, nil }, nil); err != nil {
-			return e, "", err
-		}
-	} else if cur != nil {
+	} else {
 		if err := claim.Writable(path); err != nil {
 			return e, "", err
 		}
-		moved = filepath.Join(dir, strconv.Itoa(e.Seq)+".undone.xlsx")
-		if err := os.WriteFile(moved, cur, 0o600); err != nil {
+		was, _ := os.Lstat(real)
+		cur, err := claim.Read(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return e, "", err
 		}
-		if err := os.Remove(real); err != nil {
+		if _, err := prepare(cur); err != nil {
 			return e, "", err
+		}
+		if cur != nil {
+			is, err := os.Lstat(real)
+			if err != nil || was == nil || !os.SameFile(was, is) || was.Size() != is.Size() || !was.ModTime().Equal(is.ModTime()) {
+				return e, "", fmt.Errorf("%s changed during undo; nothing removed, run it again", path)
+			}
+			if err := os.Remove(real); err != nil {
+				return e, "", err
+			}
 		}
 	}
 	drop(dir, e.Seq)
 	return e, moved, nil
 }
 
+// keep never overwrites an earlier rescue, even after an interrupted undo.
+func keep(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	own, statErr := f.Stat()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if statErr != nil {
+		return statErr
+	}
+	is, lookupErr := os.Lstat(path)
+	if lookupErr != nil {
+		return lookupErr
+	}
+	if !os.SameFile(own, is) {
+		return fmt.Errorf("%s was replaced during undo", path)
+	}
+	if err != nil {
+		os.Remove(path) // a partial copy must not fill the cache
+		return err
+	}
+	if is.Size() != int64(len(data)) {
+		return fmt.Errorf("%s was cut short during undo", path)
+	}
+	return nil
+}
+
 // Before returns the file as it was before the last n recorded changes
 // (n = 1: before the last one), with the oldest of those changes. It also
 // reports whether the file still is what sheets last wrote.
 func Before(path string, n int) (data []byte, e Entry, current bool, err error) {
-	dir, _, err := dirFor(path)
+	dir, real, err := dirFor(path)
 	if err != nil {
 		return nil, e, false, err
 	}
@@ -254,9 +338,6 @@ func Before(path string, n int) (data []byte, e Entry, current bool, err error) 
 	if cur, err := os.ReadFile(path); err == nil {
 		current = digest(cur) == entries[len(entries)-1].After
 	}
-	if !e.Existed {
-		return nil, e, current, nil
-	}
-	data, err = os.ReadFile(filepath.Join(dir, name(e.Seq, ".xlsx")))
+	data, err = e.original(dir, real)
 	return data, e, current, err
 }

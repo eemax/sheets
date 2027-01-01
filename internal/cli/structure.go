@@ -576,15 +576,12 @@ most once a day, in small parts as it saves.`,
 				return nil
 			}
 			if a.dryRun {
-				entries, err := undo.List(args[0])
+				_, e, _, err := undo.Before(args[0], 1)
 				if err != nil {
 					return err
 				}
-				if len(entries) == 0 {
-					return undo.ErrNothing
-				}
 				a.printDryRun()
-				a.printf("would undo: %s\n", entries[len(entries)-1].Command)
+				a.printf("would undo: %s\n", e.Command)
 				return nil
 			}
 			before, _ := claim.Read(args[0])
@@ -603,7 +600,11 @@ most once a day, in small parts as it saves.`,
 				return a.printJSON(map[string]any{"undone": e, "moved_to": moved})
 			}
 			if moved != "" {
-				a.printf("undid %s (%s): the file did not exist before, so it was moved to %s, where it stays for %d days at most\n", e.Command, e.Time.Local().Format(time.DateTime), moved, undo.MaxAge/(24*time.Hour))
+				why := "the file did not exist before, so it was moved to"
+				if e.Existed {
+					why = "the version edited elsewhere was kept at"
+				}
+				a.printf("undid %s (%s): %s %s, where it stays for %d days at most\n", e.Command, e.Time.Local().Format(time.DateTime), why, moved, undo.MaxAge/(24*time.Hour))
 				return nil
 			}
 			a.printf("undid %s (%s)\n", e.Command, e.Time.Local().Format(time.DateTime))

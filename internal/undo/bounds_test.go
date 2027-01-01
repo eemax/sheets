@@ -51,8 +51,10 @@ func file(t *testing.T, path string, touched time.Duration, size int, ages ...ti
 	}
 	for i, age := range ages {
 		e := Entry{Seq: i + 1, Path: abs, Command: "sheets test", Time: now.Add(-age).UTC(), After: digest([]byte("now")), Existed: true}
+		before := strings.Repeat("x", size)
+		e.Before = digest([]byte(before))
 		b, _ := json.Marshal(e)
-		write(t, filepath.Join(dir, name(e.Seq, ".xlsx")), strings.Repeat("x", size), e.Time)
+		write(t, filepath.Join(dir, name(e.Seq, ".xlsx")), before, e.Time)
 		write(t, filepath.Join(dir, name(e.Seq, ".json")), string(b), e.Time)
 	}
 	return dir
@@ -651,7 +653,7 @@ func TestTidyCountsAgain(t *testing.T) {
 
 // What a round writes down of a version it reads again.
 func TestHeldComesBack(t *testing.T) {
-	for _, h := range []held{{1, false, false, 1, 0}, {999999, true, false, time.Now().UnixNano(), 1 << 40}, {7, false, true, -5, 3}} {
+	for _, h := range []held{{seq: 1, time: 1}, {seq: 999999, undone: true, time: time.Now().UnixNano(), size: 1 << 40}, {seq: 7, stays: true, time: -5, size: 3}} {
 		b := h.append(nil, "00ff00ff00ff00ff")
 		got, folder := readHeld(b)
 		if got != h || folder != "00ff00ff00ff00ff" || len(b) != recordLen {

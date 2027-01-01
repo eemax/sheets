@@ -215,3 +215,94 @@ func TestCSVSaveWithoutUndo(t *testing.T) {
 		t.Fatalf("saved %q: %v", got, err)
 	}
 }
+
+// A truncated package and a plausible, same-length CSV are both wrong.
+// Neither --force nor a comparison should accept them. The entry must
+// still be there if the original copy can be recovered.
+func TestUndoChecksTheKeptBytes(t *testing.T) {
+	for _, ext := range []string{"xlsx", "csv"} {
+		t.Run(ext, func(t *testing.T) {
+			cache := t.TempDir()
+			t.Setenv("SHEETS_CACHE_DIR", cache)
+			t.Setenv("SHEETS_UNDO", "")
+			file := filepath.Join(t.TempDir(), "S."+ext)
+			journalLine(t, file, "set B S!A1 7", "")
+			before := journalFile(t, file)
+			journalLine(t, file, "set B S!A1 8", "")
+			good := journalFile(t, file)
+			copies, err := filepath.Glob(filepath.Join(cache, "undo", "*", "*.xlsx"))
+			if err != nil || len(copies) != 1 {
+				t.Fatalf("undo copies: %v, %v", copies, err)
+			}
+			bad := bytes.ReplaceAll(before, []byte("7"), []byte("9"))
+			if ext == "xlsx" {
+				bad = before[:300]
+			}
+			if err := os.WriteFile(copies[0], bad, 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"undo", file}, {"undo", file, "--force"}, {"undo", file, "--dry-run"}, {"diff", file}} {
+				out, code := runCLI("", args...)
+				if code == 0 || !strings.Contains(out, "damaged undo copy") || strings.Contains(out, "undid ") {
+					t.Errorf("%v: exit %d, %s", args, code, out)
+				}
+				if !bytes.Equal(journalFile(t, file), good) || journalEntries(t, file) != 2 {
+					t.Fatalf("%v changed the file or history", args)
+				}
+			}
+			if err := os.WriteFile(copies[0], before, 0600); err != nil {
+				t.Fatal(err)
+			}
+			journalLine(t, file, "undo B", "")
+			if !bytes.Equal(journalFile(t, file), before) {
+				t.Fatal("undo did not restore the repaired copy")
+			}
+		})
+	}
+}
+
+func TestUndoForceNamesTheOutsideVersion(t *testing.T) {
+	for _, js := range []bool{false, true} {
+		cache := t.TempDir()
+		t.Setenv("SHEETS_CACHE_DIR", cache)
+		t.Setenv("SHEETS_UNDO", "")
+		file := filepath.Join(t.TempDir(), "S.csv")
+		journalLine(t, file, "set B S!A1 7", "")
+		before := journalFile(t, file)
+		journalLine(t, file, "set B S!A1 8", "")
+		other := []byte("edited,elsewhere\r\n9,10\r\n")
+		if err := os.WriteFile(file, other, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, code := runCLI("", "undo", file); code == 0 || !strings.Contains(out, "--force") || !bytes.Equal(journalFile(t, file), other) {
+			t.Fatalf("undo: exit %d, %s", code, out)
+		}
+		cmd := "undo B --force"
+		if js {
+			cmd += " --json"
+		}
+		out := journalLine(t, file, cmd, "")
+		if !bytes.Equal(journalFile(t, file), before) || journalEntries(t, file) != 1 {
+			t.Fatal("did not take back exactly one change")
+		}
+		kept, err := filepath.Glob(filepath.Join(cache, "undo", "*", "*.undone.csv"))
+		if err != nil || len(kept) != 1 || !bytes.Equal(journalFile(t, kept[0]), other) {
+			t.Fatalf("outside version: %v, %v", kept, err)
+		}
+		if js {
+			var result struct {
+				Moved string `json:"moved_to"`
+			}
+			if err := json.Unmarshal([]byte(out), &result); err != nil || result.Moved != kept[0] {
+				t.Fatalf("undo: %s, %v", out, err)
+			}
+		} else if !strings.Contains(out, "edited elsewhere was kept at "+kept[0]) || strings.Contains(out, "did not exist") {
+			t.Fatalf("undo: %s", out)
+		}
+		// An ordinary undo still steps back, without overwriting the rescue.
+		journalLine(t, file, "undo B", "")
+		if _, err := os.Stat(file); !os.IsNotExist(err) || !bytes.Equal(journalFile(t, kept[0]), other) {
+			t.Fatalf("undo of creation: %v", err)
+		}
+	}
+}

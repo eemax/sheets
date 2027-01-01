@@ -55,8 +55,18 @@ const (
 	keptFile  = ".round.kept"  // the versions seen so far (see held)
 	overFile  = ".round.over"  // those of them that go for MaxBytes, the oldest first
 	goneFile  = "gone"         // in a file's folder: its file was seen gone, first when it says, last at its own time
-	undoneExt = ".undone.xlsx"
 )
+
+// The person may open a file where undo left it. Keep its format in
+// the name (including macros); old journals used .xlsx for everything.
+func undoneExt(path string) string {
+	switch ext := strings.ToLower(filepath.Ext(path)); ext {
+	case ".csv", ".tsv", ".xlsm", ".xltm", ".xltx":
+		return ".undone" + ext
+	default:
+		return ".undone.xlsx"
+	}
+}
 
 // A round is where the look over the journal stands.
 type round struct {
@@ -293,9 +303,10 @@ func folderNames(root string) ([]string, error) {
 type held struct {
 	seq    int
 	undone bool  // a file that undo moved here, which has no entry
-	stays  bool  // the latest of a file that is there and was changed in the last day
+	stays  bool  // see needed
 	time   int64 // of the change, in nanoseconds
 	size   int64
+	rescue string // name when undone; read afresh before removal, not stored in the round
 }
 
 // recordLen is what one takes in keptFile and overFile: folder, seq, undone and stays, time, size.
@@ -402,17 +413,23 @@ func (r *round) drop(root string, l limits, end time.Time) error {
 
 // needed tells whether version i stays whatever its age and size: the latest of a file that
 // is there and was changed in the last day, by sheets or by anything else, or of one that
-// nobody can tell of.
+// nobody can tell of. Keep the latest rescue for a day too: even a round
+// already in progress must not remove it while undo replaces the file.
 func needed(have []held, i int, st os.FileInfo, there there, now time.Time) bool {
-	if there == no || have[i].undone {
-		return false
-	}
-	for _, v := range have {
-		if !v.undone && v.seq > have[i].seq {
+	// Newer numbers usually stand last. There can be many rescues.
+	for j := len(have) - 1; j >= 0; j-- {
+		v := have[j]
+		if v.undone == have[i].undone && v.seq > have[i].seq {
 			return false
 		}
 	}
 	age := now.Sub(time.Unix(0, have[i].time))
+	if have[i].undone {
+		return age < Recent
+	}
+	if there == no {
+		return false
+	}
 	if there == unsure {
 		return age < AwayAge
 	}
@@ -491,7 +508,7 @@ func leave(dir string, have []held) {
 
 func (h held) remove(dir string) {
 	if h.undone {
-		os.Remove(filepath.Join(dir, strconv.Itoa(h.seq)+undoneExt))
+		os.Remove(filepath.Join(dir, h.rescue))
 		return
 	}
 	drop(dir, h.seq)
@@ -536,9 +553,9 @@ func versions(dir string, now time.Time) (have []held, path string) {
 		have = append(have, h)
 	}
 	for _, f := range files {
-		if seq, ok := seqOf(f.Name(), undoneExt); ok {
+		if seq, ok := seqOf(f.Name(), undoneExt(f.Name())); ok {
 			size, mtime := info(f)
-			have = append(have, held{seq: seq, undone: true, time: mtime, size: size})
+			have = append(have, held{seq: seq, undone: true, time: mtime, size: size, rescue: f.Name()})
 		} else if seq, ok := seqOf(f.Name(), ".xlsx"); ok {
 			size, mtime := info(f)
 			if i, ok := at[seq]; ok {
