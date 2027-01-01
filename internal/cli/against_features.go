@@ -9,6 +9,7 @@ import (
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -418,6 +419,15 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		}
 		return growth
 	}
+	// Only a rule that changed places or disappeared needs to look for
+	// pieces. Share that index between the matched and unmatched rules.
+	var groups map[ruleIdentity]*ruleGroup
+	group := func(f xlsx.Feature) *ruleGroup {
+		if groups == nil {
+			groups = groupRules(before, after)
+		}
+		return groups[identityOfRule(f)]
+	}
 	found := func(i, j, pass int) {
 		f := before[i]
 		home, _ := nowOf(f)
@@ -426,26 +436,27 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			_, at = movedTo(f, home)
 		}
 		pieces := func() (string, bool) {
+			g := group(f)
+			all := g.delta == 0
+			list := g.on[strings.ToLower(after[j].Sheet)]
+			if len(list) < 2 || all && len(without(rangesIn(after[j].Where), rangesIn(at))) == 0 {
+				return "", all
+			}
+			// Only other rules meeting the destinations of these cells
+			// can be pieces of this one. A rule on every row may have
+			// the very same formula.
+			seen := map[int]bool{j: true}
 			var out []string
-			n := 0
-			like := func(g xlsx.Feature) bool {
-				return g.Kind == f.Kind && g.Type == f.Type && ruleKey(g.Rule) == ruleKey(f.Rule)
+			for _, r := range rangesIn(piecesOf(f, home, shift)) {
+				list.meeting(r, func(p rulePart) bool {
+					if !seen[p.index] {
+						seen[p.index] = true
+						out = append(out, after[p.index].Where)
+					}
+					return false
+				})
 			}
-			for k, g := range after {
-				if !like(g) {
-					continue
-				}
-				n += cellsOf(rangesIn(g.Where))
-				if k != j && g.Sheet == after[j].Sheet {
-					out = append(out, g.Where)
-				}
-			}
-			for _, b := range before {
-				if like(b) {
-					n -= cellsOf(rangesIn(b.Where))
-				}
-			}
-			return strings.Join(out, " "), n == 0
+			return strings.Join(out, " "), all
 		}
 		gone, c := followed(f, after[j], home, at, shift, tg, pieces, across)
 		switch {
@@ -508,23 +519,25 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 					}
 				}
 			}
-			tried := 0
-			for _, j := range left[kind(f, home)] {
-				if used[j] {
+			key := kind(f, home)
+			list := left[key]
+			for tried, j := range list {
+				if tried > closestMax {
+					break
+				}
+				grew := ruleGrown(f, after[j], home, shift) || len(tg().was) > 0 && tg().feature(f, after[j], home)
+				if !grew && !shortened(f, after[j], home) {
 					continue
 				}
-				if ruleGrown(f, after[j], home, shift) || len(tg().was) > 0 && tg().feature(f, after[j], home) {
-					used[j], kept[i] = true, true
-					break
-				}
-				if shortened(f, after[j], home) {
-					used[j], kept[i] = true, true
+				used[j], kept[i] = true, true
+				// Remove the match without walking the tail, nor walking
+				// the used prefix again for each row of like rules.
+				copy(list[1:], list[:tried])
+				left[key] = list[1:]
+				if !grew {
 					found(i, j, 1)
-					break
 				}
-				if tried++; tried > closestMax {
-					break
-				}
+				break
 			}
 		}
 	}
@@ -647,6 +660,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if looked += cellsOf(rs); len(rs) == 0 || looked > stillCells {
 			return false
 		}
+		g := group(f)
 		n := 0
 		for _, r := range rs {
 			for row := r.R1; row <= r.R2; row++ {
@@ -666,15 +680,12 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 						s := shift(home, offsetRef(ref, row-first.R1, col-first.C1))
 						return cellKey(s, home) + dollars(ref)
 					}, strings.ToLower)
-					if !slices.ContainsFunc(after, func(g xlsx.Feature) bool {
-						if g.Kind != f.Kind || g.Type != f.Type || strings.ToLower(g.Sheet) != on || ruleKey(g.Rule) != ruleKey(f.Rule) {
-							return false
-						}
-						gs, tl := ruleAreas(g.Kind, g.Where)
-						return slices.ContainsFunc(gs, func(x grid.Range) bool { return x.Contains(r2, c2) }) &&
-							want == scanRule(g.Rule, true, func(ref string) string {
-								return cellKey(offsetRef(ref, r2-tl.R1, c2-tl.C1), g.Sheet) + dollars(ref)
-							}, strings.ToLower)
+					cell := grid.Range{R1: r2, C1: c2, R2: r2, C2: c2}
+					if !g.on[on].meeting(cell, func(p rulePart) bool {
+						now := after[p.index]
+						return want == scanRule(now.Rule, true, func(ref string) string {
+							return cellKey(offsetRef(ref, r2-p.row, c2-p.col), now.Sheet) + dollars(ref)
+						}, strings.ToLower)
 					}) {
 						return false
 					}
@@ -693,12 +704,16 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if home, ok := nowOf(f); ok && !gone && ruled(f) && still(f, home) {
 			continue
 		}
-		if home, ok := nowOf(f); !gone && f.WithCells() {
-			if !ok && f.Kind != xlsx.FeatureSparkline && f.Kind != xlsx.FeaturePivot && f.Kind != xlsx.FeatureScenario {
-				continue // went with its sheet, as the cells did
-			}
-			if _, at := movedTo(f, home); ok && f.Where != "" && at == "" && f.Kind != xlsx.FeaturePivot {
-				continue // with its cells
+		if !gone {
+			switch f.Kind {
+			case xlsx.FeatureFilter, xlsx.FeatureBreak, xlsx.FeatureProtected, xlsx.FeatureScenario:
+				home, ok := nowOf(f)
+				if !ok && f.Kind != xlsx.FeatureScenario {
+					continue // went with its sheet
+				}
+				if _, at := movedTo(f, home); ok && f.Where != "" && at == "" {
+					continue // went with its cells
+				}
 			}
 		}
 		where, what := f.Where, f.What // a name of the workbook
@@ -762,6 +777,82 @@ func opened(before, after []xlsx.Feature, nowOf func(xlsx.Feature) (string, bool
 
 // stillCells is how many cells of rules are looked at one by one.
 const stillCells = 2000
+
+type ruleIdentity struct{ kind, typ, rule string }
+
+func identityOfRule(f xlsx.Feature) ruleIdentity {
+	return ruleIdentity{f.Kind, f.Type, ruleKey(f.Rule)}
+}
+
+type ruleGroup struct {
+	delta int // change in cells covered, across sheets
+	on    map[string]ruleParts
+}
+
+type rulePart struct {
+	area     grid.Range
+	index    int // in the new version
+	row, col int // formula origin, shared by all areas of a rule
+	end      int // last row reached by this or any earlier area
+}
+
+type ruleParts []rulePart
+
+func groupRules(before, after []xlsx.Feature) map[ruleIdentity]*ruleGroup {
+	groups := map[ruleIdentity]*ruleGroup{}
+	for _, f := range before {
+		if f.Kind != xlsx.FeatureValidation && f.Kind != xlsx.FeatureCond {
+			continue
+		}
+		work.Poll()
+		key := identityOfRule(f)
+		if groups[key] == nil {
+			groups[key] = &ruleGroup{on: map[string]ruleParts{}}
+		}
+		groups[key].delta -= cellsOf(rangesIn(f.Where))
+	}
+	for i, f := range after {
+		if f.Kind != xlsx.FeatureValidation && f.Kind != xlsx.FeatureCond {
+			continue
+		}
+		work.Poll()
+		g := groups[identityOfRule(f)]
+		if g == nil {
+			continue
+		}
+		areas, first := ruleAreas(f.Kind, f.Where)
+		g.delta += cellsOf(areas)
+		on := strings.ToLower(f.Sheet)
+		for _, r := range areas {
+			g.on[on] = append(g.on[on], rulePart{area: r, index: i, row: first.R1, col: first.C1})
+		}
+	}
+	for _, g := range groups {
+		for _, list := range g.on {
+			slices.SortFunc(list, func(a, b rulePart) int { return a.area.R1 - b.area.R1 })
+			end := 0
+			for i, p := range list {
+				end = max(end, p.area.R2)
+				list[i].end = end
+			}
+		}
+	}
+	return groups
+}
+
+// meeting visits just the parts that can reach r, until one says yes.
+func (list ruleParts) meeting(r grid.Range, visit func(rulePart) bool) bool {
+	i := sort.Search(len(list), func(i int) bool { return list[i].end >= r.R1 })
+	for _, p := range list[i:] {
+		if p.area.R1 > r.R2 {
+			break
+		}
+		if !p.area.Intersect(r).Empty() && visit(p) {
+			return true
+		}
+	}
+	return false
+}
 
 // ruleAreas gives where a rule stands and the origin of its formulas. A
 // validation starts at its first range; conditional formatting uses the top

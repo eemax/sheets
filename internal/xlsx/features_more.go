@@ -24,8 +24,9 @@ const (
 	FeatureSlicer    = "slicer"
 )
 
-// WithCells tells whether a feature is part of the cells it is on: deleted
-// with them, it is not lost, as their values are not.
+// WithCells tells which features rely on the alignment of cells at a
+// sheet's edges. Notes, links and sparklines follow their cells, but their
+// loss is reported even when the cells themselves were deleted.
 func (f Feature) WithCells() bool {
 	switch f.Kind {
 	case FeatureSparkline, FeatureNote, FeatureLink, FeatureFilter, FeatureBreak, FeatureProtected, FeatureScenario, FeaturePivot:

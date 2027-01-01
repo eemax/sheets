@@ -328,6 +328,15 @@ func inventoryPosition(form, key, value string) (string, string) {
 		case "cols insert B Data!A":
 			c++
 			value = strings.Replace(value, "Data!B7:C7", "Data!C7:D7", 1)
+		case "cols delete B Data!A":
+			if c > 1 {
+				c--
+				value = strings.Replace(value, "Data!B7:C7", "Data!A7:B7", 1)
+			}
+		case "cols delete B Data!I":
+			if c > 9 {
+				c--
+			}
 		case "cols delete B Data!E":
 			if c > 5 {
 				c--
@@ -463,6 +472,7 @@ func TestEveryCommandFeatureInventory(t *testing.T) {
 	}
 	streamCase := len(cases)
 	cases = append(cases, invSort, forms["undo"], "clear B Data!F2", "clear B Data!J7:L7 --all",
+		"cols delete B Data!A", "cols delete B Data!I", "rows delete B Data!7",
 		"clear B Data!G4", "clear B Data!G4 --all", "set B Data!G4 FALSE",
 		"clear B Data!K3:L3 --format", "clear B Data!A3 --notes", "clear B Data!A5 --links",
 		"validate B Data!D3 --clear", "set B Data!F2 other", "copy B Data!F2 Data!F3")
@@ -593,6 +603,62 @@ func TestFeatureInventoryDamage(t *testing.T) {
 				FeaturesChanged: r.Summary.FeaturesChanged, FeaturesChangedList: r.FeaturesChanged,
 			})
 		})
+	}
+}
+
+// XlsxWriter leaves the default yes off boolean font properties. An
+// unrelated edit through the full editor writes it out again.
+func TestFeatureInventoryRuleSpelling(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	t.Setenv("SHEETS_STREAM", "never")
+	old := followBook(t, func(f *excelize.File) error {
+		id, err := f.NewConditionalStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Italic: true, Strike: true}})
+		if err != nil {
+			return err
+		}
+		return f.SetConditionalFormat("Data", "C2:C10", []excelize.ConditionalFormatOptions{{Type: "cell", Criteria: ">", Value: "5", Format: &id}})
+	})
+	const styles = "xl/styles.xml"
+	rewritePart(t, old, styles, func(b []byte) []byte {
+		return regexp.MustCompile(`<dxf><font>.*?</font>`).ReplaceAll(b, []byte(`<dxf><font><strike/><i/><b/></font>`))
+	})
+	if !strings.Contains(followPart(t, old, styles), "<strike/><i/><b/>") {
+		t.Fatal("missing differential font")
+	}
+	file := edited(t, old, filepath.Join(t.TempDir(), "copy.xlsx"))
+	if out, code := runCLI("", "copy", file, "Data!B1", "Data!D1"); code != 0 || !strings.Contains(head(t, out), "0 features lost,") {
+		t.Fatalf("copy: %s", out)
+	}
+	if !strings.Contains(followPart(t, file, styles), `<b val="1"`) {
+		t.Fatal("copy did not exercise the font rewrite")
+	}
+	if r, _ := against(t, file, old); len(r.FeaturesLost)+len(r.FeaturesChanged) != 0 {
+		t.Fatalf("against: lost %v, changed %v", r.FeaturesLost, r.FeaturesChanged)
+	}
+}
+
+// A rule split over two ranges still covers the original cells. Another
+// rule with the same formula elsewhere is neither a piece nor a substitute.
+func TestFeatureInventoryRulePieces(t *testing.T) {
+	rule := func(where, formula string) xlsx.Feature {
+		return xlsx.Feature{Kind: xlsx.FeatureCond, Sheet: "S", Type: "expression", Where: where, Rule: formula}
+	}
+	before := []xlsx.Feature{rule("C2:D2", "A2>0"), rule("C6:D6", "A6>0")}
+	after := []xlsx.Feature{rule("C2", "A2>0"), rule("D2", "B2>0"), rule("C6", "A6>0")}
+	lost, changed := compareFeatures(before, after, nil, nil, nil)
+	if len(lost) != 0 || len(changed) != 1 || changed[0].Where != "S!C6" {
+		t.Fatalf("only row 6 lost coverage: lost %v, changed %v", lost, changed)
+	}
+
+	// Two old rules coalesced into one with multiple areas. The second
+	// location uses the common formula origin, not the start of that area.
+	after = []xlsx.Feature{rule("C2:D2 C6:D6", "A2>0")}
+	if lost := lostFeatures(before, after, nil, nil, nil); len(lost) != 0 {
+		t.Fatalf("same formula at both locations: lost %v", lost)
+	}
+	before[1].Rule = "B6>0"
+	if lost := lostFeatures(before, after, nil, nil, nil); len(lost) != 1 || lost[0].Where != "S!C6:D6" {
+		t.Fatalf("wrong column at the second location: lost %v", lost)
 	}
 }
 

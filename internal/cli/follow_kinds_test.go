@@ -132,7 +132,7 @@ func TestFollowAgainstDrawn(t *testing.T) {
 		{name: "sparkline draws the row below", part: sheet, was: `Data!B2:D2`, now: `Data!B3:D3`, says: []string{"0 features lost (1 changed)", "B3:D3"}},
 		{name: "sparkline draws nothing", part: sheet, was: `Data!B2:D2`, now: `Data!#REF!`, says: []string{"1 feature lost"}},
 		{name: "rows and sort", cmds: [][]string{{"rows", "insert", "", "Data!4"}, {"cols", "insert", "", "Data!B"}}},
-		{name: "rows deleted", cmds: [][]string{{"rows", "delete", "", "Data!2"}}},
+		{name: "rows deleted", cmds: [][]string{{"rows", "delete", "", "Data!2"}}, says: []string{"1 feature lost", "sparkline", "Data!F2"}},
 	})
 }
 

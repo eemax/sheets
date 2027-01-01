@@ -36,6 +36,9 @@ func featureXML(n *node) string {
 	}
 	var b strings.Builder
 	n.each(func(k *node) {
+		if k.is("dxf") {
+			normalizeRuleFont(k.kid("font"))
+		}
 		b.WriteString("<" + local(k.name))
 		var attrs []string
 		for _, a := range k.attrs {
@@ -51,6 +54,33 @@ func featureXML(n *node) string {
 		b.WriteString(">" + strconv.Quote(k.text) + strconv.Itoa(len(k.kids)))
 	})
 	return featureDigest([]byte(b.String()))
+}
+
+// A differential font only changes the properties it names. <b/> means
+// bold, not "leave bold alone"; an explicit no turns it off. Excelize also
+// writes these properties in a different order from Excel.
+func normalizeRuleFont(font *node) {
+	if font == nil {
+		return
+	}
+	for _, k := range font.kids {
+		switch local(k.name) {
+		case "b", "i", "strike", "outline", "shadow", "condense", "extend":
+			switch k.get("val") {
+			case "true", "1":
+				k.drop("val")
+			case "false":
+				k.set("val", "0")
+			}
+		case "u":
+			if k.get("val") == "single" {
+				k.drop("val")
+			}
+		}
+	}
+	slices.SortStableFunc(font.kids, func(a, b *node) int {
+		return slices.Index(fontOrder, local(a.name)) - slices.Index(fontOrder, local(b.name))
+	})
 }
 
 var (

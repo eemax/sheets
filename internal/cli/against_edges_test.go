@@ -50,8 +50,8 @@ func TestFeatureSheetSpans(t *testing.T) {
 }
 
 // An empty tail and blank columns filled in place can look like whole
-// lines removed. What was on those cells was still lost, unless the
-// lines really were deleted.
+// lines removed. Features that moved with the cells survive; those that
+// disappeared count as lost even when the lines really were deleted.
 func TestFeatureEdges(t *testing.T) {
 	b := followBook(t, func(f *excelize.File) error {
 		if err := f.SetCellFormula("Data", "E5", "C5*D5"); err != nil {
@@ -100,11 +100,11 @@ func TestFeatureEdges(t *testing.T) {
 			{"overwrite on the sheet", []string{"move", "BOOK", "Report!A1:A2", "Report!C1"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
 			{"move up from the edge", []string{"move", "BOOK", "Report!D5:D6", "Report!C1"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
 			{"move across", []string{"move", "BOOK", "Report!D5:D6", "Data!H1"}, nil},
-			{"delete rows", []string{"rows", "delete", "BOOK", "Report!5:6"}, nil},
-			{"delete all rows", []string{"rows", "delete", "BOOK", "Report!1:6"}, nil},
-			{"delete all columns", []string{"cols", "delete", "BOOK", "Report!A:D"}, nil},
-			{"delete column", []string{"cols", "delete", "BOOK", "Report!D"}, nil},
-			{"delete middle", []string{"cols", "delete", "BOOK", "Report!C"}, nil},
+			{"delete rows", []string{"rows", "delete", "BOOK", "Report!5:6"}, []string{"link Report!D6", "note Report!D5"}},
+			{"delete all rows", []string{"rows", "delete", "BOOK", "Report!1:6"}, []string{"link Report!D6", "note Report!D5", "sparkline Report!C1", "sparkline Report!C2"}},
+			{"delete all columns", []string{"cols", "delete", "BOOK", "Report!A:D"}, []string{"link Report!D6", "note Report!D5", "sparkline Report!C1", "sparkline Report!C2"}},
+			{"delete column", []string{"cols", "delete", "BOOK", "Report!D"}, []string{"link Report!D6", "note Report!D5"}},
+			{"delete middle", []string{"cols", "delete", "BOOK", "Report!C"}, []string{"sparkline Report!C1", "sparkline Report!C2"}},
 		} {
 			t.Run(mode+"/"+c.name, func(t *testing.T) {
 				p := edited(t, b, filepath.Join(t.TempDir(), "after.xlsx"))
