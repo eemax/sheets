@@ -163,7 +163,11 @@ A picture in a cell is identified by its content, with its description for
 reading. Sorting by pictures is refused. Copying a whole sheet from another
 workbook cannot bring the rich value across and reports the substitution.
 A check box in a cell uses a boolean and an extension to the cell format.
-Changing just the boolean leaves the control in place.
+Changing just the boolean leaves the control in place. Copying a sheet
+between workbooks warns when only the boolean can be carried over.
+Deleting a picture removes its bytes after the last reference goes. When
+shared or unfamiliar rich data prevents safe cleanup, sheets warns that
+the bytes may remain. A copied drawing gets its own identity.
 
 The object moves are in `follow_objects.go`. The change report uses the
 actual row permutation. Comparing saved files with `check --against` can

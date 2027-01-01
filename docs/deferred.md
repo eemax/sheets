@@ -185,8 +185,9 @@ from here when there is time; the reasons still apply unless noted.
 - **Two sheets whose names differ only in a dotted or dotless I** (`İzmir` and `izmir`) are two to
   Excel and to sheets, but results are kept by the small-lettered name, where they are
   one: a formula's result on one may be taken for the other's. No workbook seen has it.
-- Save Strict Open XML and nonstandard workbook layouts as regular Excel
-  workbooks before editing. The package checks do not validate every schema rule.
+- Read Strict or relocated books, save in Excel before editing. The guard
+  checks new package faults, not every schema rule. Old undo copies need
+  a matching checksum from the preceding save.
 - **A small file that unpacks to dozens of megabytes of XML** in a chart or its styles (100 KB can)
   is read whole at every edit, which takes half a minute. Nothing breaks. A bound would
   have to stand in each place that parses a part, and no real workbook seen comes near.
@@ -349,9 +350,8 @@ from here when there is time; the reasons still apply unless noted.
   or custom shapes may need Excel to move across sheets.
 - CSV values are edited as they are (`xlsx.Values`), by the full editor's own
   rules. What is not native to it (a formula, `copy`, `move`, `fill`) replays the
-  session's edits on the full editor, at what that costs. A workbook cannot hold
-  every text a CSV file can (over 32,767 characters, control characters), so
-  these refuse a file with such a text; a `copy` native to CSV would not have to.
+  edits in the full editor. These refuse text over 32,767 UTF-16 units.
+  Control characters are escaped in workbooks.
 - `do` on a CSV reads and writes it again in memory for each command: ten edits
   of a 200,000-row file take about 11 s, where one takes 1.2.
 - A CSV file whose rows end in a bare CR (Macs before 2001) is read as one row.
