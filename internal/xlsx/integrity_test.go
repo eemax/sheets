@@ -132,7 +132,7 @@ func TestIntegrityAfterEdits(t *testing.T) {
 	}
 	r := grid.Range{R1: 2, C1: 1, R2: 4, C2: 2}
 	dst := grid.Range{R1: 8, C1: 7, R2: 8, C2: 7}
-	edits := []string{"set", "row+", "row-", "col+", "col-", "note", "rename", "sheet copy", "sort", "move", "copy", "clear"}
+	edits := []string{"set", "row+", "row-", "col+", "col-", "note", "rename", "sheet copy", "sort", "move", "copy", "clear", "table"}
 	for _, mode := range []string{"auto", "full"} {
 		counts := map[string]int{}
 		for _, file := range allBooks(t) {
@@ -142,6 +142,24 @@ func TestIntegrityAfterEdits(t *testing.T) {
 			}
 			if err := verifySave(b); err != nil {
 				continue
+			}
+			// A list source is edited directly in a package, independently
+			// of the two editors. Try the first list on each sheet.
+			if mode == "auto" {
+				fs, _, _ := FeaturesWithin(b, -1)
+				seen := map[string]bool{}
+				for _, f := range fs {
+					if f.Kind != FeatureValidation || f.Type != "list" || seen[f.Sheet] {
+						continue
+					}
+					seen[f.Sheet] = true
+					_, err := SetSource(file, f.Sheet, rng("A1:XFD1048576"), "=$A$1:$A$3", true)
+					if err == nil {
+						counts["list source"]++
+					} else if strings.Contains(err.Error(), "cannot be read back") {
+						t.Errorf("list source %s: %v", file, err)
+					}
+				}
 			}
 			for _, kind := range edits {
 				func() {
@@ -182,6 +200,15 @@ func TestIntegrityAfterEdits(t *testing.T) {
 						_, err = a.MoveRange(s, r, s, dst)
 					case "copy":
 						_, err = a.CopyRange(s, r, s, dst, CopyOptions{})
+					case "table":
+						at := rng("A1:B4")
+						for _, sh := range a.Workbook().Sheets {
+							if sh.Filter.R1 > 0 {
+								s, at = sh.Name, sh.Filter
+								break
+							}
+						}
+						_, err = a.AddTable(s, at, TableOptions{Name: "NewData"})
 					case "clear":
 						_, err = a.ClearRange(s, r, ClearWhat{Contents: true, Notes: true, Links: true, Formats: true})
 					}
@@ -269,4 +296,29 @@ func TestSavedLimits(t *testing.T) {
 	if err := partLimits(b, ns+"worksheet+xml"); err == nil {
 		t.Error("long link tip accepted")
 	}
+}
+
+// A rule can have its formula within a second tag. Edits must preserve
+// that wrapper as well as the namespace it came from.
+func TestExtendedListSource(t *testing.T) {
+	file := fixture(t, "against_before.xlsx")
+	out, err := SetSource(file, "Data", rng("A2:A6"), "=Summary!$D$2:$D$7", false)
+	must(t, err)
+	if len(out.Rules) != 1 || out.Rules[0].Was != "Summary!$D$2:$D$6" ||
+		!strings.Contains(sheetXML(t, file, "xl/worksheets/sheet1.xml"), "<x14:formula1><xm:f>Summary!$D$2:$D$7</xm:f></x14:formula1>") {
+		t.Fatalf("changed more than the formula: %+v", out.Rules)
+	}
+}
+
+func TestFilterNamespacesInNewTable(t *testing.T) {
+	file := fixture(t, "follow/before.xlsx")
+	change(t, file, func(e *Editor) {
+		_, err := e.AddTable("Fil", rng("A1:D10"), TableOptions{Name: "NewData"})
+		must(t, err)
+	})
+	part := sheetXML(t, file, "xl/tables/table3.xml")
+	if !strings.Contains(part, "xr:uid=") || !strings.Contains(part, "xmlns:xr=") || !strings.Contains(part, `<filter val="3"`) {
+		t.Fatal(part)
+	}
+	must(t, checkXML([]byte(part), nil))
 }

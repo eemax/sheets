@@ -286,8 +286,8 @@ func (e *Editor) addHeldNote(sheet, cell string, c heldNote) error {
 		if boxRel.Match(c.box) || customBoxType(c.box) {
 			return fmt.Errorf("the note on %s uses a picture or custom shape that cannot follow to %s; copy values only or move it in Excel", c.Cell, grid.QuoteSheet(sheet))
 		}
-		c.text = withNoteNamespaces(c.text, n.comments, c.source.listTag, c.source.comments)
-		c.box = withNoteNamespaces(c.box, n.vml, c.source.vml)
+		c.text = withInheritedNamespaces(c.text, n.comments, c.source.listTag, c.source.comments)
+		c.box = withInheritedNamespaces(c.box, n.vml, c.source.vml)
 		c.source = n
 	}
 	if _, ok := n.authors[c.author]; !ok {
@@ -315,7 +315,7 @@ func customBoxType(sh []byte) bool {
 
 // Namespaces declared above an element belong to the source part.
 // Carry any that the destination lacks, nearest declarations first.
-func withNoteNamespaces(el, to []byte, from ...[]byte) []byte {
+func withInheritedNamespaces(el, to []byte, from ...[]byte) []byte {
 	if len(el) == 0 {
 		return el
 	}

@@ -497,7 +497,9 @@ func (e *Editor) filterFor(sheet string, r grid.Range) (string, error) {
 		return "", err
 	}
 	if m := autoFilter.Find(b); m != nil {
-		return string(m), nil
+		// The table is a new part. A filter can use revision ids
+		// and extensions declared only on the old worksheet root.
+		return string(withInheritedNamespaces(m, nil, b)), nil
 	}
 	return "", nil
 }

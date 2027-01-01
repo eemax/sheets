@@ -94,10 +94,9 @@ var (
 	x14CfRule     = regexp.MustCompile(`(?s)<x14:cfRule\b([^>]*?)(?:/>|>(.*?)</x14:cfRule>)`)
 	x14RuleID     = regexp.MustCompile(`<x14:id>([^<]*)</x14:id>`)
 	attrRe        = regexp.MustCompile(`\b([\w:]+)="([^"]*)"`)
-	// The formulas of a rule, in either namespace (an extension's are in
-	// xm:f inside), and the tags among their text.
-	ruleFormulaEl = regexp.MustCompile(`(?s)<(?:\w+:)?(formula[123]?|f)\b[^>]*>(.*?)</(?:\w+:)?(?:formula[123]?|f)>`)
-	tagEl         = regexp.MustCompile(`<[^>]*>`)
+	// Keep the outer name (formula1 or formula2) but capture only
+	// text. An extension may wrap it in xm:f, which stays on edits.
+	ruleFormulaEl = regexp.MustCompile(`<(?:\w+:)?(formula[123]?|f)\b[^>]*>(?:\s*<(?:\w+:)?f\b[^>]*>)?([^<]*)(?:</(?:\w+:)?f>\s*)?</(?:\w+:)?(?:formula[123]?|f)>`)
 	// A column of an Excel table.
 	tableColumnTag = regexp.MustCompile(`<(?:\w+:)?tableColumn\b[^>]*>`)
 )
@@ -392,7 +391,7 @@ func (p *pkg) unpack(name string) ([]byte, error) {
 func formulasOf(body string) []string {
 	var out []string
 	for _, m := range ruleFormulaEl.FindAllStringSubmatch(body, -1) {
-		f := strings.TrimSpace(html.UnescapeString(tagEl.ReplaceAllString(m[2], "")))
+		f := strings.TrimSpace(html.UnescapeString(m[2]))
 		out = append(out, strings.TrimPrefix(f, "="))
 	}
 	return out

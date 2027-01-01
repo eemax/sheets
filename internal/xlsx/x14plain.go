@@ -71,7 +71,7 @@ func dataValidationOf(attrs, body []byte) *excelize.DataValidation {
 		Operator: a["operator"], Type: a["type"], Sqref: string(at[2]),
 	}
 	for _, m := range ruleFormulaEl.FindAllSubmatch(body, -1) {
-		f := tagEl.ReplaceAllString(string(m[2]), "")
+		f := string(m[2])
 		switch string(m[1]) {
 		case "formula1":
 			dv.Formula1 = f

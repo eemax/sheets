@@ -339,6 +339,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   rule. Where none is safe, say it with `to check:` and no command.
   A `set` or `name` is tried on the workbook in memory first, and is said with no
   command where a result would become an error (`unfinished_try.go`).
+  Run one book with `SHEETS_FINISH_BOOK=../xlsx/testdata/against_before.xlsx go test ./internal/cli -run '^TestFinishSafe$'`.
+  Selecting a subtest alone fails the parent’s coverage check.
   `TestFinishSafe` (`internal/cli`) runs every one over all test workbooks and
   compares the rest of the file, looks included; a new kind of line needs an edit there that
   gives it.

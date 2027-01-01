@@ -414,7 +414,7 @@ func cellExtensions(was, now []byte) []byte {
 		}
 		source := a[x[2]:x[3]]
 		if bytes.Contains(source, []byte("extLst")) {
-			out.Write(withNoteNamespaces(source, now, was))
+			out.Write(withInheritedNamespaces(source, now, was))
 		} else {
 			out.Write(b[:y[1]])
 		}
