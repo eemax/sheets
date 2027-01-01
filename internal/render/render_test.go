@@ -364,3 +364,29 @@ func TestPicturesInCells(t *testing.T) {
 		}
 	}
 }
+
+func TestPicturePreviews(t *testing.T) {
+	const file = "../cli/testdata/cell-pictures.xlsx"
+	for _, mode := range []opening{openAll, openPart} {
+		opts := Options{open: mode, Scale: 1}
+		var b bytes.Buffer
+		res, err := HTML(file, &b, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := b.String(); strings.Contains(s, "#VALUE!") || !strings.Contains(s, "Red]") || !strings.Contains(s, "Blue]") || strings.Count(s, "data:image/png;base64,") != 2 || strings.Contains(res.Missing, "picture in") {
+			t.Errorf("HTML pictures: %s, %s", res.Missing, s)
+		}
+		b.Reset()
+		if _, err := PNG(file, &b, opts); err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(&b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasColor(img, func(r, g, b uint32) bool { return r > 0xee00 && b < 0x1100 }) || !hasColor(img, func(r, g, b uint32) bool { return b > 0xee00 && r < 0x1100 }) {
+			t.Error("missing picture colours")
+		}
+	}
+}

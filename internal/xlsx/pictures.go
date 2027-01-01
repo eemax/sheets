@@ -161,3 +161,29 @@ func (p *pkg) richCells(rels []xRel) map[int]grid.Cell {
 	}
 	return d.cells(images)
 }
+
+// CellPictureData visits embedded images by the same content id as the
+// cells. Keep one image at a time. Skipped images are reported by render.
+func CellPictureData(data []byte, visit func(id string, data []byte) bool) {
+	o, err := openPackage(data)
+	if err != nil {
+		return
+	}
+	part := o.rel("/richValueRel")
+	if part == "" {
+		return
+	}
+	rels, _ := o.p.rels(relsOf(part), path.Dir(part))
+	for _, r := range rels {
+		if r.TargetMode == "External" || !strings.HasSuffix(r.Type, "/image") {
+			continue
+		}
+		f := o.file(r.Target)
+		if f == nil || f.UncompressedSize64 > 16<<20 {
+			continue
+		}
+		if b, err := o.p.readSized(r.Target); err == nil && len(b) > 0 && !visit(fmt.Sprintf("%x", sha256.Sum256(b)), b) {
+			return
+		}
+	}
+}

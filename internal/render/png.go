@@ -157,6 +157,10 @@ func (sh *sheet) draw(opts Options) (*image.RGBA, *Result) {
 			if x0 == x1 || y0 == y1 {
 				continue // hidden
 			}
+			if ce.picture != nil {
+				p.picture(ce.picture, x0, y0, x1, y1)
+				continue
+			}
 			align := ce.align(lk)
 			if align == "centerContinuous" {
 				x1 = sh.colX[sh.continuous(r, c)-sh.rg.C1+1]

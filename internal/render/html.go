@@ -147,7 +147,15 @@ td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg
 				if align != "left" {
 					style = append(style, "text-align:"+align)
 				}
-				if last := sh.runsOn(r, c, align); last > c {
+				if ce.picture != nil {
+					var data bytes.Buffer
+					if err := png.Encode(&data, ce.picture); err != nil {
+						return nil, err
+					}
+					w, h := sh.edgeX(min(sh.rg.C2+1, c+max(1, ce.span.Cols())))-sh.edgeX(c), sh.edgeY(min(sh.rg.R2+1, r+max(1, ce.span.Rows())))-sh.edgeY(r)
+					style = append(style, "padding:0", "line-height:0")
+					text = fmt.Sprintf(`<img alt="%[1]s" title="%[1]s" style="object-fit:contain" width="%d" height="%d" src="data:image/png;base64,%s">`, html.EscapeString(ce.text), max(0, w-1), max(0, h-1), base64.StdEncoding.EncodeToString(data.Bytes()))
+				} else if last := sh.runsOn(r, c, align); last > c {
 					// Text runs on over the empty cells to its right.
 					style = append(style, "overflow:visible")
 					text = fmt.Sprintf(`<div style="width:%dpx;overflow:hidden">%s</div>`, sh.colX[last-sh.rg.C1+1]-sh.colX[c-sh.rg.C1]-2*padX, html.EscapeString(ce.text))

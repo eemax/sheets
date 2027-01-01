@@ -250,8 +250,8 @@ from here when there is time; the reasons still apply unless noted.
   delete a table with its cells; each says what to use instead.
 - `fmt` leaves merged cells alone, and Excel tables keep their own table
   style; `fmt` only sets their number formats and widths.
-- `render` stands other fonts in for Calibri, so widths and wrapping are
-  approximate.
+- `render` approximates fonts and wrapping. It previews in-cell PNGs and JPEGs.
+  Large or unsupported pictures keep their labels and are listed as omitted.
 - openpyxl drops the Excel 2010 extension that gives data bars their solid
   fill and negative colours; the bars survive as plain gradient bars. This
   is openpyxl's behaviour, noted in case a user reports it.

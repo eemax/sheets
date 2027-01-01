@@ -41,9 +41,8 @@ cells (up to 60 rows and 26 columns).
   sheets render book.xlsx Sales            # writes book-Sales.png next to book.xlsx
   sheets render book.xlsx 'Sales!A1:H30' -o check.png
 
-Fonts approximate Excel. The output names omissions such as sparklines,
-pictures, text boxes, buttons and styles.
-Banding and supported Excel table styles are drawn.`,
+Fonts approximate Excel. In-cell PNGs and JPEGs show as thumbnails.
+Omissions such as floating pictures, text boxes and sparklines are listed.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := xlsxOnly(args[0], "render draws workbooks with their formatting, which a CSV file does not have; read it with sheets read, or convert it"); err != nil {

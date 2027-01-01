@@ -6,6 +6,7 @@ package render
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"regexp"
@@ -65,11 +66,13 @@ type look struct {
 }
 
 type cell struct {
-	text    string
-	number  bool // right-aligned by default; shown as ### when too wide
-	look    *look
-	span    grid.Range // merged area, for its top-left cell
-	covered bool       // inside a merged area, not its top-left cell
+	pictureID string
+	picture   image.Image
+	text      string
+	number    bool // right-aligned by default; shown as ### when too wide
+	look      *look
+	span      grid.Range // merged area, for its top-left cell
+	covered   bool       // inside a merged area, not its top-left cell
 }
 
 type placedChart struct {
@@ -290,6 +293,9 @@ func load(path string, opts Options) (*sheet, error) {
 			// result, draw what read knows, even when that is only "?".
 			v := wb.Value(gs, r, c)
 			switch {
+			case v.Kind == grid.Picture:
+				ce.pictureID, _ = v.PictureInfo()
+				ce.text = v.PictureLabel()
 			case v.Pending:
 				ce.text = "?"
 			case v.Computed && v.Kind == grid.Number:
@@ -361,7 +367,9 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
-	sh.notePictures(xlsx.Pictures(part, gs.Name, sh.rg))
+	pictures := xlsx.Pictures(part, gs.Name, sh.rg)
+	pictures.InCells = sh.cellPictures(pictures.InCells)
+	sh.notePictures(pictures)
 	if bytes.Contains(data, []byte("charts/chartEx")) {
 		if files, err := xlsx.OpenChartFiles(data); err == nil {
 			if n := files.Newer(gs.Name); n > 0 {
