@@ -53,6 +53,13 @@ func TestLeftOutOnDisk(t *testing.T) {
 				first = run("set", "D!E1:E10", "=STDEV.P(A$1:A1)")
 			})
 			missing(10, first)
+			// Another writer invalidates the stamp. Even if it leaves
+			// the timeout note in place, this is a fresh calculation.
+			original := file
+			file = filepath.Join(t.TempDir(), "external.xlsx")
+			rewriteSheet(t, original, file, func(b []byte) []byte { return append(b, '\n') })
+			missing(0, run("set", "D!G1", "3"))
+			file = original
 			missing(10, run("set", "D!G1", "3"))
 			missing(10, run("style", "D!G1", "bold"))
 			// A changed input reaches only the last two ranges. A new formula
