@@ -333,6 +333,9 @@ func (pt *patches) styleSettings(b []byte, part string) []byte {
 // looksBack puts back what a styles part says: a color that is the first of the palette,
 // black, is none otherwise. The looks a file has keep their places; new ones follow.
 func looksBack(was, b []byte) []byte {
+	if bytes.Contains(was, []byte("extLst")) {
+		b = cellExtensions(was, b)
+	}
 	if !saysNone.Match(was) {
 		return b
 	}
@@ -390,4 +393,34 @@ type openedAs struct {
 	p     *pkg
 	parts map[string]string
 	err   error
+}
+
+// Cell formats are append-only. Excelize omits the extensions of the
+// existing formats, including the link to an in-cell check box. Restore
+// those entries at their original indexes in both editors.
+func cellExtensions(was, now []byte) []byte {
+	was, _ = unprefix(was)
+	old, cur := cellXfsEl.FindSubmatch(was), cellXfsEl.FindSubmatchIndex(now)
+	if old == nil || cur == nil || !bytes.Contains(old[1], []byte("extLst")) {
+		return now
+	}
+	a, b := old[1], now[cur[2]:cur[3]]
+	var out bytes.Buffer
+	out.Write(now[:cur[2]])
+	for len(a) > 0 && len(b) > 0 {
+		x, y := xfEl.FindSubmatchIndex(a), xfEl.FindSubmatchIndex(b)
+		if x == nil || y == nil {
+			break
+		}
+		source := a[x[2]:x[3]]
+		if bytes.Contains(source, []byte("extLst")) {
+			out.Write(withNoteNamespaces(source, now, was))
+		} else {
+			out.Write(b[:y[1]])
+		}
+		a, b = a[x[1]:], b[y[1]:]
+	}
+	out.Write(b)
+	out.Write(now[cur[3]:])
+	return out.Bytes()
 }

@@ -564,6 +564,7 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 	rangeReads.Store(int64(r.reads))
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
+		r.sortedFeatures()
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.featureShift())
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)

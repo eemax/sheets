@@ -102,6 +102,9 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 		if strings.Contains(at, "#REF!") {
 			at = ""
 		}
+		if f.SortedTo != "" {
+			at = f.SortedTo
+		}
 		o.place = drawnPlacesOf(f.Where, at)
 		for k, s := range f.Series {
 			if m := shift(home, s); !strings.Contains(m, "#REF!") {
@@ -191,6 +194,9 @@ func leftOver(f, g xlsx.Feature, home string, shift shiftFunc) *changedFeature {
 		return nil
 	}
 	now := shift(home, f.Where)
+	if f.SortedTo != "" {
+		now = f.SortedTo
+	}
 	if now == "" || strings.Contains(now, "#REF!") {
 		return nil
 	}

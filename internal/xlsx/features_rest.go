@@ -13,7 +13,7 @@ import (
 )
 
 // Rest counts what a workbook holds that Features does not list, by what it
-// is: merged cells, protection, frozen panes, macros. It counts them for each
+// is: protection, frozen panes, page margins. It counts them for each
 // sheet, by its name, and for the workbook itself (""). Told from two versions,
 // it shows what one has less of, so that a report on features never passes over
 // a kind it does not compare. What it has no name for is counted under the name
@@ -344,7 +344,7 @@ var restElements = map[string]string{
 	"sparklineGroups": "", "conditionalFormattings": "", "slicerList": "slicers shown",
 	"fileVersion": "", "workbookPr": "", "bookViews": "", "sheets": "", "calcPr": "", "definedNames": "", "pivotCaches": "",
 	"fileRecoveryPr": "", "absPath": "", "calcFeatures": "", "slicerCaches": "", "revisionPtr": "", "xcalcf": "",
-	"mergeCells": "merged cells", "ignoredErrors": "ignored errors", "cellWatches": "cell watches", "customSheetViews": "custom views",
+	"mergeCells": "", "ignoredErrors": "ignored errors", "cellWatches": "cell watches", "customSheetViews": "custom views",
 	"dataConsolidate": "consolidation sources", "smartTags": "smart tags", "webPublishItems": "web publishing items",
 	"oleObjects": "embedded objects", "sheetCalcPr": "",
 	"sortState": "recorded sorts", "pageMargins": "page margins",
@@ -356,7 +356,7 @@ var restElements = map[string]string{
 }
 
 // eachCounted are the lists whose items count, one by one.
-var eachCounted = map[string]bool{"mergeCells": true, "ignoredErrors": true, "cellWatches": true, "customSheetViews": true, "smartTags": true,
+var eachCounted = map[string]bool{"ignoredErrors": true, "cellWatches": true, "customSheetViews": true, "smartTags": true,
 	"webPublishItems": true, "oleObjects": true, "externalReferences": true, "webExtensions": true, "timelineRefs": true, "slicerList": true, "webPublishObjects": true}
 
 // countRest adds what a sheet's (its cells left out) or a workbook's part
@@ -421,7 +421,7 @@ func countRest(b []byte, out map[string]int) {
 func restPart(dir, base string) string {
 	switch {
 	case base == "vbaproject.bin":
-		return "macro projects"
+		return ""
 	case base == "connections.xml":
 		return "lists of data connections"
 	case base == "xmlmaps.xml":

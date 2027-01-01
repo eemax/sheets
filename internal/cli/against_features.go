@@ -219,6 +219,9 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}
 			out = append(out, s)
 		}
+		if f.SortedTo != "" {
+			return sheet, placeKey(f.SortedTo)
+		}
 		return sheet, placeKey(strings.Join(out, " "))
 	}
 	// A feature of the new version is found by a key of what it must have
@@ -354,6 +357,9 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if pass == 0 {
 			on, p := movedTo(f, home)
 			return head + on + "\x00" + p, p != ""
+		}
+		if f.Kind == xlsx.FeatureMerge {
+			return "", false // another merge elsewhere cannot stand in for this one
 		}
 		if f.Kind == xlsx.FeatureFilter {
 			return head + sheet, true

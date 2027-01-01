@@ -300,14 +300,12 @@ func TestChangeLarge(t *testing.T) {
 	}
 }
 
-// A sheet with a validation for each cell is more rules than are compared
-// after every edit: the report says so, in its head and its own line and in
-// --json, and still compares what else is lost.
+// Losing a rule past the first thousand must also be reported.
 func TestChangeManyRules(t *testing.T) {
 	f := excelize.NewFile()
 	defer f.Close()
 	var cells []string
-	for r := 1; r <= featureRules+200; r++ {
+	for r := 1; r <= 1200; r++ {
 		cells = append(cells, grid.CellName(r, 2))
 	}
 	for _, c := range cells {
@@ -327,15 +325,14 @@ func TestChangeManyRules(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errs.String())
 	}
 	lines := reportLines(out.String())
-	if len(lines) < 2 || !strings.Contains(lines[0], "0 features lost (rules not compared)") ||
-		!strings.Contains(strings.Join(lines, "\n"), "lost: validations and conditional formats not compared (1200 rules, more than 1000: sheets check --against compares them)") {
+	if len(lines) < 1 || !strings.Contains(lines[0], "0 features lost") || strings.Contains(lines[0], "not compared)") {
 		t.Errorf("report:\n%s", out.String())
 	}
 	out.Reset()
-	if code := Main([]string{"--json", "set", path, "A1", "6"}, strings.NewReader(""), &out, &errs); code != 0 {
+	if code := Main([]string{"--json", "validate", path, "Sheet1!B1200", "--clear"}, strings.NewReader(""), &out, &errs); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errs.String())
 	}
-	if !strings.Contains(out.String(), `"rules_not_compared":1200`) || !strings.Contains(out.String(), `"features_lost":0`) {
+	if !strings.Contains(out.String(), `"features_lost":1`) || !strings.Contains(out.String(), `Sheet1!B1200`) {
 		t.Errorf("json: %s", out.String())
 	}
 }

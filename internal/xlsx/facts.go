@@ -94,6 +94,8 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "it links to another workbook"
 	case !s.spillsRest() || s.anyLegacy() || s.anyWhatIf():
 		f.slow = "it holds array formulas"
+	case f.p.files["xl/featurepropertybag/featurepropertybag.xml"] != nil:
+		f.slow = "the check boxes on its cells need the rows for comparison"
 	case f.stylesPart == "":
 		f.slow = "it has no styles"
 	}

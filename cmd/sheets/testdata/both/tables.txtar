@@ -103,7 +103,8 @@ exec sheets style m.xlsx Data!A3:A4 merge
 cp m.xlsx before.xlsx
 exec sheets table add m.xlsx Data!A1:C4 --name M --total --style none
 stdout '^unmerged, as a table.s cells are not merged: A3:A4$'
-exec sheets check m.xlsx --against before.xlsx
+! exec sheets check m.xlsx --against before.xlsx
+stdout 'merged_cells  Data!A3:A4'
 stdout 'Excel table added: M \(Data!A1:C5\)'
 
 

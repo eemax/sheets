@@ -92,6 +92,25 @@ func followed(f, g xlsx.Feature, home, at string, shift shiftFunc, tg func() *ta
 		}
 		return false, as(drawsText(f), drawsText(g)) // some of it is left
 	}
+	if f.SortedTo != "" && !strings.EqualFold(f.SortedTo, g.Where) {
+		return false, as("row now at "+f.SortedTo, "still at "+g.Where)
+	}
+	if f.Look != g.Look {
+		look := func(s string) string {
+			if s == "" {
+				return "default or absent"
+			}
+			return s
+		}
+		return false, as(look(f.Look), look(g.Look))
+	}
+	if f.Detail != g.Detail && f.What == g.What {
+		what := map[string]string{xlsx.FeatureNote: "text or author", xlsx.FeatureShape: "shape or text", xlsx.FeaturePicture: "image or drawing", xlsx.FeatureCellPicture: "image", xlsx.FeatureControl: "control", xlsx.FeatureMacro: "VBA project", xlsx.FeatureSparkline: "sparkline format", xlsx.FeatureCond: "conditional format"}[f.Kind]
+		if what == "" {
+			what = "appearance"
+		}
+		return false, as(what, "changed "+what)
+	}
 	if across {
 		return false, nil
 	}
@@ -116,7 +135,7 @@ func followed(f, g xlsx.Feature, home, at string, shift shiftFunc, tg func() *ta
 		return false, as(drawsText(f), drawsText(g))
 	}
 	switch f.Kind {
-	case xlsx.FeatureNote, xlsx.FeatureLink, xlsx.FeatureFilter:
+	case xlsx.FeatureNote, xlsx.FeatureLink, xlsx.FeatureFilter, xlsx.FeatureControl, xlsx.FeatureCellPicture, xlsx.FeaturePicture, xlsx.FeatureShape:
 		if f.What != g.What {
 			return false, as(f.What, g.What)
 		}

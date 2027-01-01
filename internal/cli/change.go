@@ -66,11 +66,8 @@ type changeReport struct {
 	// items, a bound, a threshold): edited, not lost.
 	FeaturesChanged     int              `json:"features_changed,omitempty"`
 	FeaturesChangedList []changedFeature `json:"features_changed_list,omitempty"`
-	// RulesNotCompared: the validations and conditional formats were too
-	// many to compare after every edit (that many, at most, on the larger
-	// side); the other features were.
-	RulesNotCompared int         `json:"rules_not_compared,omitempty"`
-	Lint             *changeLint `json:"lint,omitempty"`
+	FeaturesUnchecked   string           `json:"features_not_compared,omitempty"`
+	Lint                *changeLint      `json:"lint,omitempty"`
 	// Did says what the command did by itself, as Excel would: an Excel
 	// table that took in a row typed below it, calculated columns filled.
 	Did []string `json:"as_excel,omitempty"`
@@ -130,6 +127,13 @@ type headerRows struct {
 
 // MarshalJSON leaves the counts out of an undo's report.
 func (r changeReport) MarshalJSON() ([]byte, error) {
+	if r.FeaturesUnchecked != "" {
+		type plain changeReport
+		return marshalPlain(struct {
+			plain
+			Lost *int `json:"features_lost"`
+		}{plain: plain(r)})
+	}
 	if !r.Uncounted {
 		type plain changeReport
 		return marshalPlain(plain(r))
@@ -140,9 +144,9 @@ func (r changeReport) MarshalJSON() ([]byte, error) {
 		FeaturesLostList    []lostFeature    `json:"features_lost_list,omitempty"`
 		FeaturesChanged     int              `json:"features_changed,omitempty"`
 		FeaturesChangedList []changedFeature `json:"features_changed_list,omitempty"`
-		RulesNotCompared    int              `json:"rules_not_compared,omitempty"`
+		FeaturesUnchecked   string           `json:"features_not_compared,omitempty"`
 		Lint                *changeLint      `json:"lint,omitempty"`
-	}{true, r.FeaturesLost, r.FeaturesLostList, r.FeaturesChanged, r.FeaturesChangedList, r.RulesNotCompared, r.Lint})
+	}{true, r.FeaturesLost, r.FeaturesLostList, r.FeaturesChanged, r.FeaturesChangedList, r.FeaturesUnchecked, r.Lint})
 }
 
 type changeValue struct {
@@ -213,13 +217,6 @@ const (
 	// 512 KB (about 3,500 such rows) it is about 17 ms. Larger workbooks
 	// say so, and sheets lint does it.
 	lintBytes = 512 << 10
-	// featureRules bounds the validations and conditional formats read
-	// before and after an edit: reading a rule takes about 10 µs, which
-	// on a sheet with one validation per cell (tens of thousands) was
-	// 5 times the time of the edit. More rules than this on either side
-	// are not compared, and the report says so; sheets check --against
-	// compares them.
-	featureRules = 1000
 )
 
 // cellPos is a cell where it stands now; sheet lower-cased.
@@ -991,7 +988,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	}
 	var wg fault.Group
 	var fa, fb []xlsx.Feature
-	var na, nb int // rules past the bound, on each side
+	var errA, errB error
 	var lintA, lintB []lint.Finding
 	lintable := sheetBytes(s.before) <= lintBytes && sheetBytes(s.after) <= lintBytes
 	run := func(fn func()) {
@@ -999,7 +996,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	}
 	old, saved := xlsx.Unpack(s.before), xlsx.Unpack(s.after)
 	if s.before != nil && isXLSX(s.before) {
-		run(func() { fa, na, _ = old.FeaturesWithin(featureRules) })
+		run(func() { fa, _, errA = old.FeaturesWithin(-1) })
 		if !s.uncounted {
 			run(func() { r.Cleanup = old.InheritedCleanup() })
 		}
@@ -1012,7 +1009,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 			})
 		}
 	}
-	run(func() { fb, nb, _ = saved.FeaturesWithin(featureRules) })
+	run(func() { fb, _, errB = saved.FeaturesWithin(-1) })
 	failed := false
 	if lintable {
 		run(func() {
@@ -1046,10 +1043,13 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	if was != nil {
 		s.finish(r, was, now, put, fb)
 	}
-	if na > 0 || nb > 0 {
-		// Rules are compared on both sides or on neither.
-		fa, fb = withoutRules(fa), withoutRules(fb)
-		r.RulesNotCompared = max(na, nb)
+	if errA != nil || errB != nil {
+		if errA != nil {
+			r.FeaturesUnchecked = errA.Error()
+		} else {
+			r.FeaturesUnchecked = errB.Error()
+		}
+		fa = nil
 	}
 	if len(fa) > 0 {
 		for _, op := range s.names {
@@ -1071,6 +1071,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 			}
 			return s.shiftRef(home, ref)
 		}
+		s.sortedFeatures(fa)
 		lost, changed := compareFeaturesAcross(fa, fb, renamed, tableRenames(fa, fb, renamed), shift, s.uncounted)
 		if s.uncounted && len(lost) > 0 {
 			// An undo: what the edit it undid renamed or moved (a sheet, the
@@ -1141,17 +1142,6 @@ func foundByEither(lost1 []lostFeature, changed1 []changedFeature, lost2 []lostF
 		}
 	}
 	return lost, changed
-}
-
-// withoutRules is the features less the validations and conditional formats.
-func withoutRules(fs []xlsx.Feature) []xlsx.Feature {
-	var out []xlsx.Feature
-	for _, f := range fs {
-		if f.Kind != xlsx.FeatureValidation && f.Kind != xlsx.FeatureCond {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 // lintDelta compares two lint runs, rule by rule, by the cells found.
@@ -1303,7 +1293,7 @@ const noChangeLine = "change: nothing changed\n"
 
 // printChange prints the short form: at most 13 lines (the head, what
 // moved, the new errors, three reasons for unknowns and the rest counted,
-// the features lost, those changed, the rules not compared, three lint
+// the features lost, those changed, three lint
 // rules), under what it did by itself and the looks it left.
 func (a *app) printChange(r *changeReport) {
 	if r != nil && r.Unchanged {
@@ -1342,6 +1332,9 @@ func (a *app) printChange(r *changeReport) {
 		return
 	}
 	lost := plural(r.FeaturesLost, "feature") + " lost"
+	if r.FeaturesUnchecked != "" {
+		lost = "features not compared (" + r.FeaturesUnchecked + ")"
+	}
 	if r.FeaturesChanged > 0 {
 		lost += fmt.Sprintf(" (%d changed)", r.FeaturesChanged)
 	}
@@ -1358,9 +1351,6 @@ func (a *app) printChange(r *changeReport) {
 			head += ", "
 		}
 		head += fmt.Sprintf("%s moved"+beyond+", %s, %s, %s", plural(r.Moved, "value"), plural(r.Errors, "new error"), plural(r.Unknown, "new unknown"), lost)
-	}
-	if r.RulesNotCompared > 0 {
-		head += " (rules not compared)"
 	}
 	if l := r.Lint; l != nil {
 		head += ", lint " + lintHead(l)
@@ -1421,9 +1411,6 @@ func (a *app) printChange(r *changeReport) {
 			parts = append(parts, fmt.Sprintf("%s %s (%s → %s)", strings.ReplaceAll(f.Kind, "_", " "), f.Where, before, after))
 		}
 		a.printf("changed: %s%s\n", strings.Join(parts, ", "), more(r.FeaturesChanged, len(r.FeaturesChangedList)))
-	}
-	if r.RulesNotCompared > 0 {
-		a.printf("lost: validations and conditional formats not compared (%s, more than %s: sheets check --against compares them)\n", plural(r.RulesNotCompared, "rule"), grid.FormatNumber(featureRules))
 	}
 	if l := r.Lint; l != nil {
 		if !l.Compared {

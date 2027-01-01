@@ -13,11 +13,13 @@ import (
 )
 
 type infoResult struct {
-	File   string      `json:"file"`
-	Format string      `json:"format"`
-	Bytes  *int64      `json:"bytes,omitempty"` // left out of one not written yet
-	Sheets []sheetInfo `json:"sheets"`
-	Names  []nameInfo  `json:"names,omitempty"`
+	Features    []string    `json:"features,omitempty"`
+	ChartSheets []string    `json:"chart_sheets,omitempty"`
+	File        string      `json:"file"`
+	Format      string      `json:"format"`
+	Bytes       *int64      `json:"bytes,omitempty"` // left out of one not written yet
+	Sheets      []sheetInfo `json:"sheets"`
+	Names       []nameInfo  `json:"names,omitempty"`
 	// Styled counts the entries of recorded styling (sheets style --list).
 	Styled int `json:"styled,omitempty"`
 }
@@ -101,6 +103,12 @@ func (a *app) infoCmd() *cobra.Command {
 				return err
 			}
 			res := infoResult{File: args[0], Format: wb.Format, Styled: wb.Styled}
+			if wb.Format == "xlsx" {
+				res.ChartSheets = wb.ChartSheets
+				if data, err := xlsx.PeekBeside(args[0]); err == nil {
+					res.Features = overview(xlsx.Unpack(data))
+				}
+			}
 			if wb.Size < 0 && !a.held { // a script's, which writes it at its end
 				data, _ := xlsx.ReadFile(args[0])
 				wb.Size = int64(len(data))
@@ -211,6 +219,13 @@ func (a *app) printInfo(res infoResult) {
 		size = humanBytes(*res.Bytes)
 	}
 	a.printf("%s · %s · %s · %s\n", filepath.Base(res.File), res.Format, size, plural(len(res.Sheets), "sheet"))
+	if len(res.Features) > 0 || len(res.ChartSheets) > 0 {
+		items := res.Features
+		if len(res.ChartSheets) > 0 {
+			items = append(items, "chart sheets: "+listFew(res.ChartSheets))
+		}
+		a.printf("also: %s\n", strings.Join(items, ", "))
+	}
 	best, bestCells := "", -1
 	for _, s := range res.Sheets {
 		var meta []string
@@ -372,4 +387,50 @@ func listRuns(runs []string) string {
 		return strings.Join(runs[:4], ", ") + fmt.Sprintf(" and %d more", len(runs)-4)
 	}
 	return strings.Join(runs, ", ")
+}
+
+// The same parts that appear in the change report warn a reader what is
+// in a workbook before choosing an edit. No need to enumerate its rules.
+func overview(u *xlsx.Unpacked) []string {
+	fs, _, err := u.FeaturesWithin(0)
+	if err != nil {
+		return []string{"could not list features: " + err.Error()}
+	}
+	seen := map[string]bool{}
+	for _, f := range fs {
+		switch f.Kind {
+		case xlsx.FeatureMacro:
+			seen["macros"] = true
+		case xlsx.FeatureCellPicture:
+			seen["pictures in cells"] = true
+		case xlsx.FeaturePicture:
+			seen["pictures"] = true
+		case xlsx.FeatureControl:
+			seen["controls"] = true
+			if f.What == "check box" {
+				seen["check boxes"] = true
+			}
+			if f.What == "text box" {
+				seen["text boxes"] = true
+			}
+		case xlsx.FeatureSparkline:
+			seen["sparklines"] = true
+		case xlsx.FeatureShape:
+			if f.TextBox {
+				seen["text boxes"] = true
+			} else {
+				seen["shapes"] = true
+			}
+		}
+	}
+	locks := u.Protection()
+	seen["workbook protection"] = locks.Structure
+	seen["sheet protection"] = len(locks.Sheets) > 0
+	var out []string
+	for _, kind := range []string{"macros", "workbook protection", "sheet protection", "pictures", "pictures in cells", "sparklines", "text boxes", "shapes", "controls", "check boxes"} {
+		if seen[kind] {
+			out = append(out, kind)
+		}
+	}
+	return out
 }

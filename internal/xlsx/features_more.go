@@ -46,7 +46,7 @@ var (
 
 // moreFeatures lists those kinds of a sheet: what of it is outside its cells,
 // and the parts it leads to.
-func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Feature {
+func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts, people map[string]string) []Feature {
 	s := string(outside)
 	var out []Feature
 	add := func(kind, where, what string, reads ...string) {
@@ -60,6 +60,7 @@ func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Fea
 				kind = "line"
 			}
 			// One for each cell: some of a group may go.
+			look := featureDigest([]byte(sparkOne.ReplaceAllString(g, "")))
 			for _, one := range sparkOne.FindAllString(g, -1) {
 				at := sqrefIn.FindStringSubmatch(one)
 				if at == nil {
@@ -70,6 +71,7 @@ func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Fea
 					data = html.UnescapeString(f[1])
 				}
 				add(FeatureSparkline, strings.TrimSpace(at[1]), kind+" sparkline", data)
+				out[len(out)-1].Detail = look
 			}
 		}
 	}
@@ -85,6 +87,7 @@ func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Fea
 			}
 			if a["ref"] != "" && to != "" {
 				add(FeatureLink, a["ref"], "to "+to)
+				out[len(out)-1].Look = html.UnescapeString(a["tooltip"])
 			}
 		}
 	}
@@ -122,12 +125,13 @@ func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Fea
 		}
 		add(FeatureScenario, strings.Join(cells, " "), html.UnescapeString(attrsOf(openTag.FindString(m))["name"]))
 	}
-	for _, n := range p.notesOf(parts, nil) {
+	for _, n := range p.notesOf(parts, people) {
 		kind := "note "
 		if n.Thread {
 			kind = "comment "
 		}
 		add(FeatureNote, grid.CellName(n.Row, n.Col), kind+strconv.Quote(grid.Truncate(strings.Join(strings.Fields(n.Text), " "), 60)))
+		out[len(out)-1].Detail = featureDigest([]byte(n.Author + "\x00" + n.Text))
 	}
 	for _, part := range parts.pivots {
 		if b, err := p.read(part); err == nil {
@@ -159,16 +163,25 @@ var (
 	controlRefs   = regexp.MustCompile(`\sfmla(?:Link|Range|Group|Txbx)="([^"]*)"`)
 )
 
-// linkControls says of the shapes that are controls (a check box, a list)
-// which cells they are linked to.
-func (p *pkg) linkControls(drawn []Feature, outside []byte, parts sheetParts) {
+// A form control can appear as a drawing, a VML fallback and a property
+// part. Count them together, retaining all three for comparison.
+func (p *pkg) linkControls(sheet string, drawn []Feature, outside []byte, parts sheetParts) []Feature {
 	if len(parts.controls) == 0 {
-		return
+		return drawn
+	}
+	shapes, legacy := map[string]int{}, map[string]int{}
+	for i, f := range drawn {
+		switch f.Kind {
+		case FeatureShape:
+			shapes[f.What] = i
+		case FeatureControl:
+			legacy[f.objectID] = i
+		}
 	}
 	for _, tag := range controlOf.FindAllString(string(outside), -1) {
 		id := relIDAttr.FindStringSubmatch(tag)
 		name := attrsOf(tag)["name"]
-		if id == nil || name == "" || parts.controls[id[1]] == "" {
+		if id == nil || parts.controls[id[1]] == "" {
 			continue
 		}
 		b, err := p.read(parts.controls[id[1]])
@@ -179,13 +192,43 @@ func (p *pkg) linkControls(drawn []Feature, outside []byte, parts sheetParts) {
 		for _, m := range controlRefs.FindAllStringSubmatch(string(formControl.Find(b)), -1) {
 			cells = append(cells, html.UnescapeString(m[1]))
 		}
-		for i := range drawn {
-			if f := &drawn[i]; f.Kind == FeatureShape && len(f.Series) == 0 && f.What == html.UnescapeString(name) {
-				f.Series = cells
-				break
+		// A control can lose its behaviour while keeping its drawing.
+		// Compare the properties independently of the cells it reads.
+		n, err := readNode(b)
+		if err != nil {
+			continue
+		}
+		n.drop("fmlaLink", "fmlaRange", "fmlaGroup", "fmlaTxbx")
+		kind := n.get("objectType")
+		if strings.EqualFold(kind, "CheckBox") {
+			kind = "check box"
+		} else if kind == "" {
+			kind = "form control"
+		}
+		name = html.UnescapeString(name)
+		f := Feature{Kind: FeatureControl, Sheet: sheet, What: kind, Where: name, Series: cells, Detail: featureXML(n)}
+		if i, ok := shapes[name]; ok && name != "" {
+			shape := drawn[i]
+			f.Where, f.Fixed, f.Look = shape.Where, shape.Fixed, shape.Look
+			f.Detail += shape.Detail
+			drawn[i] = Feature{}
+		}
+		if i, ok := legacy[attrsOf(tag)["shapeId"]]; ok && drawn[i].objectID != "" {
+			if f.Where == name {
+				f.Where = drawn[i].Where
 			}
+			f.Detail += drawn[i].Detail
+			drawn[i] = Feature{}
+		}
+		drawn = append(drawn, f)
+	}
+	kept := drawn[:0]
+	for _, f := range drawn {
+		if f.Kind != "" {
+			kept = append(kept, f)
 		}
 	}
+	return kept
 }
 
 // filterWhat tells what the first filter of a part is, and over what; "" where there is none.

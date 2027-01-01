@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -39,12 +40,35 @@ func TestFeatures(t *testing.T) {
 		{Kind: FeatureShape, Sheet: "Data", Where: "F2", What: "TextBox 2"},
 		{Kind: FeatureName, Where: "TaxRate", What: "Summary!$B$1"},
 	}
-	if got := featuresOf(t, "against_before.xlsx"); !reflect.DeepEqual(got, want) {
+	// Compare the portable description separately from the stored
+	// appearance, which can be spelled differently by each producer.
+	described := func(name string) []Feature {
+		fs := featuresOf(t, name)
+		for i, f := range fs {
+			switch f.Kind {
+			case FeatureShape:
+				if !f.TextBox || f.Detail == "" || f.Look != "twoCell" {
+					t.Errorf("%s: missing text box detail", name)
+				}
+			case FeatureCond:
+				if f.Detail == "" {
+					t.Errorf("%s: missing format", name)
+				}
+			case FeatureValidation:
+				if f.Look == "" {
+					t.Errorf("%s: missing validation options", name)
+				}
+			}
+			fs[i].Detail, fs[i].Look, fs[i].TextBox = "", "", false
+		}
+		return fs
+	}
+	if got := described("against_before.xlsx"); !reflect.DeepEqual(got, want) {
 		t.Errorf("against_before.xlsx:\n got %+v\nwant %+v", got, want)
 	}
 	// openpyxl's round trip keeps neither the group nor the extension list.
 	want = []Feature{want[0], want[1], want[3], want[6]}
-	if got := featuresOf(t, "against_openpyxl.xlsx"); !reflect.DeepEqual(got, want) {
+	if got := described("against_openpyxl.xlsx"); !reflect.DeepEqual(got, want) {
 		t.Errorf("against_openpyxl.xlsx:\n got %+v\nwant %+v", got, want)
 	}
 	// A data bar with its Excel 2010 part is one rule; a rule only in the
@@ -448,5 +472,49 @@ func TestAgainstRegressSpreadBeyondUsed(t *testing.T) {
 	row := Source{Sheet: "S", Range: grid.Range{R1: 5, C1: 1, R2: 5, C2: grid.MaxCols}, Readers: true}
 	if got := tr.Spread([]Source{row}); len(got) != 0 {
 		t.Errorf("a whole row beyond the used range: %v", got)
+	}
+}
+
+func TestFeatureDetails(t *testing.T) {
+	data, err := os.ReadFile("testdata/against_before.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(data []byte, kind string) Feature {
+		t.Helper()
+		fs, err := Features(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			if f.Kind == kind {
+				return f
+			}
+		}
+		t.Fatalf("missing %s", kind)
+		return Feature{}
+	}
+	for _, tc := range []struct{ kind, part, before, after string }{
+		{FeatureShape, "xl/drawings/drawing1.xml", "TextBox 2", "renamed"},
+		{FeatureCond, "xl/styles.xml", "<dxf>", "<dxf><font><i/></font>"},
+		{FeatureValidation, "xl/worksheets/sheet1.xml", `allowBlank="1"`, `allowBlank="0"`},
+	} {
+		old := find(data, tc.kind)
+		now := find(patchZip(t, data, tc.part, func(s string) string { return strings.ReplaceAll(s, tc.before, tc.after) }), tc.kind)
+		if old.Detail == now.Detail && old.Look == now.Look {
+			t.Errorf("missed %s", tc.kind)
+		}
+	}
+}
+
+func TestControlStyleExtension(t *testing.T) {
+	const head = `<styleSheet xmlns:box="urn:extension"><cellXfs count="2">`
+	const control = `<xf><extLst><ext><box:xfComplement i="0"/></ext></extLst></xf>`
+	const tail = `</cellXfs></styleSheet>`
+	original := []byte(head + "<xf/>" + control + tail)
+	after := []byte(`<styleSheet><cellXfs count="3"><xf/><xf/><xf fillId="3"/>` + tail)
+	got := looksBack(original, after)
+	if err := checkXML(got, nil); err != nil || !bytes.Contains(got, []byte("box:xfComplement")) || !bytes.Contains(got, []byte(`fillId="3"`)) {
+		t.Fatalf("%s: %v", got, err)
 	}
 }

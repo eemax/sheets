@@ -23,6 +23,15 @@ import (
 
 // Feature is one thing a workbook carries besides its cells.
 type Feature struct {
+	objectID string // match VML to a form control on the same sheet
+	// Look describes visible settings. Detail compares what a name or a
+	// short description cannot identify, such as image bytes and long text.
+	Look    string `json:"-"`
+	Detail  string `json:"-"`
+	TextBox bool   `json:"-"`
+	// SortedTo is the expected location after a known permutation.
+	SortedTo string `json:"-"`
+
 	// Kind is chart, validation, conditional_format, shape, picture, name,
 	// table, or one of those of features_more.go.
 	Kind string `json:"kind"`
@@ -177,7 +186,10 @@ func features(u *Unpacked, maxRules int, dims map[string]grid.Range) ([]Feature,
 	for _, r := range rels {
 		relByID[r.ID] = r
 	}
-	var out []Feature
+	out := p.workbookFeatures(rels)
+	people := p.people(rels)
+	rich, boxes := p.richCells(rels), p.checkStyles(rels)
+	var looks []string
 	total := 0
 	for _, s := range wbx.Sheets {
 		rel, ok := relByID[s.relID()]
@@ -210,15 +222,34 @@ func features(u *Unpacked, maxRules int, dims map[string]grid.Range) ([]Feature,
 		}
 		outside := append(append(make([]byte, 0, len(head)+len(tail)), head...), usualPrefixes(startOf(head), tail)...)
 		if maxRules < 0 || total <= maxRules {
-			out = append(out, sheetRules(s.Name, outside)...)
+			if looks == nil && bytes.Contains(outside, []byte("dxfId")) {
+				looks = p.differentialLooks(rels)
+			}
+			out = append(out, sheetRules(s.Name, outside, looks)...)
 		}
 		parts := p.sheetParts(rel.Target)
-		out = append(out, p.moreFeatures(s.Name, outside, parts)...)
-		if parts.drawing != "" {
-			drawn := p.drawn(s.Name, parts.drawing)
-			p.linkControls(drawn, outside, parts)
-			out = append(out, drawn...)
+		cells, err := p.cellFeatures(s.Name, rel.Target, rich, boxes)
+		if err != nil {
+			return nil, 0, err
 		}
+		out = append(out, cells...)
+		extra := p.moreFeatures(s.Name, outside, parts, people)
+		if bytes.Contains(outside, []byte("legacyDrawing")) {
+			extra = p.legacyFeatures(s.Name, rel.Target, extra)
+		}
+		for _, m := range mergedTag.FindAll(outside, -1) {
+			if ref, ok := tagAttr(m, "ref"); ok {
+				out = append(out, Feature{Kind: FeatureMerge, Sheet: s.Name, Where: ref, What: "merged cells"})
+			}
+		}
+		if parts.drawing != "" || len(parts.controls) > 0 {
+			var drawn []Feature
+			if parts.drawing != "" {
+				drawn = p.drawn(s.Name, parts.drawing)
+			}
+			extra = p.linkControls(s.Name, append(extra, drawn...), outside, parts)
+		}
+		out = append(out, extra...)
 		for _, t := range parts.tables {
 			f := Feature{Kind: FeatureTable, Sheet: s.Name, Where: t.ref.String(), What: t.name, Rule: strings.Join(tableColumns(t.xml), "|")}
 			f.FilterAt, f.Filter = filterWhat(string(t.xml))
@@ -243,13 +274,13 @@ func features(u *Unpacked, maxRules int, dims map[string]grid.Range) ([]Feature,
 // sheetRules lists a sheet's data validations and conditional formats,
 // those in Excel 2010's extension list too (where Excel keeps a list read
 // from another sheet, and the parts of a rule older Excel cannot show).
-func sheetRules(sheet string, outside []byte) []Feature {
+func sheetRules(sheet string, outside []byte, looks []string) []Feature {
 	s := string(outside)
 	var out []Feature
 	for _, m := range validationEl.FindAllStringSubmatch(s, -1) {
 		a := attrsOf("<v " + m[1] + ">")
 		out = append(out, Feature{Kind: FeatureValidation, Sheet: sheet, Where: a["sqref"], What: validationWhat(a["type"]),
-			Type: a["type"], Rule: validationRule(a, m[2])})
+			Type: a["type"], Look: validationLook(a), Rule: validationRule(a, m[2])})
 	}
 	for _, m := range x14Validation.FindAllStringSubmatch(s, -1) {
 		a := attrsOf("<v " + m[1] + ">")
@@ -258,20 +289,20 @@ func sheetRules(sheet string, outside []byte) []Feature {
 			where = strings.TrimSpace(sq[1])
 		}
 		out = append(out, Feature{Kind: FeatureValidation, Sheet: sheet, Where: where, What: validationWhat(a["type"]),
-			Type: a["type"], Rule: validationRule(a, m[2])})
+			Type: a["type"], Look: validationLook(a), Rule: validationRule(a, m[2])})
 	}
 	// A rule of Excel 2010's list that one of the main list points to
 	// (x14:id) is part of that rule, not one of its own.
-	linked := map[string]bool{}
+	linked := map[string]int{}
 	for _, m := range condTag.FindAllStringSubmatch(s, -1) {
 		a := attrsOf("<c " + m[1] + ">")
 		for _, rule := range cfRuleEl.FindAllStringSubmatch(m[2], -1) {
 			ra := attrsOf("<r " + rule[1] + ">")
 			out = append(out, Feature{Kind: FeatureCond, Sheet: sheet, Where: a["sqref"], What: condWhat(ra["type"]),
-				Type: ra["type"], Rule: condRule(ra, rule[2])})
-		}
-		for _, id := range x14RuleID.FindAllStringSubmatch(m[2], -1) {
-			linked[strings.TrimSpace(id[1])] = true
+				Type: ra["type"], Detail: ruleDetail(ra, rule[2], looks), Rule: condRule(ra, rule[2])})
+			for _, id := range x14RuleID.FindAllStringSubmatch(rule[2], -1) {
+				linked[strings.TrimSpace(id[1])] = len(out) - 1
+			}
 		}
 	}
 	for _, blk := range x14Block.FindAllString(s, -1) {
@@ -281,11 +312,12 @@ func sheetRules(sheet string, outside []byte) []Feature {
 		}
 		for _, rule := range x14CfRule.FindAllStringSubmatch(blk, -1) {
 			a := attrsOf("<r " + rule[1] + ">")
-			if linked[a["id"]] {
+			if i, ok := linked[a["id"]]; ok {
+				out[i].Detail += ruleDetail(a, rule[2], looks)
 				continue
 			}
 			out = append(out, Feature{Kind: FeatureCond, Sheet: sheet, Where: where, What: condWhat(a["type"]),
-				Type: a["type"], Rule: condRule(a, rule[2])})
+				Type: a["type"], Detail: ruleDetail(a, rule[2], looks), Rule: condRule(a, rule[2])})
 		}
 	}
 	return out
@@ -446,12 +478,11 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 	for _, c := range p.charts(drawingPart) {
 		charts[c.Anchor] = append(charts[c.Anchor], c)
 	}
-	r, err := p.open(drawingPart)
+	b, err := p.readSized(drawingPart)
 	if err != nil {
 		return nil
 	}
-	defer r.Close()
-	dec := xml.NewDecoder(r)
+	dec := xml.NewDecoder(bytes.NewReader(b))
 	var out []Feature
 	// Each chart, shape or picture, those in a group too (at the group's
 	// anchor).
@@ -552,6 +583,9 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 				row += strings.TrimSpace(string(t))
 			}
 		}
+	}
+	if len(out) > 0 && (bytes.Contains(b, []byte("pic")) || bytes.Contains(b, []byte("sp"))) {
+		p.drawnDetails(drawingPart, b, out)
 	}
 	return out
 }
