@@ -252,11 +252,11 @@ func (a *app) checkUpdate(ctx context.Context) error {
 }
 
 func (a *app) update(ctx context.Context) error {
+	c := update.Running(version()) // before anything is waited for: what stands there later may be another's
 	l, err := latest(ctx)
 	if err != nil {
 		return fmt.Errorf("could not look for the latest version: %w; nothing was changed", err)
 	}
-	c := update.Running(version())
 	out := updatedInfo{From: version(), To: l.Version.String(), Path: c.Path}
 	if c.Version.String() != "" && !l.NewerThan(c.Version) {
 		out.To = version()

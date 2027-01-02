@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -80,6 +81,7 @@ type installedSkill struct {
 	sum      string         // of what stands there
 	pristine bool           // it is as it was written, or as an install that was ended left it
 	current  bool           // it is what this program would write
+	foreign  string         // a file this program would write, and there is another not of that skill
 }
 
 // installedSkills are those of the person. What stands in a project is not: nobody asked for
@@ -120,16 +122,29 @@ func readSkill(root string) (s installedSkill, ok bool) {
 		}
 	}
 	s.sum = skillSum(files)
+	half, ended := halfWay(root)
 	if said["version"] == "" {
 		if v := unmarked(s.sum); v != "" {
 			said = map[string]string{"version": v, "sum": s.sum}
-		} else if v := halfWay(root); v != "" {
-			said = map[string]string{"version": v, "sum": s.sum}
+		} else if ended {
+			said = map[string]string{"version": half.version, "sum": s.sum}
 		}
 	}
 	s.version, _ = update.ParseVersion(said["version"])
-	s.pristine = said["sum"] == s.sum || halfWay(root) != ""
+	s.pristine = said["sum"] == s.sum || ended
 	s.current = s.sum == skillSum(skillFiles())
+	// The checksum is over what the skill there links to. What this program would write beside
+	// that may be there already, and is somebody's, unless the note tells of it.
+	for name, text := range skillFiles() {
+		_, noted := half.files[name]
+		if _, links := files[name]; links && said["sum"] == s.sum || ended && noted {
+			continue
+		}
+		at := filepath.Join(root, filepath.FromSlash(name))
+		if _, err := os.Lstat(at); err == nil && nowIn(root, name) != fileSum(text) && (s.foreign == "" || name < s.foreign) {
+			s.foreign = name
+		}
+	}
 	return s, true
 }
 
@@ -153,28 +168,59 @@ func nowIn(root, name string) string {
 	return fileSum(text)
 }
 
-// halfWay gives the version an install that was ended had begun to replace, "" where there
-// is none or a file is neither what was there nor what was to come.
-func halfWay(root string) string {
+// A halfNote is what halfDone says. It starts with words of its own and ends with the checksum
+// of all before, so that no other file of that name passes for one.
+type halfNote struct {
+	text, version string
+	files         map[string][2]string // the checksums of what was there and of what comes
+}
+
+const (
+	noteHead = "sheets skill install over "
+	noteEnd  = "end "
+)
+
+func newNote(over update.Version, root string, names []string, files map[string]string) string {
+	text := noteHead + cmp.Or(over.String(), "unknown") + "\n"
+	for _, name := range names {
+		text += name + " " + nowIn(root, name) + " " + fileSum(files[name]) + "\n"
+	}
+	return text + noteEnd + fileSum(text) + "\n"
+}
+
+func readNote(root string) (n halfNote, ok bool) {
 	text, err := readSmall(filepath.Join(root, halfDone))
 	if err != nil {
-		return ""
+		return n, false
 	}
-	version := ""
-	for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		if i == 0 {
-			version = line
-			continue
-		}
-		word := strings.Split(line, " ")
+	at := strings.LastIndex(text, "\n"+noteEnd) + 1
+	if at == 0 || !strings.HasPrefix(text, noteHead) || text[at:] != noteEnd+fileSum(text[:at])+"\n" {
+		return n, false
+	}
+	head, list, _ := strings.Cut(text[:at], "\n")
+	n = halfNote{text, strings.TrimPrefix(head, noteHead), map[string][2]string{}}
+	for line := range strings.Lines(list) {
+		word := strings.Fields(line)
 		if len(word) != 3 {
-			return ""
+			return halfNote{}, false
 		}
-		if is := nowIn(root, word[0]); is != word[1] && is != word[2] {
-			return ""
+		n.files[word[0]] = [2]string{word[1], word[2]}
+	}
+	return n, true
+}
+
+// halfWay gives the note of an install that was ended, where each of its files is what was
+// there or what was to come.
+func halfWay(root string) (n halfNote, ok bool) {
+	if n, ok = readNote(root); !ok {
+		return n, false
+	}
+	for name, sums := range n.files {
+		if is := nowIn(root, name); is != sums[0] && is != sums[1] {
+			return n, false
 		}
 	}
-	return version
+	return n, true
 }
 
 func readSmall(path string) (string, error) {
@@ -205,7 +251,7 @@ func oldSkill(c update.Copy) (line, word string) {
 			continue
 		}
 		edited := ""
-		if !s.pristine {
+		if !s.pristine || s.foreign != "" {
 			edited = ", edited since,"
 		}
 		return fmt.Sprintf("note: the installed skill%s is of sheets %s; this is %s. To replace it: %s", edited, s.version, c.Version, s.command(c)), "skill " + c.Version.String()
@@ -261,6 +307,8 @@ func refreshable(root, sum string) error {
 		return fmt.Errorf("the skill in %s was edited meanwhile and is left as it is", root)
 	case s.version.String() == "" || !s.version.Before(mine):
 		return fmt.Errorf("the skill in %s is not of an older version and is left as it is", root)
+	case s.foreign != "":
+		return fmt.Errorf("the skill in %s is left as it is, since %s there is not of it and would be replaced with it", root, s.foreign)
 	}
 	return nil
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/eemax/sheets/internal/input"
 )
 
-// The order of each language's words, as macOS gives it, which Excel on the Mac goes by
-// (NSString compare, without case and width): where two texts tie there they do here, and
+// The order of each language's words, as macOS gives it (NSString compare, without case
+// and width). Excel was not asked. Where two texts tie there they do here, and
 // are not both in a list.
 var alphabetical = map[string]string{
 	"en": "A Å Ä aa Aalborg ab Æ Århus az D E É Ea Eb Ez F Ö Ø Tz u Ü ux V va vc W wb Y ya yb Z",

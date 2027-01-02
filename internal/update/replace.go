@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,10 +107,12 @@ var (
 )
 
 // Update puts version to in the place of a copy. All is done in a folder beside the program:
-// the new one is made there whole, checked, and asked its version, before one rename puts it
-// in the other's place. The old one is kept there until the new one has answered from its
-// place too, and goes back where it does not. So whenever this ends, however it ends, there is
-// a whole program in its place. busy is how long to wait for another who is at it.
+// the new one is made there whole, checked, and asked its version, before the two trade names
+// at once (one rename, where a disk cannot do that). The old one is kept there until the new
+// one has answered from its place too, and goes back where it does not. So whenever this ends,
+// however it ends, there is a whole program in its place. Only the file that c was made of is
+// replaced, and only the one put there is taken back: what anyone else puts there meanwhile
+// stays. busy is how long to wait for another who is at it.
 func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Done, err error) {
 	ctx, stop := context.WithTimeout(ctx, updateIn)
 	defer stop()
@@ -129,13 +132,22 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 		return d, &Cannot{"there is no permission to write in " + dir, goInstall(to)}
 	}
 	defer hold.Release()
-	was, err := os.Stat(c.Path)
-	if err != nil {
-		return d, err
+	replaced := func(what string) (Done, error) {
+		if is, err := answer(ctx, c.Path); err == nil && !is.Before(to) { // somebody was quicker
+			d.To, d.Already = is, true
+			return d, nil
+		}
+		return d, claim.NewBusy(c.Path + " was replaced by another program meanwhile; " + what)
 	}
-	if is, err := answer(ctx, c.Path); err == nil && !is.Before(to) { // somebody was quicker
+	if is, err := os.Lstat(c.Path); err != nil || !claim.Same(c.is, is) {
+		return replaced("this one changed nothing")
+	}
+	// What was put there before c was made has the identity c knows, but is not what runs.
+	if is, err := answer(ctx, c.Path); err == nil && !is.Before(to) {
 		d.To, d.Already = is, true
 		return d, nil
+	} else if err != nil || is != c.Version {
+		return d, fmt.Errorf("%s does not answer as %s, which this is; nothing was changed", c.Path, c.Version)
 	}
 	if left, _ := filepath.Glob(filepath.Join(globbed(dir), draft+"*")); left != nil {
 		for _, l := range left {
@@ -160,11 +172,13 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 		os.Remove(tmp)
 		return d, unchanged(err)
 	}
-	keepOld := false
+	keep := false
 	defer func() {
-		if !keepOld {
-			clear(tmp, c.Path)
+		if keep { // it holds what stands nowhere else: no later update may take it for its own
+			os.Remove(filepath.Join(tmp, owner))
+			return
 		}
+		clear(tmp, c.Path)
 	}()
 	fresh := filepath.Join(tmp, "sheets")
 	if c.Way == WithGo {
@@ -176,7 +190,7 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 		return d, err
 	}
 	step("made")
-	if err := os.Chmod(fresh, was.Mode().Perm()|0o100); err != nil {
+	if err := os.Chmod(fresh, c.is.Mode().Perm()|0o100); err != nil {
 		return d, unchanged(err)
 	}
 	if err := synced(fresh); err != nil {
@@ -187,21 +201,39 @@ func (c Copy) Update(ctx context.Context, to Version, busy time.Duration) (d Don
 	}
 	step("answered")
 	old := filepath.Join(tmp, "old")
-	if err := keep(c.Path, old); err != nil {
+	if err := linked(c.Path, old); errors.Is(err, fs.ErrNotExist) {
+		return replaced("this one changed nothing")
+	} else if err != nil {
 		return d, unchanged(err)
 	}
 	step("old kept")
-	if st, err := os.Stat(c.Path); err != nil || !os.SameFile(st, was) || st.Size() != was.Size() || !st.ModTime().Equal(was.ModTime()) {
-		return d, claim.NewBusy(c.Path + " was replaced by another program meanwhile; this one changed nothing")
-	}
-	if err := renamed("put in place", fresh, c.Path); err != nil {
+	made, err := os.Lstat(fresh)
+	if err != nil {
 		return d, unchanged(err)
+	}
+	if ok, err := exchanged("put in place", fresh, c.Path, c.is); err != nil {
+		if came(fresh, made, c.is) {
+			keep = true
+			return d, fmt.Errorf("%s was replaced by another program meanwhile, whose file could not be put back (%w): it is whole in %s", c.Path, err, fresh)
+		}
+		return d, unchanged(err)
+	} else if !ok {
+		return replaced("this one changed nothing")
 	}
 	step("in place")
 	if is, err := answer(ctx, c.Path); err != nil || is != to {
-		if err := renamed("put back", old, c.Path); err != nil {
-			keepOld = true
+		// The old one goes back only over the one this put there.
+		was, _ := os.Lstat(old)
+		ok, err := exchanged("put back", old, c.Path, made)
+		if err != nil {
+			keep = true
+			if came(old, was, made) {
+				return d, fmt.Errorf("%s was replaced by another program meanwhile, whose file could not be put back (%w): it is whole in %s", c.Path, err, old)
+			}
 			return d, fmt.Errorf("%s does not answer from its place, and %s could not be put back (%w): it is whole in %s", to, c.Version, err, old)
+		}
+		if !ok {
+			return replaced("what is there now was left as it is")
 		}
 		return d, fmt.Errorf("%s did not answer from its place, so %s was put back", to, c.Version)
 	}
@@ -223,11 +255,25 @@ func (c Copy) cannot(to Version) error {
 	return &Cannot{"this copy was built from source, not installed from a release", goInstall(to)}
 }
 
-func renamed(what, from, to string) error {
+// came tells whether a name of an update's own stands for a file that is none of these: one
+// that another put in the program's place, and that came out of it.
+func came(name string, known ...fs.FileInfo) bool {
+	is, err := os.Lstat(name)
+	return err == nil && !slices.ContainsFunc(known, func(k fs.FileInfo) bool { return k != nil && os.SameFile(k, is) })
+}
+
+// exchanged puts a file in the place of the one that was there, and tells whether it did: not
+// where another stands there by now. Its name's link and a look by the system change what else
+// is known of a file (ctime), so the claim is given it as it is at this moment.
+func exchanged(what, from, place string, was fs.FileInfo) (bool, error) {
 	if err := fails(what); err != nil {
-		return err
+		return false, err
 	}
-	return os.Rename(from, to)
+	is, err := os.Lstat(place)
+	if err != nil || !claim.Same(was, is) {
+		return false, nil
+	}
+	return claim.Exchange(from, place, is)
 }
 
 func unchanged(err error) error { return fmt.Errorf("%w; nothing was changed", err) }
@@ -336,8 +382,8 @@ func synced(path string) error {
 	return f.Sync()
 }
 
-// keep gives a file another name, or where a disk has no links a copy.
-func keep(path, as string) error {
+// linked gives a file another name, or where a disk has no links a copy.
+func linked(path, as string) error {
 	if fails("link the old") == nil && os.Link(path, as) == nil {
 		return nil
 	}

@@ -33,7 +33,8 @@ func program(version string) string {
 }
 
 func oldAt(path string) Copy {
-	return Copy{Version: v("v0.1.0"), Way: Released, Path: path, Called: path}
+	is, _ := os.Lstat(path)
+	return Copy{Version: v("v0.1.0"), Way: Released, Path: path, Called: path, is: is}
 }
 
 func putOld(t *testing.T) string {
@@ -199,6 +200,71 @@ func TestReplacedMeanwhile(t *testing.T) {
 		t.Error(err)
 	}
 	works(t, path, "v0.1.1")
+}
+
+// What another puts in the program's place stays, whatever it is and whenever it comes: before
+// the update began, while it works, or when the new one stands there and does not answer.
+func TestWhatOthersPutThereStays(t *testing.T) {
+	good := packed(program("v0.1.2"))
+	shy := packed("#!/bin/sh\ncase \"$0\" in *" + draft + "*) echo '{\"version\":\"v0.1.2\"}';; *) exit 1;; esac\n")
+	defer func() { step = func(string) {} }()
+	for what, text := range map[string]string{"notes": "Personal notes\n", "an older one": program("v0.1.1"), "a newer one": program("v0.1.3"), "gone": ""} {
+		for _, at := range []string{"before", "checksums read", "answered", "old kept", "in place"} {
+			for name, serve := range map[string][]byte{"good": good, "shy": shy} {
+				t.Run(what+", "+at+", "+name, func(t *testing.T) {
+					release(t, serve, serve, false)
+					path := putOld(t)
+					c, put := oldAt(path), false
+					arrive := func() {
+						put = true
+						if text == "" {
+							os.Remove(path)
+							return
+						}
+						if err := errors.Join(os.WriteFile(path+".new", []byte(text), 0o755), os.Rename(path+".new", path)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					step = func(place string) {
+						if place == at {
+							arrive()
+						}
+					}
+					if at == "before" {
+						arrive()
+					}
+					d, err := c.Update(context.Background(), v("v0.1.2"), 0)
+					if !put {
+						t.Fatal("nothing was put there")
+					}
+					if what == "a newer one" {
+						if err != nil || !d.Already || d.To != v("v0.1.3") {
+							t.Errorf("says %+v, %v", d, err)
+						}
+					} else if b := (*claim.Busy)(nil); !errors.As(err, &b) || !strings.Contains(err.Error(), "was replaced by another program meanwhile") {
+						t.Errorf("says %+v, %v", d, err)
+					}
+					if b, _ := os.ReadFile(path); string(b) != text {
+						t.Errorf("there is %.40q now", b)
+					}
+					if files, _ := os.ReadDir(filepath.Dir(path)); len(files) != 1 && text != "" || len(files) != 0 && text == "" {
+						t.Errorf("beside it: %v", files)
+					}
+				})
+			}
+		}
+	}
+	// It came before this looked, so it is the file this knows: but it is not what runs.
+	step = func(string) {}
+	release(t, good, good, false)
+	path := putOld(t)
+	os.WriteFile(path, []byte("Personal notes\n"), 0o755)
+	if _, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0); err == nil || !strings.Contains(err.Error(), "does not answer as v0.1.0, which this is; nothing was changed") {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "Personal notes\n" {
+		t.Errorf("there is %.40q now", b)
+	}
 }
 
 // inProcess runs an update in a program of its own, with something to go wrong in it.
@@ -406,6 +472,18 @@ func TestUpdateNoSpace(t *testing.T) {
 		_, kept, _ := strings.Cut(err.Error(), "it is whole in ")
 		if is, err := answer(context.Background(), kept); err != nil || is.String() != "v0.1.0" {
 			t.Errorf("%q answers %v, %v", kept, is, err)
+		}
+		// Nor does a later update clear it up.
+		full()
+		release(t, good, good, false)
+		if err := errors.Join(os.Remove(path), os.WriteFile(path, []byte(program("v0.1.0")), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := oldAt(path).Update(context.Background(), v("v0.1.2"), 0); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("what was kept is gone: %v", err)
 		}
 		tried["put back"] = true
 	})

@@ -116,25 +116,24 @@ func installSkill(root string, files map[string]string, replace, dry bool, sum s
 	if err := os.MkdirAll(filepath.Join(root, "references"), 0o755); err != nil {
 		return err
 	}
+	// The note there is, of an install that was ended, and then this one's. A file of that name
+	// which is no such note is somebody's: it stays, and this install has none. If it is ended
+	// its skill passes for edited, and is left for the person to replace.
 	half := filepath.Join(root, halfDone)
-	if over, ok := readSkill(root); ok && len(was) > 0 {
-		text := cmp.Or(over.version.String(), "unknown") + "\n"
-		for _, name := range names {
-			text += name + " " + nowIn(root, name) + " " + fileSum(files[name]) + "\n"
-		}
-		st, err := os.Lstat(half) // of an install that was ended
-		if os.IsNotExist(err) {
-			st, err = nil, nil
-		}
-		if err == nil {
-			err = claim.Publish(half, st, func(w io.Writer) error {
-				_, err := io.WriteString(w, text)
-				return err
-			})
-		}
-		if err != nil {
+	st, err := os.Lstat(half)
+	note, known := readNote(root)
+	if os.IsNotExist(err) {
+		st, known = nil, true
+	}
+	if over, ok := readSkill(root); ok && known && len(was) > 0 {
+		text := newNote(over.version, root, names, files)
+		if err := claim.Publish(half, st, func(w io.Writer) error {
+			_, err := io.WriteString(w, text)
+			return err
+		}); err != nil {
 			return fmt.Errorf("cannot install in %s: %w", root, err)
 		}
+		note.text = text
 	}
 	for _, name := range names {
 		st, write := was[name]
@@ -151,7 +150,9 @@ func installSkill(root string, files map[string]string, replace, dry bool, sum s
 		installed(name)
 	}
 	if st, err := os.Lstat(half); err == nil {
-		return claim.Remove(half, st)
+		if is, ok := readNote(root); ok && is.text == note.text { // not another install's
+			return claim.Remove(half, st)
+		}
 	}
 	return nil
 }

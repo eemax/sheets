@@ -131,6 +131,21 @@ func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
 	return err
 }
 
+// Exchange puts a file of the caller's own in the place of the one that was looked at, and
+// tells whether it did. What another program put there since stays, or is put back (replace).
+// What was replaced is under the caller's name afterwards where the disk can trade names, and
+// else gone. The caller has the claim on the place.
+func Exchange(mine, place string, was fs.FileInfo) (bool, error) {
+	st, err := os.Lstat(mine)
+	if err != nil {
+		return false, err
+	}
+	return replace(&passing{mine, st}, place, was)
+}
+
+// Same tells whether a file is the one that was looked at, as it was then.
+func Same(was, is fs.FileInfo) bool { return was != nil && is != nil && unchanged(was, is) }
+
 // Remove takes away a file of sheets' own that is no longer needed: the one that was looked at,
 // and none that somebody put there since.
 func Remove(path string, was fs.FileInfo) error {

@@ -45,7 +45,7 @@ it can:
 | inside an app, or in a package manager's folder | says so, changes nothing |
 
 The new program is made in a folder beside the old one and has to answer its version
-there. One rename then puts it in place, and it has to answer again from there, or
+there. The two then trade names at once, and it has to answer again from there, or
 the old one goes back. So there is a whole program at every moment, also when the
 update is killed or the disk is full. If the disk refuses even to let the old one back, it
 is kept, and the message says where.
@@ -57,15 +57,22 @@ before it is changed:
   which program it is for. The next update of that program clears up what a killed one
   left: folders that say so, and in them the files an update makes. Anything else
   stays, whatever its name.
-- **The program.** One update at a time has it, and it is replaced only while it is
-  the file that was there at the start.
+- **The program.** One update at a time has it. It is replaced only if it is the file
+  that was there before the network was asked and answers with the version that runs, and
+  taken back only if what stands there is what the update put. What another puts there
+  meanwhile stays, or goes back where it came in that very moment (on a disk where two files
+  cannot trade names, such a file is lost).
 - **The skill.** It follows if it is of an older version and nobody edited it. The new
   program checks that when it writes, file by file, so an edit made meanwhile stays. A
   newer skill stays too. One that does not say its version and is not known stays, and
   `sheets update` gives the command that replaces it. `SKILL.md` is written last. An
   install that was ended in between is told from an edit by what it noted
   beside the files (`.installing`), and the next `sheets update` finishes it, also when
-  the program itself is up to date.
+  the program itself is up to date. That note is known by its first words and its own
+  checksum: any other file of that name stays and counts for nothing.
+- **Files of yours in the skill's folder.** They stay. Where the new skill has a reference of
+  the same name that the old one had not, the whole skill is left as it is, and
+  `sheets update` says which file it is.
 
 **What the checksum proves.** That the file arrived whole, and is the one the release
 names. `SHA256SUMS` comes from the same place as the program, so it does not prove who made

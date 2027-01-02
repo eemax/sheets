@@ -247,3 +247,118 @@ func TestRefreshEndedInBetween(t *testing.T) {
 		os.RemoveAll(root)
 	}
 }
+
+// A file of a person's own in the skill's folder stays what it is: one with the name of the
+// note of an install, and one where the new skill has a reference that the old one had not.
+func TestRefreshKeepsFilesOfAPerson(t *testing.T) {
+	c := asVersion(t, "v0.1.2")
+	files := marked(skillFiles(), "v0.1.2")
+	read := func(at string) string {
+		b, _ := os.ReadFile(at)
+		return string(b)
+	}
+	older := func(t *testing.T) string {
+		root := filepath.Join(t.TempDir(), "sheets")
+		if err := installSkill(root, marked(skillFiles(), "v0.1.1"), false, false, ""); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	whole := newNote(c.Version, older(t), []string{"SKILL.md", "references/charts.md"}, files)
+	for name, note := range map[string]string{
+		"a line": "My local progress\n", "a version": "v0.1.1\n", "empty": "", "its first words": noteHead + "v0.1.1\n",
+		"cut short": whole[:len(whole)-3], "changed": strings.Replace(whole, "charts", "chants", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := older(t)
+			at := filepath.Join(root, halfDone)
+			if err := os.WriteFile(at, []byte(note), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// Again with nothing to do, and with everything.
+			for _, version := range []string{"v0.1.1", "v0.1.2"} {
+				if err := installSkill(root, marked(skillFiles(), version), version == "v0.1.2", false, ""); err != nil || read(at) != note {
+					t.Errorf("%s: %v, and the file says %q", version, err, read(at))
+				}
+			}
+			if s := skillAt(t, root); !s.pristine || s.version.String() != "v0.1.2" {
+				t.Errorf("%+v", s)
+			}
+			addTo(t, filepath.Join(root, "SKILL.md"), "\nMine.\n")
+			s := skillAt(t, root)
+			if s.pristine {
+				t.Error("it makes an edited skill pass for one of sheets' own")
+			}
+			if err := installSkill(root, marked(skillFiles(), "v0.1.3"), true, false, s.sum); err == nil || read(at) != note || !strings.HasSuffix(read(filepath.Join(root, "SKILL.md")), "\nMine.\n") {
+				t.Errorf("edited: %v", err)
+			}
+		})
+	}
+	// Ended, without a note of its own: what is there passes for edited, and stays.
+	t.Run("ended", func(t *testing.T) {
+		root := putSkill(t, ".claude", "v0.1.0")
+		defer os.RemoveAll(root)
+		os.WriteFile(filepath.Join(root, halfDone), []byte("My local progress\n"), 0o644)
+		defer func() { installed = func(string) {} }()
+		installed = func(string) { panic("ended") }
+		func() {
+			defer func() { recover() }()
+			installSkill(root, files, true, false, skillAt(t, root).sum)
+		}()
+		if s := skillAt(t, root); s.pristine {
+			t.Errorf("%+v", s)
+		}
+	})
+	// Another install's note is not this one's to take away.
+	t.Run("another's note", func(t *testing.T) {
+		root := older(t)
+		at := filepath.Join(root, halfDone)
+		defer func() { installed = func(string) {} }()
+		installed = func(string) { os.WriteFile(at, []byte(whole), 0o644) }
+		if err := installSkill(root, files, true, false, ""); err != nil || read(at) != whole {
+			t.Errorf("%v, and the note says %q", err, read(at))
+		}
+	})
+	for _, name := range []string{"v0.1.0", "ended"} {
+		t.Run("a reference, "+name, func(t *testing.T) {
+			root := putSkill(t, ".claude", "v0.1.0")
+			defer os.RemoveAll(root)
+			mine := filepath.Join(root, "references/filter.md")
+			if _, err := os.Lstat(mine); err == nil {
+				t.Fatal("v0.1.0 had one")
+			}
+			if name == "ended" { // by a version that knew of no such reference
+				less := marked(skillFiles(), "v0.1.1")
+				delete(less, "references/filter.md")
+				func() {
+					defer func() { recover(); installed = func(string) {} }()
+					installed = func(string) { panic("ended") }
+					installSkill(root, less, true, false, skillAt(t, root).sum)
+				}()
+			}
+			if err := os.WriteFile(mine, []byte("My filter notes\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := skillAt(t, root)
+			if !s.pristine || s.version.String() != "v0.1.0" {
+				t.Fatalf("%+v", s)
+			}
+			was := allFiles(t, root)
+			err := installSkill(root, files, true, false, s.sum)
+			if err == nil || !strings.Contains(err.Error(), "is left as it is, since references/filter.md there is not of it") {
+				t.Error(err)
+			}
+			if allFiles(t, root) != was {
+				t.Error("it is not as it was")
+			}
+			if line, _ := oldSkill(c); !strings.HasPrefix(line, "note: the installed skill, edited since, is of sheets v0.1.0;") {
+				t.Errorf("%q", line)
+			}
+			// What is there already as it is to be is in nobody's way.
+			os.WriteFile(mine, []byte(files["references/filter.md"]), 0o644)
+			if err := installSkill(root, files, true, false, s.sum); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package update
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,8 +34,9 @@ const (
 type Copy struct {
 	Version Version
 	Way     Way
-	Path    string // the program itself
-	Called  string // as it was called; another path than Path where that is a link to it
+	Path    string      // the program itself
+	Called  string      // as it was called; another path than Path where that is a link to it
+	is      fs.FileInfo // the file at Path when this was asked: only that is ever replaced
 }
 
 // Running is the copy that runs, whose version is as it says itself.
@@ -58,6 +60,7 @@ func Running(version string) Copy {
 		}
 	}
 	c.Way = wayOf(c.Path, c.Called)
+	c.is, _ = os.Lstat(c.Path)
 	return c
 }
 
