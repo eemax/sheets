@@ -33,8 +33,7 @@ func program(version string) string {
 }
 
 func oldAt(path string) Copy {
-	is, _ := os.Lstat(path)
-	return Copy{Version: v("v0.1.0"), Way: Released, Path: path, Called: path, is: is}
+	return Installed(path, v("v0.1.0"), Released)
 }
 
 func putOld(t *testing.T) string {

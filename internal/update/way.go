@@ -60,6 +60,15 @@ func Running(version string) Copy {
 		}
 	}
 	c.Way = wayOf(c.Path, c.Called)
+	return c.seen()
+}
+
+// Installed is the copy at a path of its own, whose version and way are known.
+func Installed(path string, v Version, way Way) Copy {
+	return Copy{Version: v, Way: way, Path: path, Called: path}.seen()
+}
+
+func (c Copy) seen() Copy {
 	c.is, _ = os.Lstat(c.Path)
 	return c
 }

@@ -101,7 +101,7 @@ func TestReleaseIsInstalled(t *testing.T) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\necho '{\"version\":\"v0.1.1\"}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	c := update.Copy{Version: version(t, "v0.1.1"), Way: update.Released, Path: path, Called: path}
+	c := update.Installed(path, version(t, "v0.1.1"), update.Released)
 	if _, err := c.Update(context.Background(), l.Version, 0); err != nil {
 		t.Fatal(err)
 	}
